@@ -170,7 +170,7 @@ public sealed partial class MainWindow
                 {
                     double thickness = frame.Count > 2 ? 1.5 : 2, step = frame.Count > 2 ? 1.5 : 2.5;
                     // The names lie slightly under the innermost line, so that no gap shows between them.
-                    double inset = frame.Index * step, inner = (frame.Count - 1) * step + thickness - 0.5, stripHeight = 18 * scale;
+                    double inset = frame.Index * step, inner = (frame.Count - 1) * step + thickness - 0.5, stripHeight = 16 * scale;
                     // The last strip that fits inside the frame also names the events that have none.
                     var strips = Math.Max(1, (int)((height - inner * 2 + scale) / (stripHeight + scale)));
                     if (frame.Index < strips)

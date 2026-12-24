@@ -60,7 +60,7 @@ public sealed partial class MainWindow
         var calendar = new CalendarDatePicker { Date = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)),
             MinDate = new DateTimeOffset(bounds.Lower.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)),
             MaxDate = new DateTimeOffset(bounds.Upper.AddDays(6).ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)), MinWidth = 156, MinHeight = 44,
-            Language = Platform.DisplayLanguage.Tag, DateFormat = Localization.IsEnglish ? "{month.abbreviated} {day.integer}, {year.full}" : "{year.full}/{month.integer}/{day.integer}", HorizontalAlignment = HorizontalAlignment.Stretch };
+            Language = Platform.DisplayLanguage.Tag, DateFormat = PickerDateFormat, HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(calendar, "timetable-week-picker"); AutomationProperties.SetName(calendar, Tr("表示する週を選択"));
         calendar.DateChanged += (_, args) => { if (args.NewDate is { } value && DateOnly.FromDateTime(value.LocalDateTime).Monday() != _model.WeekStart) { _model.OpenWeek(DateOnly.FromDateTime(value.LocalDateTime).Monday()); Render(); } };
         var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };

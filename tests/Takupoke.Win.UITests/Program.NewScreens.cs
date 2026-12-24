@@ -28,6 +28,13 @@ internal static partial class Program
             CheckEnglish(executable);
             CheckPdfRecovery(executable, root);
         }
+        catch
+        {
+            // Only the isolated fictional app is in the picture.
+            try { Console.Error.WriteLine("Synthetic page: " + string.Join(", ", Identified("page-").Select(page => page.Current.AutomationId))); Capture("New-unresolved"); }
+            catch (Exception error) { Console.Error.WriteLine("Synthetic capture: " + error.GetType().Name); }
+            throw;
+        }
         finally
         {
             Stop(); Environment.SetEnvironmentVariable("TAKUPOKE_DATA_ROOT", originalRoot);
@@ -102,6 +109,8 @@ internal static partial class Program
         Wait(() => Find("personal-add-file")?.Current.IsEnabled == true, "turning personal events on offers to add a calendar");
         PickFile("personal-add-file", path);
         Wait(() => Identified("personal-calendar-").Any(row => row.Current.Name.Contains("架空カレンダー", StringComparison.Ordinal)), "the picked calendar file is registered");
+        Require(!Checked(WaitElement("personal-home")), "Home does not show personal events unless the user wants it.");
+        Toggle(WaitElement("personal-home")); Wait(() => Find("personal-home")?.Current.IsEnabled == true && Checked(WaitElement("personal-home")), "Home may show personal events");
         Capture("New-personal");
         Invoke("personal-add-address"); Wait(() => Find("page-personal-add") is not null, "a calendar can be added by address");
         Enter("personal-address", "http://calendar.invalid/fictional.ics"); Invoke("personal-add");

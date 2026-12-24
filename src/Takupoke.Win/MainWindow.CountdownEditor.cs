@@ -98,11 +98,13 @@ public sealed partial class MainWindow
         toggle.Toggled += (_, _) => { if (!toggle.IsLoaded) return; set(toggle.IsOn); RebuildForm(); };
         return toggle;
     }
+    /// <summary>Written out, because the picker otherwise follows the region of Windows rather than the language of the app.</summary>
+    private static string PickerDateFormat => Localization.IsEnglish ? "{month.abbreviated} {day.integer}, {year.full}" : "{year.full}/{month.integer}/{day.integer}";
     private static StackPanel CountdownDate(string label, DateOnly value, string id, Action<DateOnly> set)
     {
         // Noon keeps the same calendar day in every time zone the PC may use.
         static DateTimeOffset Noon(DateOnly day) => new(day.ToDateTime(new TimeOnly(12, 0)));
-        var picker = Identified(new CalendarDatePicker { Language = Platform.DisplayLanguage.Tag, MinDate = Noon(new(1900, 1, 1)), MaxDate = Noon(new(9998, 12, 31)), Date = Noon(value), FirstDayOfWeek = Windows.Globalization.DayOfWeek.Sunday }, id);
+        var picker = Identified(new CalendarDatePicker { Language = Platform.DisplayLanguage.Tag, DateFormat = PickerDateFormat, MinDate = Noon(new(1900, 1, 1)), MaxDate = Noon(new(9998, 12, 31)), Date = Noon(value), FirstDayOfWeek = Windows.Globalization.DayOfWeek.Sunday }, id);
         var current = value;
         picker.DateChanged += (_, args) =>
         {
