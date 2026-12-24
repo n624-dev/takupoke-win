@@ -63,6 +63,8 @@ public sealed class DesktopIntegration : IDisposable
         }
         else { ShellNotifyIcon(2, ref data); _tray = false; }
     }
+    /// <summary>Shows the icon's name again after the display language changed.</summary>
+    public void RefreshTrayName() { if (_tray) { var data = IconData(); ShellNotifyIcon(1, ref data); } }
     public static void SetAutoStart(bool enabled)
     {
         using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
@@ -86,7 +88,7 @@ public sealed class DesktopIntegration : IDisposable
     private NotifyIconData IconData() => new()
     {
         Size = (uint)Marshal.SizeOf<NotifyIconData>(), Window = _window, Id = 1, Flags = 1 | 2 | 4 | 128,
-        CallbackMessage = TrayMessage, Icon = _icon != 0 ? _icon : LoadIcon(0, (nint)32512), Tip = "たくポケ", Info = "", InfoTitle = ""
+        CallbackMessage = TrayMessage, Icon = _icon != 0 ? _icon : LoadIcon(0, (nint)32512), Tip = Tr("たくポケ"), Info = "", InfoTitle = ""
     };
     // Delegate lifetime is rooted by this instance; callbacks stay on the owning UI thread.
     private nint WindowProc(nint window, uint message, nuint wparam, nint lparam, nuint id, nuint data)
@@ -113,7 +115,7 @@ public sealed class DesktopIntegration : IDisposable
         var menu = CreatePopupMenu(); if (menu == 0) return;
         try
         {
-            AppendMenu(menu, 0, 1, "たくポケを開く"); AppendMenu(menu, 0, 2, "完全に終了");
+            AppendMenu(menu, 0, 1, Tr("たくポケを開く")); AppendMenu(menu, 0, 2, Tr("完全に終了"));
             GetCursorPos(out var point); SetForegroundWindow(_window);
             var chosen = TrackPopupMenu(menu, 0x0100 | 0x0002, point.X, point.Y, 0, _window, 0);
             PostMessage(_window, 0, 0, 0);

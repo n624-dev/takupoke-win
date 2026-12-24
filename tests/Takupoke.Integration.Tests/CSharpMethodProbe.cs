@@ -16,6 +16,7 @@ internal static class CSharpMethodProbe
             await File.WriteAllTextAsync(Path.Combine(root, "Probe.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NoWarn>CS0067;CS0169;CS0649</NoWarn></PropertyGroup></Project>");
             await File.WriteAllTextAsync(Path.Combine(root, "NuGet.Config"), "<configuration><packageSources><clear /></packageSources></configuration>");
             await File.WriteAllTextAsync(Path.Combine(root, "Program.cs"), program);
+            await File.WriteAllTextAsync(Path.Combine(root, "Words.cs"), "global using static Words;\ninternal static class Words { public static string Tr(string text) => text; public static string Trf(FormattableString text) => text.ToString(); }");
             var build = await Run(root, "build", "Probe.csproj", "--configuration", "Release", "--disable-build-servers", "--nologo", "--verbosity", "quiet");
             Assert.True(build.Code == 0, build.Output);
             var run = await Run(root, Path.Combine(root, "bin", "Release", "net10.0", "Probe.dll"));

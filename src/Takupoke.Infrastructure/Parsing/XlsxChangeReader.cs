@@ -1,203 +1,170 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using DocumentFormat.OpenXml.Packaging;
-using DocumentFormat.OpenXml.Spreadsheet;
 using Takupoke.Core;
 
 namespace Takupoke.Infrastructure.Parsing;
 
+/// <summary>A workbook that can be used as it is, or the weekday problems that stop it.</summary>
+public sealed record ChangeTable(IReadOnlyList<IReadOnlyList<string>> Rows, IReadOnlyList<ChangeParseException> Warnings, ChangeEditTable Workbook);
+
+/// <summary>Reads only bounded XML parts in memory. Formulas are never run and links are never followed.</summary>
 public static partial class XlsxChangeReader
 {
-    public const int Version = 8;
+    public const int Version = ClassCatalog.Version;
+    public const string SheetName = "時間割変更";
     private const string SpreadsheetNamespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private const string RelationshipNamespace = "http://schemas.openxmlformats.org/package/2006/relationships";
     private const string DocumentRelationshipNamespace = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-    public static IReadOnlyList<ScheduleChange> Parse(byte[] data, int schoolYear,
-        CancellationToken cancellationToken = default, IReadOnlySet<int>? skippingRows = null)
+    private static readonly XNamespace Main = SpreadsheetNamespace;
+
+    public static IReadOnlyList<ScheduleChange> Parse(byte[] data, int schoolYear, CancellationToken cancellationToken = default) =>
+        Resolve(data, schoolYear, cancellationToken).Records;
+    public static ChangeResolution Resolve(byte[] data, int schoolYear, CancellationToken cancellationToken = default)
     {
-        var table = ReadForPreview(data, schoolYear, cancellationToken);
-        if (skippingRows is { Count: > 0 })
-        {
-            if (!skippingRows.IsSubsetOf(table.ReviewRows.Select(row => row.Row).ToHashSet()))
-                throw new ChangeParseException(ChangeErrorCode.Unsupported);
-            // Validate populated excluded rows too: weekday permission cannot hide other errors.
-            _ = ChangeNormalizer.Parse(table.WithoutWeekdayOnlyRows(), schoolYear, cancellationToken,
-                allowEmptyPreview: true);
-        }
-        if (table.Warnings.FirstOrDefault(warning =>
-            warning.Row is null || skippingRows?.Contains(warning.Row.Value) != true) is { } warning)
-            throw warning;
-        return ChangeNormalizer.Parse(table.Excluding(skippingRows ?? new HashSet<int>()), schoolYear,
-            cancellationToken);
+        var table = ReadTable(data, schoolYear, cancellationToken);
+        return table.Warnings.Count > 0 ? throw table.Warnings[0] : ChangeNormalizer.Resolve(table.Rows, schoolYear, cancellationToken, workbook: table.Workbook);
     }
-    public static ChangeTable ReadForPreview(byte[] data, int schoolYear, CancellationToken cancellationToken = default)
+    public static ChangeTable ReadTable(byte[] data, int schoolYear, CancellationToken cancellationToken = default) => Guard(() =>
     {
-        try { return Read(data, schoolYear, cancellationToken); }
-        catch (ChangeParseException) { throw; }
-        catch (OperationCanceledException) { throw; }
-        catch { throw new ChangeParseException(ChangeErrorCode.InvalidArchive); }
+        var sheet = Open(data, SheetName, cancellationToken);
+        return StrictTable(sheet, ReadCells(sheet, editing: false, cancellationToken), schoolYear, cancellationToken);
+    });
+    private static T Guard<T>(Func<T> read)
+    {
+        try { return read(); }
+        catch (Exception error) when (error is not (ChangeParseException or OperationCanceledException or OutOfMemoryException))
+        { throw new ChangeParseException(ChangeErrorCode.InvalidArchive); }
     }
-    private static ChangeTable Read(byte[] bytes, int schoolYear, CancellationToken token)
+
+    /// <param name="Formats">Cell styles that show a date; true when the format also shows a clock.</param>
+    private sealed record OpenedSheet(XElement Sheet, IReadOnlyList<string> Strings, IReadOnlyList<string> Names, string Name, bool Uses1904, IReadOnlyDictionary<int, bool> Formats);
+
+    /// <param name="requested">Null takes the usual sheet, or the first one of a workbook without it.</param>
+    private static OpenedSheet Open(byte[] bytes, string? requested, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         using var zip = new BoundedZip(bytes);
         if (zip.Contains("xl/vbaProject.bin")) throw new ChangeParseException(ChangeErrorCode.Unsupported);
         XElement Xml(string name, string root, string ns) => BoundedXml.Read(zip.Read(name, BoundedXml.MaximumBytes, token), root, ns, token);
-        XNamespace spreadsheet = SpreadsheetNamespace;
         var workbook = Xml("xl/workbook.xml", "workbook", SpreadsheetNamespace);
-        var date1904 = (string?)workbook.Element(spreadsheet + "workbookPr")?.Attribute("date1904");
-        if (date1904 is not null and not "0" and not "false") throw new ChangeParseException(ChangeErrorCode.DateSystem);
-        if (workbook.Element(spreadsheet + "externalReferences") is not null) throw new ChangeParseException(ChangeErrorCode.Unsupported);
-        var sheets = workbook.Element(spreadsheet + "sheets")?.Elements(spreadsheet + "sheet").Where(s => (string?)s.Attribute("name") == "時間割変更").ToArray() ?? [];
-        if (sheets.Length != 1 || sheets[0].Attribute(XName.Get("id", DocumentRelationshipNamespace)) is not { } id) throw new ChangeParseException(ChangeErrorCode.MissingSheet);
-        var relationships = Xml("xl/_rels/workbook.xml.rels", "Relationships", RelationshipNamespace)
-            .Elements(XName.Get("Relationship", RelationshipNamespace)).Where(r => (string?)r.Attribute("Id") == id.Value).ToArray();
-        if (relationships.Length != 1) throw new ChangeParseException(ChangeErrorCode.Unsupported);
-        var relationship = relationships[0];
-        var target = (string?)relationship.Attribute("Target");
-        if ((string?)relationship.Attribute("Type") != DocumentRelationshipNamespace + "/worksheet"
-            || ((string?)relationship.Attribute("TargetMode") ?? "Internal") != "Internal" || target is null
-            || target.IndexOfAny([':', '%', '\\', '?', '#']) >= 0) throw new ChangeParseException(ChangeErrorCode.Unsupported);
-        var sheetPath = target.StartsWith('/') ? target[1..] : "xl/" + target;
-        if (sheetPath.Split('/').Any(p => p is "." or "..")) throw new ChangeParseException(ChangeErrorCode.InvalidArchive);
-        _ = Xml(sheetPath, "worksheet", SpreadsheetNamespace);
-        if (zip.Contains("xl/sharedStrings.xml")) _ = Xml("xl/sharedStrings.xml", "sst", SpreadsheetNamespace);
-
-        // The SDK identifies document parts and supplies typed rows/cells only after bounded structural checks.
-        using var stream = new MemoryStream(bytes, writable: false);
-        using var document = SpreadsheetDocument.Open(stream, false, new OpenSettings { AutoSave = false, MaxCharactersInPart = BoundedXml.MaximumBytes });
-        var part = document.WorkbookPart ?? throw new ChangeParseException(ChangeErrorCode.InvalidXml);
-        var sdkWorkbook = part.Workbook ?? throw new ChangeParseException(ChangeErrorCode.InvalidXml);
-        var sdkSheets = sdkWorkbook.GetFirstChild<Sheets>()?.Elements<Sheet>().Where(s => s.Name?.Value == "時間割変更").ToArray() ?? [];
-        if (sdkSheets.Length != 1 || sdkSheets[0].Id?.Value != id.Value || part.GetPartById(id.Value) is not WorksheetPart worksheetPart)
+        var epoch = (string?)workbook.Element(Main + "workbookPr")?.Attribute("date1904") ?? "0";
+        if (epoch is not ("0" or "false" or "1" or "true")) throw new ChangeParseException(ChangeErrorCode.DateSystem);
+        if (workbook.Element(Main + "externalReferences") is not null) throw new ChangeParseException(ChangeErrorCode.Unsupported);
+        var sheets = workbook.Element(Main + "sheets")?.Elements(Main + "sheet").ToArray() ?? [];
+        var names = sheets.Select(sheet => (string?)sheet.Attribute("name")).OfType<string>().ToArray();
+        var name = requested ?? (names.Contains(SheetName) ? SheetName : names.FirstOrDefault());
+        var chosen = sheets.Where(sheet => (string?)sheet.Attribute("name") == name).ToArray();
+        if (name is null || chosen.Length != 1 || (string?)chosen[0].Attribute(XName.Get("id", DocumentRelationshipNamespace)) is not { } id)
             throw new ChangeParseException(ChangeErrorCode.MissingSheet);
-        var strings = part.SharedStringTablePart?.SharedStringTable?.Elements<SharedStringItem>().Select(RichText).ToArray() ?? [];
+        var relationships = Xml("xl/_rels/workbook.xml.rels", "Relationships", RelationshipNamespace)
+            .Elements(XName.Get("Relationship", RelationshipNamespace)).Where(r => (string?)r.Attribute("Id") == id).ToArray();
+        if (relationships.Length != 1) throw new ChangeParseException(ChangeErrorCode.Unsupported);
+        var target = (string?)relationships[0].Attribute("Target");
+        if ((string?)relationships[0].Attribute("Type") != DocumentRelationshipNamespace + "/worksheet"
+            || ((string?)relationships[0].Attribute("TargetMode") ?? "Internal") != "Internal" || target is null
+            || target.IndexOfAny([':', '%', '\\', '?', '#']) >= 0) throw new ChangeParseException(ChangeErrorCode.Unsupported);
+        var path = target.StartsWith('/') ? target[1..] : "xl/" + target;
+        if (path.Split('/').Any(p => p is "." or "..")) throw new ChangeParseException(ChangeErrorCode.InvalidArchive);
+        var strings = zip.Contains("xl/sharedStrings.xml") ? Xml("xl/sharedStrings.xml", "sst", SpreadsheetNamespace).Elements(Main + "si").ToArray() : [];
         if (strings.Length > 50_000) throw new ChangeParseException(ChangeErrorCode.Limit);
-        var sheet = worksheetPart.Worksheet ?? throw new ChangeParseException(ChangeErrorCode.InvalidXml);
-        var sheetData = sheet.GetFirstChild<SheetData>() ?? throw new ChangeParseException(ChangeErrorCode.InvalidXml);
-        var rows = new List<IReadOnlyList<string>>();
-        var formulas = new List<(int Row, int Column, bool HasCache)>();
-        var cellCount = 0;
-        long textBytes = 0;
-        foreach (var row in sheetData.Elements<Row>())
+        var sheet = Xml(path, "worksheet", SpreadsheetNamespace);
+        IReadOnlyDictionary<int, bool> formats = new Dictionary<int, bool>();
+        // Formats only tell an update time from a plain number. An unreadable style sheet leaves that time unread.
+        if (zip.Contains("xl/styles.xml"))
+            try { formats = DateFormats(Xml("xl/styles.xml", "styleSheet", SpreadsheetNamespace)); }
+            catch (Exception error) when (error is ChangeParseException or InvalidDataException) { }
+        return new(sheet, strings.Select(RichText).ToArray(), names, name, epoch is "1" or "true", formats);
+    }
+    private static Dictionary<int, bool> DateFormats(XElement styles)
+    {
+        var result = new Dictionary<int, bool>(); var custom = new Dictionary<int, string>();
+        foreach (var format in styles.Element(Main + "numFmts")?.Elements() ?? [])
+            if (int.TryParse((string?)format.Attribute("numFmtId"), out var id) && (string?)format.Attribute("formatCode") is { } code) custom[id] = code;
+        var style = -1;
+        foreach (var format in styles.Element(Main + "cellXfs")?.Elements() ?? [])
         {
-            token.ThrowIfCancellationRequested();
-            var number = (int)(row.RowIndex?.Value ?? 0);
-            if (number <= rows.Count || number > ChangeNormalizer.MaximumRows) throw new ChangeParseException(ChangeErrorCode.Limit);
-            var cells = new List<string>();
-            var seen = new HashSet<int>();
-            foreach (var cell in row.Elements<Cell>())
+            style++;
+            if (!int.TryParse((string?)format.Attribute("numFmtId"), out var id)) continue;
+            if (id is >= 14 and <= 17 or >= 27 and <= 31 or >= 34 and <= 36 or >= 50 and <= 54 or 57 or 58) result[style] = false;
+            else if (id == 22) result[style] = true;
+            else if (custom.TryGetValue(id, out var code))
             {
-                if (++cellCount > 100_000 || cell.CellReference?.Value is not { } reference) throw new ChangeParseException(ChangeErrorCode.Limit);
-                var position = Coordinate(reference);
-                if (position.Row != number || !seen.Add(position.Column)) throw new ChangeParseException(ChangeErrorCode.InvalidXml);
-                var formula = cell.GetFirstChild<CellFormula>() is not null;
-                var type = cell.GetAttributes().FirstOrDefault(a => a.LocalName == "t" && a.NamespaceUri == "").Value;
-                if (string.IsNullOrEmpty(type)) type = "n";
-                var value = cell.GetFirstChild<CellValue>()?.Text ?? "";
-                if (formula) formulas.Add((number, position.Column, value.Length > 0 && new[] { "n", "str", "s", "b", "d" }.Contains(type)));
-                string decoded;
-                switch (type)
-                {
-                    case "inlineStr": decoded = cell.GetFirstChild<InlineString>() is { } inline ? RichText(inline) : ""; break;
-                    case "s":
-                        if (!int.TryParse(value, out var index) || index < 0 || index >= strings.Length) throw new ChangeParseException(ChangeErrorCode.InvalidXml, number);
-                        decoded = strings[index]; break;
-                    case "b":
-                        if (value is not "0" and not "1") throw new ChangeParseException(ChangeErrorCode.InvalidXml, number);
-                        decoded = value == "1" ? "TRUE" : "FALSE"; break;
-                    case "str": decoded = DecodedString(value); break;
-                    case "d": decoded = TypedDate(value, number); break;
-                    case "n": decoded = value; break;
-                    default:
-                        if (!formula) throw new ChangeParseException(ChangeErrorCode.CellType, number);
-                        decoded = ""; break;
-                }
-                textBytes += Encoding.UTF8.GetByteCount(decoded);
-                if (textBytes > ChangeNormalizer.MaximumTextBytes || Encoding.UTF8.GetByteCount(decoded) > 4096) throw new ChangeParseException(ChangeErrorCode.Limit);
-                while (cells.Count <= position.Column) cells.Add("");
-                cells[position.Column] = decoded;
+                code = Regex.Replace(code.ToLowerInvariant(), @"""[^""]*""|\\.|\[[^\]]*\]", "");
+                if (code.Contains('y') && (code.Contains('d') || code.Contains('m')) || code.Contains('d') && code.Contains('m'))
+                    result[style] = code.Contains('h') || code.Contains('s');
             }
-            while (rows.Count < number - 1) rows.Add([]);
-            rows.Add(cells);
         }
-        var headerRows = rows.Select(r => (IReadOnlyList<string>)r.ToArray()).ToArray();
-        foreach (var formula in formulas) ((string[])headerRows[formula.Row - 1])[formula.Column] = "";
-        var header = ChangeNormalizer.HeaderIndex(headerRows) + 1;
+        return result;
+    }
+
+    /// <summary>The usual layout. Only weekday problems are reported; anything else unexpected rejects the workbook.</summary>
+    private static ChangeTable StrictTable(OpenedSheet opened, WorksheetCells content, int schoolYear, CancellationToken token)
+    {
+        var rows = content.Rows.Select(row => row.ToList()).ToList();
+        // The header must be written text, not the saved result of a formula.
+        var written = rows.Select(row => (IReadOnlyList<string>)row.ToArray()).ToArray();
+        foreach (var formula in content.Formulas) ((string[])written[formula.Row - 1])[formula.Column] = "";
+        foreach (var (row, issues) in content.Issues)
+            foreach (var (column, issue) in issues) if (issue == ChangeErrorCode.Formula && column < written[row - 1].Count) ((string[])written[row - 1])[column] = "";
+        var header = ChangeNormalizer.HeaderIndex(written) + 1;
         var headers = rows[header - 1].Select(ChangeNormalizer.Token).ToArray();
-        var dateColumn = Array.IndexOf(headers, "月日");
-        var warnings = new List<ChangeParseException>();
-        foreach (var formula in formulas)
+        var date = Array.IndexOf(headers, "月日"); var updated = Array.FindIndex(headers, ChangeNormalizer.IsUpdatedHeader);
+        var cellIssues = content.Issues.ToDictionary(pair => pair.Key, pair => (IReadOnlyDictionary<int, ChangeErrorCode>)pair.Value);
+        foreach (var (row, issues) in content.Issues.OrderBy(pair => pair.Key))
+            foreach (var (column, issue) in issues.OrderBy(pair => pair.Key))
+                // A formula above the header matters only where its results reach the table. The update time is only shown, so an unreadable one is left unread.
+                if (row <= header || column >= headers.Length || !ChangeNormalizer.IsUpdatedHeader(headers[column]))
+                    if (row >= header || issue != ChangeErrorCode.Formula) throw new ChangeParseException(issue, row, column);
+        for (var row = header + 1; row <= rows.Count; row++)
+        {
+            if (date >= rows[row - 1].Count) continue;
+            var value = rows[row - 1][date];
+            if (content.DateCells.Contains((row, date))) rows[row - 1][date] = value[..10];
+            else if (opened.Uses1904) rows[row - 1][date] = ChangeNormalizer.From1904(value) ?? value;
+        }
+        foreach (var formula in content.Formulas)
         {
             token.ThrowIfCancellationRequested();
-            if (formula.Row < header) { ((List<string>)rows[formula.Row - 1])[formula.Column] = ""; continue; }
-            if (formula.Row == header || formula.Column >= headers.Length || headers[formula.Column] is not "曜日" and not "曜") throw new ChangeParseException(ChangeErrorCode.Formula, formula.Row);
-        }
-        CollectWeekdayWarnings(rows, formulas, header, headers, dateColumn, schoolYear, warnings, token);
-        foreach (var merge in sheet.GetFirstChild<MergeCells>()?.Elements<MergeCell>() ?? [])
-        {
-            var bounds = merge.Reference?.Value?.Split(':') ?? [];
-            if (bounds.Length is < 1 or > 2) throw new ChangeParseException(ChangeErrorCode.InvalidXml);
-            var end = Coordinate(bounds[^1]);
-            if (end.Row >= header) throw new ChangeParseException(ChangeErrorCode.MergedCells, end.Row);
-        }
-        return new(rows, warnings, ReviewRows(rows, rows[header - 1], warnings));
-    }
-    private static string RichText(DocumentFormat.OpenXml.OpenXmlElement node)
-    {
-        var value = string.Concat(node.ChildElements.Select(child => child is Text text ? DecodedString(text.Text)
-            : child is Run run ? string.Concat(run.Elements<Text>().Select(t => DecodedString(t.Text))) : ""));
-        if (Encoding.UTF8.GetByteCount(value) > 4096) throw new ChangeParseException(ChangeErrorCode.Limit);
-        return value;
-    }
-    private static string DecodedString(string source)
-    {
-        var result = new StringBuilder();
-        for (var i = 0; i < source.Length;)
-        {
-            if (i + 6 < source.Length && source[i] == '_' && source[i + 1] == 'x' && source[i + 6] == '_'
-                && source.AsSpan(i + 2, 4).ToArray().All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F')
-                && ushort.TryParse(source.AsSpan(i + 2, 4), System.Globalization.NumberStyles.HexNumber,
-                    System.Globalization.CultureInfo.InvariantCulture, out var unit))
-            { result.Append((char)unit); i += 7; }
-            else result.Append(source[i++]);
-        }
-        var text = result.ToString();
-        for (var i = 0; i < text.Length; i++)
-        {
-            if (char.IsHighSurrogate(text[i]))
+            if (formula.Row < header) { rows[formula.Row - 1][formula.Column] = ""; continue; }
+            if (formula.Row > header && formula.Column < headers.Length && ChangeNormalizer.IsUpdatedHeader(headers[formula.Column]))
             {
-                if (i + 1 >= text.Length || !char.IsLowSurrogate(text[++i])) throw new ChangeParseException(ChangeErrorCode.InvalidXml);
+                cellIssues[formula.Row] = new Dictionary<int, ChangeErrorCode>(cellIssues.GetValueOrDefault(formula.Row) ?? new Dictionary<int, ChangeErrorCode>()) { [formula.Column] = ChangeErrorCode.Formula };
+                continue;
             }
-            else if (char.IsLowSurrogate(text[i])) throw new ChangeParseException(ChangeErrorCode.InvalidXml);
+            if (formula.Row == header || formula.Column >= headers.Length || !ChangeEditTable.IsWeekday(headers[formula.Column])) throw new ChangeParseException(ChangeErrorCode.Formula, formula.Row);
         }
-        return text;
+        var warnings = WeekdayWarnings(rows, content.Formulas, header, headers, date, schoolYear, token);
+        foreach (var merge in Merges(opened.Sheet)) if (merge.End.Row >= header) throw new ChangeParseException(ChangeErrorCode.MergedCells, merge.End.Row);
+        return new(rows, warnings, new(opened.Name, content.Rows[header - 1], content.Rows, header)
+        {
+            CellIssues = cellIssues, Uses1904 = opened.Uses1904, NumericCells = content.NumericCells, DateCells = content.DateCells, FormattedDates = content.FormattedDates
+        });
     }
-    private static string TypedDate(string value, int row)
+
+    private static List<ChangeParseException> WeekdayWarnings(IReadOnlyList<IReadOnlyList<string>> rows, IReadOnlyList<(int Row, int Column, bool HasCache)> formulas,
+        int header, string[] headers, int date, int year, CancellationToken token)
     {
-        // A spreadsheet date is its written calendar day. Validate the entire
-        // typed ISO value, including its clock/offset, without timezone shifts.
-        var match = Regex.Match(value, @"\A([0-9]{4}-[0-9]{2}-[0-9]{2})(?:T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,9})?(?:Z|([+-])([0-9]{2}):([0-9]{2}))?)?\z");
-        if (!match.Success) throw new ChangeParseException(ChangeErrorCode.Date, row);
-        if (match.Groups[2].Success && (int.Parse(match.Groups[2].Value) > 23
-            || int.Parse(match.Groups[3].Value) > 59 || int.Parse(match.Groups[4].Value) > 59))
-            throw new ChangeParseException(ChangeErrorCode.Date, row);
-        if (match.Groups[5].Success && (int.Parse(match.Groups[6].Value) > 14
-            || int.Parse(match.Groups[7].Value) > 59
-            || int.Parse(match.Groups[6].Value) == 14 && int.Parse(match.Groups[7].Value) != 0))
-            throw new ChangeParseException(ChangeErrorCode.Date, row);
-        try { return ChangeNormalizer.Date(match.Groups[1].Value, null); }
-        catch (ChangeParseException error) { throw new ChangeParseException(error.Code, row); }
-    }
-    private static (int Row, int Column) Coordinate(string value)
-    {
-        var match = Regex.Match(value, "^([A-Z]{1,3})([1-9][0-9]{0,6})$");
-        if (!match.Success) throw new ChangeParseException(ChangeErrorCode.InvalidXml);
-        var column = 0;
-        foreach (var letter in match.Groups[1].Value) column = column * 26 + letter - 'A' + 1;
-        var row = int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
-        if (column > ChangeNormalizer.MaximumColumns || row > ChangeNormalizer.MaximumRows) throw new ChangeParseException(ChangeErrorCode.Limit);
-        return (row, column - 1);
+        var warnings = new List<ChangeParseException>();
+        var columns = Enumerable.Range(0, headers.Length).Where(column => ChangeEditTable.IsWeekday(headers[column])).ToArray();
+        if (columns.Length > 1) throw new ChangeParseException(ChangeErrorCode.Headers, header);
+        if (columns.Length == 0) return warnings;
+        var weekday = columns[0];
+        var caches = formulas.Where(formula => formula.Row > header && formula.Column == weekday).ToDictionary(formula => formula.Row, formula => formula.HasCache);
+        for (var number = header + 1; number <= rows.Count; number++)
+        {
+            token.ThrowIfCancellationRequested();
+            var row = rows[number - 1];
+            if (row.Skip(headers.Length).Any(value => ChangeNormalizer.Text(value).Length > 0)) throw new ChangeParseException(ChangeErrorCode.Headers, number);
+            var printed = weekday < row.Count ? row[weekday] : "";
+            if (!caches.ContainsKey(number) && string.IsNullOrWhiteSpace(printed)) continue;
+            if (!row.Where((value, index) => index != weekday && ChangeNormalizer.Text(value).Length > 0).Any()) { warnings.Add(new(ChangeErrorCode.WeekdayOnly, number, weekday)); continue; }
+            if (date >= row.Count) throw new ChangeParseException(ChangeErrorCode.Date, number, date);
+            string day;
+            try { day = ChangeNormalizer.Date(row[date], year); }
+            catch (ChangeParseException) { throw new ChangeParseException(ChangeErrorCode.Date, number, date); }
+            if (caches.TryGetValue(number, out var cached) && !cached) warnings.Add(new(ChangeErrorCode.FormulaCache, number, weekday));
+            else if (!ChangeNormalizer.WeekdayMatches(printed, day)) warnings.Add(new(ChangeErrorCode.WeekdayMismatch, number, weekday));
+        }
+        return warnings;
     }
 }

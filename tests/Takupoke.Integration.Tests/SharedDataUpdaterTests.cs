@@ -11,7 +11,7 @@ namespace Takupoke.Integration.Tests;
 public sealed class SharedDataUpdaterTests
 {
     [Fact]
-    public async Task LinksAuthenticationCipherFailuresRemainErrors()
+    public async Task LinksThatFailDecryptionAreReportedAsDamagedAndNotAsNeverDownloaded()
     {
         var root = Path.Combine(Path.GetTempPath(), "takupoke-update-tests-" + Guid.NewGuid().ToString("N"));
         using var protector = new Protector();
@@ -28,10 +28,18 @@ public sealed class SharedDataUpdaterTests
                 var tampered = new byte[64]; tampered[0] = 1; // Keep the envelope version; fail AES authentication.
                 command.Parameters.AddWithValue("$bytes", tampered); await command.ExecuteNonQueryAsync();
             }
-            using var http = new HttpClient(new Handler());
+            var handler = new Handler(); using var http = new HttpClient(handler);
             var updater = new SharedDataUpdater(new(http, new("https://example.invalid/")), store);
-            await Assert.ThrowsAnyAsync<CryptographicException>(() => updater.LoadLinksAsync(lease));
-            await Assert.ThrowsAnyAsync<CryptographicException>(() => updater.CheckDetailedAsync(DataSet.Links));
+            Assert.Null(await updater.LoadLinksAsync(lease));
+            Assert.True(await updater.IsDamagedAsync(DataSet.Links, lease));
+            Assert.False(await updater.IsDamagedAsync(DataSet.Times, lease));
+            Assert.True((await updater.CheckDetailedAsync(DataSet.Links)).Revisions[DataSet.Links].Changed);
+            // A failed download leaves the damage visible; a saved one ends it.
+            Assert.Equal(ApiFailure.Unavailable, (await updater.UpdateAsync(_ => Task.FromResult("fake-token"))).Single(r => r.Kind == DataSet.Links).Failure);
+            Assert.True(await updater.IsDamagedAsync(DataSet.Links, lease));
+            handler.ValidLinksDownload = true;
+            Assert.True((await updater.UpdateAsync(_ => Task.FromResult("fake-token"))).Single(r => r.Kind == DataSet.Links).Updated);
+            Assert.False(await updater.IsDamagedAsync(DataSet.Links, lease)); Assert.NotNull(await updater.LoadLinksAsync(lease));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
@@ -184,6 +192,11 @@ public sealed class SharedDataUpdaterTests
                     response.Headers.TryAddWithoutValidation("X-Timetable-Times-Revision", Revision);
                     response.Headers.ETag = new("\"fake-times\"");
                 }
+                else if (path == "/syllabus")
+                {
+                    response.Content = new StringContent("{\"schemaVersion\":1,\"schoolId\":39,\"departments\":[{\"departmentId\":\"37\",\"openingYear\":2032,\"subjects\":[{\"subjectCode\":\"fake-1\",\"linkParameter\":\"subject_code\",\"name\":\"架空科目A\",\"category\":\"専門\",\"requirement\":\"必修\",\"grades\":[3],\"quarters\":[\"1Q\"],\"linkYear\":2030}]}]}", Encoding.UTF8, "application/json");
+                    response.Headers.TryAddWithoutValidation("X-Syllabus-Revision", Revision);
+                }
                 else
                 {
                     response.Content = new ByteArrayContent(ApiClientTests.MappingZip());
@@ -207,18 +220,20 @@ public sealed class SharedDataUpdaterTests
             var handler = new Handler(); using var http = new HttpClient(handler);
             var updater = new SharedDataUpdater(new(http, new("https://example.invalid/")), store);
             var authentications = 0;
-            Assert.Equal(3, (await updater.CheckAsync()).Count);
+            Assert.Equal(4, (await updater.CheckAsync()).Count);
             Assert.Equal(0, authentications);
             var result = await updater.UpdateAsync(_ => { authentications++; return Task.FromResult("fake-token"); });
             Assert.Equal(1, authentications);
             Assert.False(result.Single(r => r.Kind == DataSet.Links).Updated);
             Assert.True(result.Single(r => r.Kind == DataSet.Mapping).Updated);
             Assert.True(result.Single(r => r.Kind == DataSet.Times).Updated);
+            Assert.True(result.Single(r => r.Kind == DataSet.Syllabus).Updated);
             var lease = await store.BeginAsync();
             Assert.NotNull(await store.ReadAsync<SavedMapping>(lease, "api.mapping"));
             Assert.NotNull(await store.ReadAsync<SavedTimes>(lease, "api.times"));
             Assert.Null(await store.ReadAsync<SavedLinks>(lease, "api.links"));
-            Assert.Equal(3, handler.AuthenticatedRequests);
+            Assert.Equal("架空科目A", (await updater.LoadSyllabusAsync(lease))!.Data.Departments[0].Subjects[0].Name);
+            Assert.Equal(4, handler.AuthenticatedRequests);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
@@ -252,11 +267,12 @@ public sealed class SharedDataUpdaterTests
             await store.WriteAsync(lease, "api.links", new SavedLinks(new("v1", "sha256-" + new string('a', 64), [new("fake-category", "架空カテゴリ", 0, [])]), "\"fake-links\"", DateTimeOffset.UtcNow, Revision));
             await store.WriteAsync(lease, "api.mapping", new SavedMapping(Revision, "fake-v1", 1, "\"fake-mapping\"", new string('a', 64), "2032-04-01T00:00:00Z", DateTimeOffset.UtcNow, new([], [], [])));
             await store.WriteAsync(lease, "api.times", new SavedTimes(Revision, DateTimeOffset.UtcNow, new(1, [])));
+            await store.WriteAsync(lease, "api.syllabus", new SavedSyllabus(Revision, DateTimeOffset.UtcNow, new(1, 39, [])));
             var handler = new Handler(); using var http = new HttpClient(handler);
             var updater = new SharedDataUpdater(new(http, new("https://example.invalid/")), store);
             var result = await updater.UpdateAsync(_ => throw new InvalidOperationException("Current data must not authenticate."));
-            Assert.Equal(3, result.Count); Assert.All(result, item => { Assert.False(item.Updated); Assert.Null(item.Failure); });
-            Assert.Equal(3, handler.PublicRequests); Assert.Equal(0, handler.AuthenticatedRequests);
+            Assert.Equal(4, result.Count); Assert.All(result, item => { Assert.False(item.Updated); Assert.Null(item.Failure); });
+            Assert.Equal(4, handler.PublicRequests); Assert.Equal(0, handler.AuthenticatedRequests);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
@@ -272,11 +288,11 @@ public sealed class SharedDataUpdaterTests
             var handler = new Handler(); using var http = new HttpClient(handler);
             var updater = new SharedDataUpdater(new(http, new("https://example.invalid/")), store);
             var known = await updater.CheckDetailedAsync();
-            Assert.Equal(3, known.Revisions.Count); Assert.Empty(known.Failures);
+            Assert.Equal(4, known.Revisions.Count); Assert.Empty(known.Failures);
 
             handler.FailedRevision = DataSet.Links;
             var failed = await updater.CheckDetailedAsync();
-            Assert.Equal(2, failed.Revisions.Count);
+            Assert.Equal(3, failed.Revisions.Count);
             Assert.Equal(ApiFailure.Unavailable, failed.Failures[DataSet.Links]);
             known = known.Merge(failed);
             Assert.True(known.Revisions[DataSet.Links].Changed);
@@ -291,7 +307,7 @@ public sealed class SharedDataUpdaterTests
             Assert.Equal(["/links-revision"], handler.RevisionPaths);
             Assert.False(known.Failures.ContainsKey(DataSet.Links));
             Assert.Equal(ApiFailure.Unavailable, known.Failures[DataSet.Mapping]);
-            Assert.Equal(3, known.Revisions.Count);
+            Assert.Equal(4, known.Revisions.Count);
             Assert.Equal(0, handler.AuthenticatedRequests);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
@@ -311,9 +327,9 @@ public sealed class SharedDataUpdaterTests
             using var cancellation = new CancellationTokenSource();
             handler.CancelRevision = cancellation;
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.CheckDetailedAsync(cancellation.Token));
-            Assert.Equal(3, known.Revisions.Count); Assert.Empty(known.Failures);
+            Assert.Equal(4, known.Revisions.Count); Assert.Empty(known.Failures);
             handler.CancelRevision = null;
-            Assert.Equal(3, (await updater.CheckDetailedAsync()).Revisions.Count);
+            Assert.Equal(4, (await updater.CheckDetailedAsync()).Revisions.Count);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

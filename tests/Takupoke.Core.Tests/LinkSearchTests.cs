@@ -13,6 +13,9 @@ public sealed class LinkSearchTests
         var payload = new LinksPayload("v1", "sha256-" + new string('a', 64), [new("category", "架空カテゴリ", 0, [item])]).Validated();
         Assert.True(terms.Length <= 5000);
         Assert.Single(payload.Search("finalmatch", new HashSet<string>()));
+        // Prepared terms belong to one received link: an updated link is searched by its new terms.
+        Assert.Single(payload.Search("ＦＩＮＡＬ・match", new HashSet<string>())); Assert.Empty(payload.Search("・", new HashSet<string>()));
+        Assert.Equal(LinkSearch.Score(terms, "final"), LinkSearch.Score(item, "final")); Assert.Equal(-1, LinkSearch.Score(item with { SearchTerms = "別語" }, "final"));
         var exact = LinkSearch.Score(terms, "finalmatch");
         var prefix = LinkSearch.Score(terms, "final");
         var substring = LinkSearch.Score(terms, "match");

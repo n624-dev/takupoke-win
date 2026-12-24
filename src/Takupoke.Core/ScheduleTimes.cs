@@ -4,7 +4,7 @@ namespace Takupoke.Core;
 
 public sealed record TimeRange(string Start, string End)
 {
-    public string Display => Start + "～" + End;
+    public string Display => Start + (IsEnglish ? "–" : "～") + End;
     public bool IsValid => TryMinutes(Start, out var start) && TryMinutes(End, out var end) && start < end;
     public static bool TryMinutes(string value, out int minutes)
     {

@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`77271e4062e2c800f34783fb42b09a10be2c07b2d2ae64ed7a7c580911922b95`
+`ddac25d96464adb59920cd022c445b407ae5825d49341072e30c0fa2355d61d3`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -30,6 +30,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ValidLinksAreDecodedOnlyAfterHeadersAndContentTypeMatch`
 - `MatchingWeakEventsEtagReusesSavedPayload`
 - `EventsFirstDownloadThenRepeatedWeakEtagChecksReachTheServer`
+- `SavedEventsWithoutIdsAreReplacedOnlyByACompleteIdentifiedResponse`
 - `WeakEventsChecksRejectMismatchedValidatorsAndNonempty304Bodies`
 - `StreamingLimitAppliesWithoutContentLength`
 - `MappingRejectsUnverifiedOrAmbiguousPackages`
@@ -61,7 +62,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/SharedDataUpdaterTests.cs](../../tests/Takupoke.Integration.Tests/SharedDataUpdaterTests.cs)
 
-- `LinksAuthenticationCipherFailuresRemainErrors`
+- `LinksThatFailDecryptionAreReportedAsDamagedAndNotAsNeverDownloaded`
 - `InvalidLinksCacheDoesNotBlockChecksOrAuthenticatedReplacement`
 - `CorruptTimeCacheCanBeReplacedAfterAuthentication`
 - `FailedTimeRequestPreservesCorruptCacheAndDatabaseFailuresStillStop`
@@ -72,3 +73,34 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `PublicCheckCancellationPropagatesWithoutReplacingKnownState`
 - `CorruptMappingCanBeAuthenticatedAndReplacedWithoutPrematureDeletion`
 - `NullTeacherContextClassInCacheDoesNotBlockAuthenticatedRepair`
+
+## [tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs](../../tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs)
+
+- `DamagedStoreIsReplacedOnlyOnRequestAndItsFilesAreKeptUntilThePeriodEnds`
+- `DataOfANewerVersionIsNotOfferedForAReset`
+- `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`
+- `DamagedResultIsAnalyzedAgainAndADamagedOriginalIsReported`
+- `UnexpectedParserFailureBelongsToThatFileOnly`
+- `DamagedNotificationBaselineIsRebuiltSilentlyAndNotifiesTheNextChange`
+- `OneFailingKindStaysPendingWithoutStoppingOrRepeatingTheOthers`
+- `AcceptedLinksCanBeReadAgainEvenWhenTheirSavedFormExceedsTheResponseLimit`
+- `LargestAcceptedEventListCanBeSavedAndReadAgain`
+- `DamagedSettingsAreKeptBesideTheNewOnesAndUnreadableOnesAreNeverReset`
+- `SignInDistinguishesAnUnreachableServerFromARejectedAccount`
+- `SignInEndsAtItsDeadlineWhileTheAnswerTricklesAndAUserCancelStaysACancel`
+- `BrowserAnswerAccessDeniedIsACancelAndForgedAnswersAreIgnored`
+
+## [tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs)
+
+- `ANoticeThatStartsTheAppOpensItsWeekOnceTheSavedDataIsLoaded`
+- `RemovingAnOptionalMaterialDeletesItsSavedDataAndNoticeButNotTheFile`
+- `APastSchoolYearIsCheckedOnlyOnRequest`
+
+## [tests/Takupoke.Integration.Tests/AppLifecycleTests.FollowUps.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.FollowUps.cs)
+
+- `AFileInUseIsReadAgainAtMostTwice`
+- `AMissingFileOrAStoppedCheckIsNotReadAgain`
+- `TheLastComparisonWithTheDistributedDataSurvivesARestart`
+- `OnlyTheSelectedDataIsDownloaded`
+- `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
+- `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using Takupoke.Core;
 using Takupoke.Infrastructure.Storage;
 
 namespace Takupoke.Infrastructure.Api;
@@ -11,7 +12,8 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
     public static HttpClient CreateHttpClient() => new(new SocketsHttpHandler
     { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.None, ConnectTimeout = TimeSpan.FromSeconds(15) })
     { Timeout = TimeSpan.FromSeconds(90) };
-    public static string RevisionPath(DataSet kind) => kind switch { DataSet.Links => "links-revision", DataSet.Mapping => "mapping-revision", _ => "timetable-times-revision" };
+    public static string RevisionPath(DataSet kind) => kind switch { DataSet.Links => "links-revision", DataSet.Mapping => "mapping-revision",
+        DataSet.Syllabus => "syllabus-revision", _ => "timetable-times-revision" };
     private static string Header(HttpResponseMessage response, string name)
     {
         if (!response.Headers.TryGetValues(name, out var values)) throw new ApiException(ApiFailure.InvalidResponse);
@@ -86,6 +88,9 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
     public Task<SavedTimes> DownloadTimesAsync(string accessToken, string expectedRevision, CancellationToken token = default) => Download(
         "timetable-times", "application/json", "X-Timetable-Times-Revision", accessToken, expectedRevision, 128 * 1024,
         (bytes, response) => new SavedTimes(expectedRevision, _clock.GetUtcNow(), ApiPayloads.Times(bytes)), token);
+    public Task<SavedSyllabus> DownloadSyllabusAsync(string accessToken, string expectedRevision, CancellationToken token = default) => Download(
+        "syllabus", "application/json", "X-Syllabus-Revision", accessToken, expectedRevision, SyllabusData.MaximumBytes,
+        (bytes, response) => new SavedSyllabus(expectedRevision, _clock.GetUtcNow(), ApiPayloads.Syllabus(bytes)), token);
     public Task<SavedMapping> DownloadMappingAsync(string accessToken, string expectedRevision, CancellationToken token = default) => Download(
         "mappings/current", "application/zip", "X-Mapping-Revision", accessToken, expectedRevision, 8 * 1024 * 1024,
         (bytes, response) => ApiPayloads.Mapping(bytes, Header(response, "X-Mapping-Version"), expectedRevision, ValidETag(response), _clock.GetUtcNow(), token), token);
@@ -105,7 +110,9 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
     {
         if (schoolYear is < 1900 or > 9998) throw new ApiException(ApiFailure.InvalidResponse);
         if (saved is not null) saved.Payload.Validated(schoolYear);
-        using var request = Request("events?schoolYear=" + schoolYear, accept: "application/json");
+        // Events saved without IDs are kept until a complete v2 response replaces them.
+        if (saved?.Payload.IdentifiedEvents is null) saved = null;
+        using var request = Request("events?schoolYear=" + schoolYear + "&format=" + EventsPayload.Identified, accept: "application/json");
         if (saved?.ApiETag is { } sent)
         { if (!ApiPayloads.ValidETag(sent)) throw new ApiException(ApiFailure.InvalidResponse); request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(sent)); }
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken);
@@ -118,13 +125,15 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
             return new SavedEvents(_clock.GetUtcNow(), saved.Payload, etag, saved.ResponseDataVersion);
         }
         Success(response, "application/json");
-        return new SavedEvents(_clock.GetUtcNow(), ApiPayloads.Events(bytes, schoolYear), etag,
-            "sha256-" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
+        var payload = ApiPayloads.Events(bytes, schoolYear);
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        if (payload.IdentifiedEvents is null || etag is null || ApiPayloads.OpaqueETag(etag) != '"' + hash + '"') throw new ApiException(ApiFailure.InvalidResponse);
+        return new SavedEvents(_clock.GetUtcNow(), payload, etag, "sha256-" + hash);
     }, token);
-    public Task<EventSourceStatus> DownloadEventSourceStatusAsync(int schoolYear, CancellationToken token = default) => Guard(async requestToken =>
+    public Task<EventSourceStatus> DownloadEventSourceStatusAsync(int schoolYear, bool identified, CancellationToken token = default) => Guard(async requestToken =>
     {
         if (schoolYear is < 1900 or > 9998) throw new ApiException(ApiFailure.InvalidResponse);
-        using var request = Request("events/source-status?schoolYear=" + schoolYear, accept: "application/json");
+        using var request = Request("events/source-status?schoolYear=" + schoolYear + (identified ? "&format=" + EventsPayload.Identified : ""), accept: "application/json");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken);
         Success(response, "application/json");
         var value = DataCodec.Decode<EventSourceStatus>(await ReadBoundedAsync(response, 16_384, requestToken));

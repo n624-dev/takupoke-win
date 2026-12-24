@@ -8,8 +8,8 @@ namespace Takupoke.Infrastructure.Parsing;
 
 public static partial class PdfScheduleParser
 {
-    public const int TimetableVersion = 11;
-    public const int SpecialVersion = 10;
+    public const int TimetableVersion = 12;
+    public const int SpecialVersion = 11;
     private const int MaximumRecords = 10000;
     private static string Joined(IEnumerable<PdfGlyph> glyphs) => string.Concat(glyphs.Select(g => g.Text));
     private static string Heading(PdfPageLayout page, double fraction) => PdfGrid.Key(string.Concat(PdfGrid.Rows(page.Glyphs.Where(g => g.Cy < page.Height * fraction)).Select(Joined)));
@@ -73,7 +73,7 @@ public static partial class PdfScheduleParser
                 }
         }
         if (classes.Count == 0 || output.Count == 0) throw new PdfParseException("P04", 1);
-        return new(year, heading.Contains("前期") ? "前期" : "後期", output);
+        return new(year, heading.Contains("前期") ? "前期" : "後期", output.Select(ClassAssignment.Assign).ToArray());
     }
     public static string CollapseRoomMarks(string room)
     {
@@ -147,9 +147,9 @@ public static partial class PdfScheduleParser
         if (times.Count != count) throw new PdfParseException("P05");
         return new(times, consecutive);
     }
-    private static HashSet<(int Start, int Length)> WholeNumericHeadings(string text, MatchCollection singles, MatchCollection pairs)
+    internal static HashSet<(int Start, int Length)> WholeNumericHeadings(string text, IEnumerable<Match> singles, IEnumerable<Match> pairs)
     {
-        var matches = singles.Cast<Match>().Concat(pairs.Cast<Match>()).OrderBy(match => match.Index).ToArray();
+        var matches = singles.Concat(pairs).OrderBy(match => match.Index).ToArray();
         var accepted = new HashSet<(int, int)>();
         for (var first = 0; first < matches.Length;)
         {
@@ -163,23 +163,39 @@ public static partial class PdfScheduleParser
             var endsInNumber = end < text.Length
                 && Rune.DecodeFromUtf16(text.AsSpan(end), out var after, out _) == OperationStatus.Done
                 && Rune.IsDigit(after);
-            if (!startsInNumber && !endsInNumber)
+            // A dot after an unmatched digit belongs to a longer period list.
+            // A dot separating two complete headings is independent punctuation.
+            var followsHeading = first > 0 && matches[first - 1].Index + matches[first - 1].Length == start - 1;
+            var startsInPeriodList = start >= 2 && (text[start - 1] is '・' or '･') && !followsHeading
+                && Rune.DecodeLastFromUtf16(text.AsSpan(0, start - 1), out var listed, out _) == OperationStatus.Done
+                && Rune.IsDigit(listed);
+            // A colon or decimal point followed by a number extends the clock.
+            var clockContinues = end + 1 < text.Length && (text[end] is ':' or '.')
+                && Rune.DecodeFromUtf16(text.AsSpan(end + 1), out var fraction, out _) == OperationStatus.Done
+                && Rune.IsDigit(fraction);
+            if (!startsInNumber && !startsInPeriodList && !endsInNumber && !clockContinues)
                 for (var index = first; index < next; index++) accepted.Add((matches[index].Index, matches[index].Length));
             first = next;
         }
         return accepted;
     }
 
-    private static DateOnly? Date(string text, int schoolYear, bool slash)
+    internal static DateOnly? Date(string text, int schoolYear, bool slash)
     {
-        var match = Regex.Match(text, slash ? "^([0-9]{1,2})/([0-9]{1,2})$" : "^([0-9]{1,2})月([0-9]{1,2})日");
+        // The whole text must be one date. Ranges, several dates and notes are never cut down to their first day.
+        var match = Regex.Match(text, slash ? @"\A([0-9]{1,2})/([0-9]{1,2})\z"
+            : @"\A([0-9]{1,2})月([0-9]{1,2})日(?:\((?<weekday>[月火水木金土日])(?:曜日?)?\)|(?<weekday>[月火水木金土日])(?:曜日?)?)?\z");
         if (!match.Success) return null;
-        var month = int.Parse(match.Groups[1].Value); var day = int.Parse(match.Groups[2].Value);
-        try { return new(month >= 4 ? schoolYear : schoolYear + 1, month, day); } catch (ArgumentOutOfRangeException) { return null; }
+        var month = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture); var day = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+        DateOnly date;
+        try { date = new(month >= 4 ? schoolYear : schoolYear + 1, month, day); } catch (ArgumentOutOfRangeException) { return null; }
+        var printed = match.Groups["weekday"];
+        return printed.Success && printed.Value[0] != "月火水木金土日"[date.SchoolWeekday() - 1] ? null : date;
     }
-    private static SpecialLesson? SpecialCell(PdfGrid grid, PdfBox box, DateOnly day, string cls, int period, double[] xs, PdfTimes times, int page)
+    private static SpecialLesson? SpecialCell(PdfGrid grid, PdfBox box, DateOnly day, string cls, int period, double[] xs, PdfTimes times, int page, double? contentTop = null)
     {
-        var lines = grid.TimetableText(box).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+        var content = box with { Top = Math.Max(box.Top, contentTop ?? box.Top) };
+        var lines = grid.TimetableText(content).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
         if (lines.Length > 8 || lines.Sum(l => Encoding.UTF8.GetByteCount(l)) > 4096) throw new PdfParseException("P17", page);
         if (lines.Length == 0) return null;
         var covered = xs.Select((x, i) => (x, i)).Where(p => box.Left + 0.5 < p.x && p.x < box.Right - 0.5).Select(p => p.i + 1).ToArray();

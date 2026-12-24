@@ -1,3 +1,4 @@
+using Takupoke.Core;
 using Takupoke.Infrastructure.Storage;
 
 namespace Takupoke.Infrastructure.Api;
@@ -25,9 +26,10 @@ public sealed record EventSourceStatus(string Version, int SchoolYear, string Da
         AdoptedSourcePdfSha256 == saved.Payload.SourcePdfSha256 && DataVersion == saved.DataVersion;
 }
 
-public sealed record EventSourceTarget(int Year, string Hash, string? Version)
+public sealed record EventSourceTarget(int Year, string Hash, string? Version, string? Format = null)
 {
-    public static EventSourceTarget From(SavedEvents saved) => new(saved.Payload.SchoolYear, saved.Payload.SourcePdfSha256, saved.DataVersion);
+    public static EventSourceTarget From(SavedEvents saved) => new(saved.Payload.SchoolYear, saved.Payload.SourcePdfSha256, saved.DataVersion,
+        saved.Payload.IdentifiedEvents is null ? null : EventsPayload.Identified);
 }
 
 public sealed record SavedEventSourceStatus(DateTimeOffset ReceivedAt, EventSourceStatus Response,
@@ -43,7 +45,7 @@ public sealed record SavedEventSourceStatus(DateTimeOffset ReceivedAt, EventSour
     {
         Response.Validated(year);
         if (Target is null || Target.Year != year || !ApiPayloads.HexDigest(Target.Hash)
-            || Target.Version is not null && !EventSourceStatus.ValidDataVersion(Target.Version)) throw new ApiException(ApiFailure.InvalidResponse);
+            || Target.Format is not (null or EventsPayload.Identified) || Target.Version is not null && !EventSourceStatus.ValidDataVersion(Target.Version)) throw new ApiException(ApiFailure.InvalidResponse);
         if (PreviousSuccess is { } prior)
         {
             prior.Validated(year);
@@ -54,33 +56,83 @@ public sealed record SavedEventSourceStatus(DateTimeOffset ReceivedAt, EventSour
     }
 }
 
-public sealed record EventSourceObservation(SavedEventSourceStatus? Saved, bool Failed, bool FollowUpExhausted = false)
+/// <param name="FirstFailureAt">When the current run of failed checks began.</param>
+public sealed record EventSourceObservation(SavedEventSourceStatus? Saved, bool Failed, bool FollowUpExhausted = false, DateTimeOffset? FirstFailureAt = null)
 {
+    /// <summary>What to show about the original PDF. A warning appears only for a difference or a long time without a successful check.</summary>
+    public EventSourcePresentation Present(SavedEvents events, bool checking, DateTimeOffset now)
+    {
+        var saved = Saved?.Response.Matches(events) == true ? Saved : null;
+        var successful = saved?.Successful;
+        var success = successful?.LastSuccessAt is { } at && at <= now ? at : (DateTimeOffset?)null;
+        var differs = saved is not null && successful?.LastSuccessfulStatus == "source_differs" && successful.LastSuccessAt <= saved.ReceivedAt;
+        var warning = differs ? Describe("source_differs")
+            : FirstFailureAt is { } failure && now - (success ?? failure) >= TimeSpan.FromHours(48)
+                ? Tr("学校行事の更新確認がしばらくできていません。保存済みの行事を表示しています。") : null;
+        var failed = Tr("元PDFの更新状況を確認できませんでした。");
+        if (saved is null)
+            return new(Failed ? failed : Saved is not null ? Tr("APIと保存済み行事の配信版が一致しないため、更新状況は未確認です。")
+                : checking ? Tr("元PDFの更新状況を確認中です。") : Tr("元PDFの更新状況は未確認です。"), warning, null, null, null,
+                checking && !Failed ? EventSourceEvidence.Checking : EventSourceEvidence.Unknown);
+        var value = saved.Response; var fresh = saved.IsFresh(now);
+        var old = value.Stale || !fresh || success is not { } confirmed || now - confirmed >= TimeSpan.FromHours(24);
+        var message = Failed ? failed
+            : checking ? Tr("元PDFの更新状況を確認中です。")
+            : value.Checking ? fresh ? Tr("APIが元PDFを確認中です。前回の確認結果を表示しています。") : Tr("前回確認時は元PDFを確認中でした。現在の更新状況は未確認です。")
+            : value.Status == "unavailable" ? Tr("APIで元PDFの更新状況を確認できませんでした。")
+            : value.Status == "unknown" ? Tr("元PDFの更新状況は未確認です。")
+            : saved.PreviousSuccess is not null ? Tr("APIから以前の確認結果が返りました。現在の更新状況は未確認です。")
+            : old ? Tr("元PDFの確認結果は古くなっています。現在の更新状況は未確認です。") : Describe(value.Status);
+        var evidence = Failed ? EventSourceEvidence.Unknown
+            : checking || value.Checking && fresh ? EventSourceEvidence.Checking
+            : value.Checking || old || saved.PreviousSuccess is not null ? EventSourceEvidence.Unknown
+            : value.Status == "matched" ? EventSourceEvidence.Matched
+            : value.Status == "source_differs" ? EventSourceEvidence.Differs : EventSourceEvidence.Unknown;
+        return new(message, warning, success is null ? null : Describe(successful!.LastSuccessfulStatus!), success, saved.ReceivedAt, evidence,
+            successful?.LastSuccessfulStatus == "source_differs" && warning is not null, EventSourcePresentation.OfficialSourceFor(value.SchoolYear));
+    }
+    private static string Describe(string status) => status == "matched" ? Tr("学校の元PDFと配信データの内容は一致しています。")
+        : Tr("学校の元PDFと配信データに差異があるため、配信元の更新待ちです。端末で再取得しても解消しません。");
+
     public bool IsUpdateWaiting(SavedEvents events) => Saved?.Response.Matches(events) == true
         && Saved.Successful?.LastSuccessfulStatus == "source_differs";
 
+    /// <summary>Whether a countdown may notify from these events: only while a match with the original PDF is under 24 hours old.</summary>
+    public (Takupoke.Core.CountdownAvailability State, DateTimeOffset? FreshUntil) CountdownEvidence(SavedEvents events, bool checking, DateTimeOffset now)
+    {
+        if (Saved is { } saved && saved.Response.Matches(events) && saved.Successful is { LastSuccessAt: { } at } success && at <= saved.ReceivedAt)
+        {
+            if (success.LastSuccessfulStatus == "source_differs") return (Takupoke.Core.CountdownAvailability.SourceDifference, null);
+            if (success.LastSuccessfulStatus == "matched" && !saved.Response.Stale && at <= now && now < at.AddHours(24))
+                return (Takupoke.Core.CountdownAvailability.Available, at.AddHours(24));
+        }
+        if (checking || Saved is { Response.Checking: true } waiting && waiting.IsFresh(now) && waiting.Response.Matches(events))
+            return (Takupoke.Core.CountdownAvailability.SourceChecking, null);
+        return (Failed ? Takupoke.Core.CountdownAvailability.SourceCheckFailed : Takupoke.Core.CountdownAvailability.SourcePending, null);
+    }
+
     public string? Warning(SavedEvents events, DateTimeOffset now)
     {
-        if (Saved is null) return Failed ? "元PDFの状態APIに接続できませんでした。保存済み行事は表示しています。" : "元PDFの更新状況は未確認です。";
+        if (Saved is null) return Failed ? Tr("元PDFの状態APIに接続できませんでした。保存済み行事は表示しています。") : Tr("元PDFの更新状況は未確認です。");
         var response = Saved.Response;
-        if (!response.Matches(events)) return "APIと保存済み行事の年度・元PDF・配信版が一致しません。学校行事を更新してください。";
-        if (IsUpdateWaiting(events)) return "更新待ち。学校の元PDFと採用原本に差異があり、保存済みの行事を表示しています。";
-        if (Failed) return "元PDFの状態APIを確認できませんでした。前回の成功結果と保存済み行事は保持しています。";
+        if (!response.Matches(events)) return Tr("APIと保存済み行事の年度・元PDF・配信版が一致しません。学校行事を更新してください。");
+        if (IsUpdateWaiting(events)) return Tr("更新待ち。学校の元PDFと採用原本に差異があり、保存済みの行事を表示しています。");
+        if (Failed) return Tr("元PDFの状態APIを確認できませんでした。前回の成功結果と保存済み行事は保持しています。");
         if (response.Checking) return FollowUpExhausted
-            ? "元PDFの確認完了を取得できませんでした。前回の確認結果を表示しています。現在の更新状況は未確認です。"
-            : Saved.IsFresh(now) ? "APIが元PDFを確認中です。前回の確認結果を表示しています。"
-            : "前回確認時は元PDFを確認中でした。現在の更新状況は未確認です。";
-        if (response.Status is "unavailable" or "unknown") return response.Status == "unknown" ? "元PDFの更新状況は未確認です。" : "APIで元PDFの更新状況を確認できませんでした。";
-        if (Saved.PreviousSuccess is not null) return "APIから以前の結果が返りました。新しい成功結果を保持し、現在の更新状況は未確認としています。";
+            ? Tr("元PDFの確認完了を取得できませんでした。前回の確認結果を表示しています。現在の更新状況は未確認です。")
+            : Saved.IsFresh(now) ? Tr("APIが元PDFを確認中です。前回の確認結果を表示しています。")
+            : Tr("前回確認時は元PDFを確認中でした。現在の更新状況は未確認です。");
+        if (response.Status is "unavailable" or "unknown") return response.Status == "unknown" ? Tr("元PDFの更新状況は未確認です。") : Tr("APIで元PDFの更新状況を確認できませんでした。");
+        if (Saved.PreviousSuccess is not null) return Tr("APIから以前の結果が返りました。新しい成功結果を保持し、現在の更新状況は未確認としています。");
         if (response.Stale || !Saved.IsFresh(now) || response.LastSuccessAt is not { } success ||
-            now < success || now - success >= TimeSpan.FromHours(24)) return "元PDFの確認結果は古くなっています。現在の更新状況は未確認です。";
+            now < success || now - success >= TimeSpan.FromHours(24)) return Tr("元PDFの確認結果は古くなっています。現在の更新状況は未確認です。");
         return null;
     }
     public string Description(SavedEvents events, DateTimeOffset now)
     {
-        var text = Warning(events, now) ?? "元PDFの本文は登録元と一致しています。";
+        var text = Warning(events, now) ?? Tr("元PDFの本文は登録元と一致しています。");
         if (Saved?.Response.Matches(events) == true && Saved.Successful is { LastSuccessAt: { } at } success)
-            text += $" 最終成功の結果：{(success.LastSuccessfulStatus == "matched" ? "登録元と一致" : "元PDFに差異あり")}。最終成功確認：{at.ToOffset(TimeSpan.FromHours(9)):yyyy/MM/dd HH:mm:ss}（日本時間）。";
+            text += Trf($" 最終成功の結果：{(success.LastSuccessfulStatus == "matched" ? Tr("登録元と一致") : Tr("元PDFに差異あり"))}。最終成功確認：{DateText.DateTime(at)}（日本時間）。");
         return text;
     }
 }
@@ -91,7 +143,10 @@ public sealed class EventSourceChecker(ApiClient api, PublicEventsStore store, T
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<int, SavedEventSourceStatus> _saved = [];
-    private readonly HashSet<int> _failed = [];
+    /// The first failure of each year whose latest check failed.
+    private readonly Dictionary<int, DateTimeOffset> _failed = [];
+    private readonly HashSet<int> _restored = [];
+    private EventSourceObservation Observe(int year, SavedEventSourceStatus? saved) => _failed.TryGetValue(year, out var since) ? new(saved, true, FirstFailureAt: since) : new(saved, false);
     public async Task<EventSourceObservation> CheckAsync(SavedEvents saved, bool force = false, CancellationToken token = default)
     {
         var year = saved.Payload.SchoolYear;
@@ -101,20 +156,27 @@ public sealed class EventSourceChecker(ApiClient api, PublicEventsStore store, T
             _saved.TryGetValue(year, out var previous);
             try { previous ??= await store.LoadSourceStatusAsync(year, token); }
             catch (Exception error) when (error is not OperationCanceledException) { /* advisory cache only */ }
-            if (!force && previous?.CanReuse(saved, _clock.GetUtcNow()) == true) return new(previous, _failed.Contains(year));
+            // A time in the future comes from a changed clock and says nothing.
+            if (_restored.Add(year) && await store.LoadSourceFailureAsync(year, token) is { } since && since <= _clock.GetUtcNow()) _failed.TryAdd(year, since);
+            if (!force && previous?.CanReuse(saved, _clock.GetUtcNow()) == true) return Observe(year, previous);
             try
             {
-                var response = await api.DownloadEventSourceStatusAsync(year, token);
+                var response = await api.DownloadEventSourceStatusAsync(year, saved.Payload.IdentifiedEvents is not null, token);
                 var prior = previous?.Successful;
                 if (prior is null || prior.SchoolYear != response.SchoolYear || prior.AdoptedSourcePdfSha256 != response.AdoptedSourcePdfSha256
                     || prior.DataVersion != response.DataVersion || response.LastSuccessAt >= prior.LastSuccessAt) prior = null;
                 var result = new SavedEventSourceStatus(_clock.GetUtcNow(), response, EventSourceTarget.From(saved), prior);
                 await store.SaveSourceStatusAsync(result, token);
-                _saved[year] = result; _failed.Remove(year);
+                _saved[year] = result;
+                if (_failed.Remove(year)) await store.SaveSourceFailureAsync(year, null, token);
                 return new(result, false);
             }
             catch (OperationCanceledException) { throw; }
-            catch { _failed.Add(year); return new(previous, true); }
+            catch
+            {
+                if (_failed.TryAdd(year, _clock.GetUtcNow())) await store.SaveSourceFailureAsync(year, _failed[year], token);
+                return Observe(year, previous);
+            }
         }
         finally { _gate.Release(); }
     }

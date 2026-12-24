@@ -14,7 +14,8 @@ namespace Takupoke.Infrastructure.Parsing;
 /// <summary>Opens bytes locally. Ordinary timetables use a separate, strict drawing interpreter and verify its text against PdfPig.</summary>
 public static class PdfPigLayoutReader
 {
-    public static IReadOnlyList<PdfPageLayout> Read(byte[] bytes, MaterialKind kind, CancellationToken token = default)
+    /// <param name="keepSpaces">Keeps the drawn spaces of a timetable, which only the recovery uses.</param>
+    public static IReadOnlyList<PdfPageLayout> Read(byte[] bytes, MaterialKind kind, CancellationToken token = default, bool keepSpaces = false)
     {
         if (bytes.Length is < 1 or > 50 * 1024 * 1024 || !bytes.AsSpan(0, Math.Min(bytes.Length, 5)).SequenceEqual("%PDF-"u8) || kind == MaterialKind.Changes) throw new PdfParseException("P04");
         try
@@ -34,7 +35,7 @@ public static class PdfPigLayoutReader
                     var transform = new PdfDisplayTransform(media.Left, media.Bottom, media.Width, media.Height, page.Rotation.Value);
                     var paint = new PdfPaintVisibility(token,partialBackgrounds:kind != MaterialKind.Timetable);
                     var paths = new PdfPathEngine(transform, token, paint.Paths, rectangularClips:kind != MaterialKind.Timetable);
-                    var text = kind == MaterialKind.Timetable ? new PdfTextEngine(token, glyph => paint.Glyph(transform.Glyph(glyph))) : null;
+                    var text = kind == MaterialKind.Timetable ? new PdfTextEngine(token, glyph => paint.Glyph(transform.Glyph(glyph)), keepSpaces) : null;
                     var special = text is null ? SpecialGlyphs(page, transform, token) : null;
                     var specialGroups = special?.GroupBy(g => g.SourceLine ?? throw new PdfParseException("P01", number)).ToDictionary(g => g.Key,g => g.ToArray());
                     if (specialGroups?.Keys.Any(sequence => sequence <= 0) == true) throw new PdfParseException("P01", number);

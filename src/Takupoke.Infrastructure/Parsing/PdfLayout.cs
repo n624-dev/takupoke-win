@@ -5,19 +5,19 @@ namespace Takupoke.Infrastructure.Parsing;
 
 public sealed record PdfFailurePosition(int ClassRow, int Weekday, int Period, int? DetectedLines = null);
 public sealed class PdfParseException(string stage, int? page = null, PdfFailurePosition? cell = null)
-    : Exception($"PDFの{Label(stage)}を確認できませんでした（{stage}" + (page is null ? "" : $"、{page}ページ")
+    : Exception($"PDFの{StageLabel(stage)}を確認できませんでした（{stage}" + (page is null ? "" : $"、{page}ページ")
         + (cell is null ? "" : $"、クラス位置{cell.ClassRow}・曜日{cell.Weekday}・{cell.Period}限" + (cell.DetectedLines is null ? "" : $"・{cell.DetectedLines}行"))
         + "）。正常な解析結果は保持しています。")
 {
     public string Stage { get; } = stage;
     public int? Page { get; } = page;
     public PdfFailurePosition? Cell { get; } = cell;
-    private static string Label(string stage) => stage switch
+    public static string StageLabel(string stage) => stage switch
     { "P01" => "文字と位置の対応", "P02" => "ページの向き", "P03" => "年度の見出し", "P04" => "資料名・学期・ページ数",
         "P05" => "時限の見出し", "P06" => "表の列の罫線", "P07" => "日付の行の罫線", "P08" => "表のセルの罫線",
         "P10" => "日付の列", "P12" => "埋め込み描画", "P13" => "文字の行と読み順", "P14" => "クラス欄",
         "P15" => "学年欄", "P16" => "クラス行の重複", "P17" => "授業欄の行分け", "P18" => "並記された授業の対応",
-        "P19" => "並記された科目の空欄", "P20" => "文字断片の重なり", "P21" => "文字断片の位置", _ => "構造または入力上限" };
+        "P19" => "並記された科目の空欄", "P20" => "文字断片の重なり", "P21" => "文字断片の位置", "P24" => "表示範囲内の文字と罫線", _ => "構造または入力上限" };
 }
 public sealed record PdfGlyph(string Text, double X, double Y, double Width, double Height, int? SourceLine = null, int? SourceOrder = null)
 { public double Cx => X + Width / 2; public double Cy => Y + Height / 2; }
@@ -79,9 +79,9 @@ public sealed class PdfGrid(PdfPageLayout page)
             return Left < next.Left && Right < next.Right && end.SourceOrder < start.SourceOrder && end.X < start.X && end.X + end.Width < start.X + start.Width;
         }
     }
-    public IReadOnlyList<string> TimetableText(PdfBox box)
+    public IReadOnlyList<string> TimetableText(PdfBox box) => TimetableText(Glyphs(box));
+    internal static IReadOnlyList<string> TimetableText(IReadOnlyList<PdfGlyph> input)
     {
-        var input = Glyphs(box);
         if (input.Sum(g => Encoding.UTF8.GetByteCount(g.Text)) > 4096) throw new PdfParseException("limit");
         var rows = ContentRows(input);
         if (!input.Any(g => g.SourceLine is not null)) return rows.Select(r => string.Concat(r.Select(g => g.Text))).ToArray();

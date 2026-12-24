@@ -1,7 +1,7 @@
 # WinUI画面・行選択・表示領域・実操作・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`ef9d6547fa5eaf4b51435a016adbaa88dc3ae6ee166eb8b321a2fa624cb65c2c`
+`f8a34bbe938a10d06dfc1d4f40d33ec75d87a90a6d39ff0fc1a146ad12df7497`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -11,18 +11,22 @@
 
 ## 変更時に確認するソース
 
+- [scripts/ui-typecheck/Takupoke.Win.TypeCheck.csproj](../../scripts/ui-typecheck/Takupoke.Win.TypeCheck.csproj)
+- [scripts/ui-typecheck/generate-partials.py](../../scripts/ui-typecheck/generate-partials.py)
 - [src/Takupoke.Win/App.xaml](../../src/Takupoke.Win/App.xaml)
 - [src/Takupoke.Win/App.xaml.cs](../../src/Takupoke.Win/App.xaml.cs)
 - [src/Takupoke.Win/Assets/FluentIcons.xaml](../../src/Takupoke.Win/Assets/FluentIcons.xaml)
 - [src/Takupoke.Win/Assets/FluentIcons/SOURCE.json](../../src/Takupoke.Win/Assets/FluentIcons/SOURCE.json)
 - [src/Takupoke.Win/MainWindow.Analysis.cs](../../src/Takupoke.Win/MainWindow.Analysis.cs)
-- [src/Takupoke.Win/MainWindow.ChangePreview.cs](../../src/Takupoke.Win/MainWindow.ChangePreview.cs)
+- [src/Takupoke.Win/MainWindow.ChangeEditor.cs](../../src/Takupoke.Win/MainWindow.ChangeEditor.cs)
+- [src/Takupoke.Win/MainWindow.Changes.cs](../../src/Takupoke.Win/MainWindow.Changes.cs)
 - [src/Takupoke.Win/MainWindow.Contrast.cs](../../src/Takupoke.Win/MainWindow.Contrast.cs)
 - [src/Takupoke.Win/MainWindow.Data.cs](../../src/Takupoke.Win/MainWindow.Data.cs)
 - [src/Takupoke.Win/MainWindow.Documents.cs](../../src/Takupoke.Win/MainWindow.Documents.cs)
 - [src/Takupoke.Win/MainWindow.Home.cs](../../src/Takupoke.Win/MainWindow.Home.cs)
 - [src/Takupoke.Win/MainWindow.Links.cs](../../src/Takupoke.Win/MainWindow.Links.cs)
 - [src/Takupoke.Win/MainWindow.PopupRendering.cs](../../src/Takupoke.Win/MainWindow.PopupRendering.cs)
+- [src/Takupoke.Win/MainWindow.PreferenceSelection.cs](../../src/Takupoke.Win/MainWindow.PreferenceSelection.cs)
 - [src/Takupoke.Win/MainWindow.Presentation.cs](../../src/Takupoke.Win/MainWindow.Presentation.cs)
 - [src/Takupoke.Win/MainWindow.PublicStatus.cs](../../src/Takupoke.Win/MainWindow.PublicStatus.cs)
 - [src/Takupoke.Win/MainWindow.Settings.cs](../../src/Takupoke.Win/MainWindow.Settings.cs)
@@ -35,17 +39,17 @@
 - [src/Takupoke.Win/Program.cs](../../src/Takupoke.Win/Program.cs)
 - [src/Takupoke.Win/ProtocolActivation.cs](../../src/Takupoke.Win/ProtocolActivation.cs)
 - [src/Takupoke.Win/Takupoke.Win.csproj](../../src/Takupoke.Win/Takupoke.Win.csproj)
+- [src/Takupoke.Win/ViewModels/AppViewModel.EventSource.cs](../../src/Takupoke.Win/ViewModels/AppViewModel.EventSource.cs)
 - [src/Takupoke.Win/ViewModels/AppViewModel.cs](../../src/Takupoke.Win/ViewModels/AppViewModel.cs)
+- [tests/Takupoke.Integration.Tests/AppPlatformFakes.cs](../../tests/Takupoke.Integration.Tests/AppPlatformFakes.cs)
+- [tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs](../../tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs)
 - [tests/Takupoke.Win.UITests/Program.Controls.cs](../../tests/Takupoke.Win.UITests/Program.Controls.cs)
 - [tests/Takupoke.Win.UITests/Program.Fixture.cs](../../tests/Takupoke.Win.UITests/Program.Fixture.cs)
 - [tests/Takupoke.Win.UITests/Program.cs](../../tests/Takupoke.Win.UITests/Program.cs)
 - [tests/Takupoke.Win.UITests/ScreenReview.cs](../../tests/Takupoke.Win.UITests/ScreenReview.cs)
 - [tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj](../../tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj)
 - [tests/Takupoke.Win.UITests/startup-smoke.ps1](../../tests/Takupoke.Win.UITests/startup-smoke.ps1)
-- [src/Takupoke.Win/MainWindow.PreferenceSelection.cs](../../src/Takupoke.Win/MainWindow.PreferenceSelection.cs)
-- [tests/Takupoke.Integration.Tests/AppPlatformFakes.cs](../../tests/Takupoke.Integration.Tests/AppPlatformFakes.cs)
-- [tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs](../../tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs)
-- [src/Takupoke.Win/ViewModels/AppViewModel.EventSource.cs](../../src/Takupoke.Win/ViewModels/AppViewModel.EventSource.cs)
+- [src/Takupoke.Win/MainWindow.Recovery.cs](../../src/Takupoke.Win/MainWindow.Recovery.cs)
 
 ## [tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs](../../tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs)
 
@@ -57,7 +61,7 @@
 
 ## [tests/Takupoke.Win.UITests/Program.ChangeRows.cs](../../tests/Takupoke.Win.UITests/Program.ChangeRows.cs)
 
-- `CheckChangeRowSkips`
+- `CheckChangeCorrections`
 
 ## [tests/Takupoke.Win.UITests/Program.InstallerChecks.cs](../../tests/Takupoke.Win.UITests/Program.InstallerChecks.cs)
 

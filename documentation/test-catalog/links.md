@@ -1,7 +1,7 @@
 # リンク・検索・名称対応
 
 対応関係・宣言名・実行方法のSHA-256：
-`4a5f19bd85d59bb84203a0b570b1dd91a751dd6e7b2149f099994c57bd28574c`
+`51e42d320c0a319722b3f30c783c4d6b27085803017ec85e2937c5e6c3fcc4fa`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -28,6 +28,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Core.Tests/MappingRulesTests.cs](../../tests/Takupoke.Core.Tests/MappingRulesTests.cs)
 
+- `PreparedLookupsChooseTheSameRulesAsReadingTheWholeList`
+- `ManyRulesDoNotSlowDownEveryName`
 - `ExactSubjectSpellingTakesPriorityWithinThePreferredClass`
 - `AnExplicitOrdinarySubjectIsNotHiddenByOmittedInternationalPrefix`
 - `ConditionalTeacherUsesExactThenUniqueWidthMatchInItsOwnContext`
@@ -39,3 +41,9 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AmbiguousNormalizedAliasesAreNotGuessed`
 - `ScopedInternationalRuleWinsOverGenericAliasRegardlessOfOrder`
 - `ContextualTeacherAndConfirmedRoomSeparateInEitherOrder`
+
+## [tests/Takupoke.Core.Tests/LinkColorTests.cs](../../tests/Takupoke.Core.Tests/LinkColorTests.cs)
+
+- `ListWithAnUnknownColorIsAcceptedAndShowsThatLinkInGray`
+- `OtherDefectsStillRejectTheWholeList`
+- `UnknownPersonalColorIsKeptButNeverNewlyAccepted`

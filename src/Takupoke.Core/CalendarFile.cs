@@ -1,0 +1,393 @@
+using System.Globalization;
+using System.Text;
+
+namespace Takupoke.Core;
+
+/// <summary>The file is not a calendar, is cut off, or is larger than the app reads.</summary>
+public sealed class CalendarFileException(string message) : Exception(message);
+
+/// <summary>What a calendar file holds for some days.</summary>
+/// <param name="Complete">False when there were too many events to list all of them.</param>
+public sealed record CalendarFileEvents(IReadOnlyList<PersonalEvent> Events, bool Complete);
+
+/// <summary>An iCalendar file (RFC 5545), as calendar services publish it. Events that cannot be read are counted, not guessed.</summary>
+public sealed class CalendarFile
+{
+    public const int MaximumBytes = 10 * 1024 * 1024;
+    public const int MaximumEvents = 30_000;
+    public const int MaximumListed = 3_000;
+    private const int MaximumTitle = 200;
+    private static readonly TimeSpan MaximumTime = TimeSpan.FromSeconds(5);
+
+    private sealed record Property(string Name, IReadOnlyDictionary<string, string> Parameters, string Value);
+    private sealed class Component(string name)
+    {
+        public string Name { get; } = name;
+        public List<Property> Properties { get; } = [];
+        public List<Component> Children { get; } = [];
+        public Property? First(string name) => Properties.FirstOrDefault(item => item.Name == name);
+        public IEnumerable<Property> All(string name) => Properties.Where(item => item.Name == name);
+    }
+    private readonly record struct Moment(DateTime Local, bool IsDate, CalendarZone Zone)
+    {
+        public DateOnly Day => DateOnly.FromDateTime(Local);
+        public DateTimeOffset Instant => Zone.At(Local);
+    }
+    /// <summary>Either a fixed length, or days on the calendar followed by a length.</summary>
+    private readonly record struct Length(int Days, TimeSpan Time)
+    {
+        public TimeSpan Longest => TimeSpan.FromDays(Days) + Time;
+    }
+    private sealed class Entry
+    {
+        public required string Uid { get; init; }
+        public required string Title { get; init; }
+        public string? Location { get; init; }
+        public required Moment Start { get; init; }
+        public required Length Length { get; init; }
+        public bool Cancelled { get; init; }
+        public long Sequence { get; init; }
+        public Moment? Replaces { get; init; }
+        public CalendarRecurrence? Rule { get; init; }
+        public Func<DateTime, bool> Ended { get; init; } = _ => false;
+        public List<(Moment Start, Length Length)> Extra { get; } = [];
+        public List<Moment> Excluded { get; } = [];
+        public List<Moment> Replaced { get; } = [];
+    }
+
+    private readonly List<Entry> _entries = [];
+    public string? Name { get; private set; }
+    public PersonalEventColor? Color { get; private set; }
+    /// <summary>Events in the file that could not be read, or whose repetition could not.</summary>
+    public int Unreadable { get; private set; }
+    public int Count => _entries.Count;
+    private CalendarFile() { }
+
+    /// <exception cref="CalendarFileException">The content cannot be used as a calendar.</exception>
+    public static CalendarFile Parse(byte[] bytes, CancellationToken token = default)
+    {
+        if (bytes.Length > MaximumBytes) throw new CalendarFileException("カレンダーのサイズが上限（10MB）を超えています。");
+        var file = new CalendarFile();
+        var calendars = Components(Text(bytes), token);
+        file.Name = calendars.Select(calendar => (calendar.First("X-WR-CALNAME") ?? calendar.First("NAME"))?.Value).Select(value => Line(value, 60)).FirstOrDefault(value => value.Length > 0);
+        file.Color = calendars.Select(calendar => calendar.First("X-APPLE-CALENDAR-COLOR")?.Value).Select(HexColor).FirstOrDefault(value => value is not null);
+        foreach (var calendar in calendars) file.Read(calendar, token);
+        return file;
+    }
+
+    /// <summary>The events that touch the days, from the first to the one before the end.</summary>
+    public CalendarFileEvents Events(string calendarId, string calendarTitle, PersonalEventColor? color, DateOnly first, DateOnly end, CancellationToken token = default)
+    {
+        var events = new List<PersonalEvent>(); var complete = true;
+        var from = first.AtJapanTime(); var to = end.AtJapanTime();
+        void Add(Entry entry, Moment start, Length length)
+        {
+            PersonalEventSpan span; string key;
+            if (start.IsDate)
+            {
+                var last = start.Day.AddDays(Math.Max(1, length.Days) - 1);
+                if (last < first || start.Day >= end) return;
+                span = new PersonalEventSpan.AllDay(start.Day, last); key = start.Day.Iso();
+            }
+            else
+            {
+                var begins = start.Instant;
+                var ends = (length.Days == 0 ? begins : start.Zone.At(start.Local.AddDays(length.Days))) + length.Time;
+                if (ends < from || begins >= to) return;
+                span = new PersonalEventSpan.Timed(begins, ends); key = begins.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+            }
+            if (events.Count >= MaximumListed) { complete = false; return; }
+            events.Add(new(calendarId + "|" + entry.Uid + "|" + key, entry.Title, calendarTitle, entry.Location, span, color));
+        }
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        foreach (var entry in _entries)
+        {
+            token.ThrowIfCancellationRequested();
+            // A file made to take forever only loses its own events.
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(started) > MaximumTime) { complete = false; break; }
+            if (entry.Cancelled) continue;
+            try
+            {
+                if (entry.Rule is null && entry.Extra.Count == 0)
+                {
+                    if (!Listed(entry.Excluded, entry.Start) && !Listed(entry.Replaced, entry.Start)) Add(entry, entry.Start, entry.Length);
+                    continue;
+                }
+                // A day on each side covers every time zone.
+                var earliest = Shift(from.UtcDateTime, -entry.Length.Longest - TimeSpan.FromDays(2)); var latest = Shift(to.UtcDateTime, TimeSpan.FromDays(2));
+                var starts = (entry.Rule?.Starts(entry.Start.Local, earliest, latest, entry.Ended) ?? [entry.Start.Local])
+                    .Select(local => (Start: entry.Start with { Local = local }, entry.Length)).Concat(entry.Extra);
+                var seen = new HashSet<DateTime>();
+                foreach (var (start, length) in starts)
+                    if ((start.Local >= earliest && start.Local <= latest) && seen.Add(start.IsDate ? start.Local : start.Instant.UtcDateTime)
+                        && !Listed(entry.Excluded, start) && !Listed(entry.Replaced, start)) Add(entry, start, length);
+            }
+            catch (Exception error) when (error is FormatException or ArgumentOutOfRangeException) { complete = false; }
+        }
+        return new(events, complete);
+    }
+    /// <summary>Some programs name a start by its day only, also for an event with a time.</summary>
+    private static bool Listed(List<Moment> moments, Moment start) => moments.Count > 0 && moments.Any(moment =>
+        moment.IsDate || start.IsDate ? moment.Day == start.Day : moment.Instant == start.Instant);
+    private static DateTime Shift(DateTime value, TimeSpan by) =>
+        new(Math.Clamp(value.Ticks + by.Ticks, DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks));
+
+    private void Read(Component calendar, CancellationToken token)
+    {
+        var described = calendar.Children.Where(child => child.Name == "VTIMEZONE").Select(child => (Id: child.First("TZID")?.Value.Trim() ?? "", Zone: child))
+            .GroupBy(item => item.Id).ToDictionary(group => group.Key, group => group.Last().Zone);
+        var zones = new Dictionary<string, CalendarZone?>();
+        CalendarZone Zone(string id)
+        {
+            if (!zones.TryGetValue(id, out var zone))
+            {
+                zone = CalendarZone.Known(id);
+                if (zone is null && described.TryGetValue(id, out var component))
+                    try { zone = Described(component); } catch (Exception error) when (error is FormatException or ArgumentOutOfRangeException) { }
+                zones[id] = zone;
+            }
+            return zone ?? throw new FormatException("Unknown time zone.");
+        }
+        var masters = new Dictionary<string, Entry>(); var changed = new Dictionary<(string, DateTime), Entry>(); var number = 0;
+        foreach (var component in calendar.Children.Where(child => child.Name == "VEVENT"))
+        {
+            token.ThrowIfCancellationRequested();
+            if (_entries.Count + masters.Count + changed.Count >= MaximumEvents) throw new CalendarFileException("カレンダーの予定が多すぎます（上限は3万件）。");
+            number++;
+            Entry entry;
+            try { entry = Event(component, Zone, "#" + number); }
+            catch (Exception error) when (error is FormatException or ArgumentOutOfRangeException or OverflowException) { Unreadable++; continue; }
+            // A file can hold more than one version of the same event.
+            if (entry.Replaces is { } replaced)
+            {
+                var key = (entry.Uid, replaced.IsDate ? replaced.Local : replaced.Instant.UtcDateTime);
+                if (!changed.TryGetValue(key, out var other) || other.Sequence <= entry.Sequence) changed[key] = entry;
+            }
+            else if (!masters.TryGetValue(entry.Uid, out var other) || other.Sequence <= entry.Sequence) masters[entry.Uid] = entry;
+        }
+        foreach (var entry in changed.Values) if (masters.TryGetValue(entry.Uid, out var master)) master.Replaced.Add(entry.Replaces!.Value);
+        _entries.AddRange(masters.Values); _entries.AddRange(changed.Values);
+    }
+
+    private Entry Event(Component component, Func<string, CalendarZone> zone, string fallback)
+    {
+        var start = Time(component.First("DTSTART") ?? throw new FormatException("Event without a start."), zone);
+        Length length;
+        if (component.First("DTEND") is { } endProperty)
+        {
+            var end = Time(endProperty, zone);
+            if (end.IsDate != start.IsDate) throw new FormatException("Mixed dates and times.");
+            // Outlook can mark a whole day given as midnight to midnight.
+            if (!start.IsDate && component.First("X-MICROSOFT-CDO-ALLDAYEVENT")?.Value.Trim().Equals("TRUE", StringComparison.OrdinalIgnoreCase) == true
+                && start.Local.TimeOfDay == TimeSpan.Zero && end.Local.TimeOfDay == TimeSpan.Zero && end.Local > start.Local)
+            { start = start with { IsDate = true }; end = end with { IsDate = true }; }
+            length = start.IsDate ? new(end.Day.DayNumber - start.Day.DayNumber, TimeSpan.Zero) : new(0, end.Instant - start.Instant);
+        }
+        else if (component.First("DURATION") is { } duration) length = Duration(duration.Value);
+        else length = new(start.IsDate ? 1 : 0, TimeSpan.Zero);
+        if (length.Days < 0 || length.Time < TimeSpan.Zero || start.IsDate && length.Time != TimeSpan.Zero) throw new FormatException("Broken length.");
+        if (!start.IsDate) _ = start.Instant;
+
+        var uid = component.First("UID")?.Value.Trim();
+        CalendarRecurrence? rule = null; Func<DateTime, bool> ended = _ => false; var unreadable = component.First("EXRULE") is not null;
+        var rules = component.All("RRULE").ToArray();
+        var replaces = component.First("RECURRENCE-ID") is { } identifier ? Time(identifier, zone) : (Moment?)null;
+        if (component.First("RECURRENCE-ID")?.Parameters.ContainsKey("RANGE") == true) unreadable = true;
+        if (replaces is null && rules.Length > 0)
+            try
+            {
+                if (rules.Length > 1) throw new FormatException("More than one rule.");
+                rule = CalendarRecurrence.Parse(rules[0].Value, start.Local);
+                if (rule.Until is { } until) ended = End(until, start);
+            }
+            catch (FormatException) { rule = null; unreadable = true; }  // The first one is still certain.
+        var location = Line(component.First("LOCATION")?.Value, MaximumTitle);
+        var title = Line(component.First("SUMMARY")?.Value, MaximumTitle);
+        var entry = new Entry
+        {
+            Uid = string.IsNullOrEmpty(uid) ? fallback : uid, Title = title.Length == 0 ? Tr("（タイトルなし）") : title, Location = location.Length == 0 ? null : location,
+            Start = start, Length = length, Replaces = replaces, Rule = rule, Ended = ended,
+            Cancelled = component.First("STATUS")?.Value.Trim().Equals("CANCELLED", StringComparison.OrdinalIgnoreCase) == true,
+            Sequence = long.TryParse(component.First("SEQUENCE")?.Value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var sequence) ? sequence : 0
+        };
+        if (replaces is null)
+        {
+            foreach (var property in component.All("EXDATE")) foreach (var value in property.Value.Split(',')) entry.Excluded.Add(Time(property with { Value = value }, zone));
+            foreach (var property in component.All("RDATE")) foreach (var value in property.Value.Split(','))
+            {
+                var parts = value.Split('/');
+                var begins = Time(property with { Value = parts[0] }, zone);
+                if (begins.IsDate != start.IsDate || parts.Length > 2) throw new FormatException("Broken extra date.");
+                entry.Extra.Add((begins, parts.Length == 1 ? length : parts[1].TrimStart('+').StartsWith('P') ? Duration(parts[1])
+                    : new(0, Time(property with { Value = parts[1] }, zone).Instant - begins.Instant)));
+            }
+            // The start belongs to the event also when only extra dates repeat it.
+            if (rule is null && entry.Extra.Count > 0) entry.Extra.RemoveAll(item => item.Start == start);
+        }
+        if (unreadable) Unreadable++;
+        return entry;
+    }
+    private static Func<DateTime, bool> End(string value, Moment start)
+    {
+        var until = Time(value.Trim(), CalendarZone.Utc, start.Zone);
+        // An end given as a day includes that whole day.
+        if (until.IsDate || start.IsDate) return local => DateOnly.FromDateTime(local) > until.Day;
+        var limit = until.Instant;
+        return local => start.Zone.At(local) > limit;
+    }
+
+    private static CalendarZone Described(Component zone)
+    {
+        var changes = new List<CalendarZone.Change>();
+        foreach (var part in zone.Children.Where(child => child.Name is "STANDARD" or "DAYLIGHT"))
+        {
+            var start = Time((part.First("DTSTART")?.Value ?? "").Trim(), CalendarZone.Utc, CalendarZone.Utc).Local;
+            var from = Offset(part.First("TZOFFSETFROM")?.Value); var to = Offset(part.First("TZOFFSETTO")?.Value);
+            var latest = new DateTime(2200, 1, 1);
+            IEnumerable<DateTime> starts = [start];
+            if (part.First("RRULE") is { } text)
+            {
+                var rule = CalendarRecurrence.Parse(text.Value, start); Func<DateTime, bool> ended = _ => false;
+                if (rule.Until is { } value)
+                {
+                    var until = Time(value.Trim(), CalendarZone.Utc, CalendarZone.Utc);
+                    // The end is in UTC, and the clock still shows the offset before the change.
+                    var limit = until.IsDate ? until.Local.AddDays(1) : value.TrimEnd().EndsWith('Z') ? until.Local + from : until.Local;
+                    ended = local => local > limit;
+                }
+                starts = rule.Starts(start, start, latest, ended);
+            }
+            foreach (var property in part.All("RDATE")) starts = starts.Concat(property.Value.Split(',').Select(value => Time(value.Split('/')[0].Trim(), CalendarZone.Utc, CalendarZone.Utc).Local));
+            changes.AddRange(starts.Select(local => new CalendarZone.Change(local, from, to)));
+        }
+        return CalendarZone.Described(changes);
+    }
+    private static TimeSpan Offset(string? value)
+    {
+        value = value?.Trim() ?? "";
+        if (value.Length is not (5 or 7) || value[0] is not ('+' or '-') || !value.Skip(1).All(char.IsAsciiDigit)) throw new FormatException("Broken offset.");
+        var offset = new TimeSpan(int.Parse(value.AsSpan(1, 2), CultureInfo.InvariantCulture), int.Parse(value.AsSpan(3, 2), CultureInfo.InvariantCulture),
+            value.Length == 7 ? int.Parse(value.AsSpan(5, 2), CultureInfo.InvariantCulture) : 0);
+        return offset > TimeSpan.FromHours(24) ? throw new FormatException("Broken offset.") : value[0] == '-' ? -offset : offset;
+    }
+
+    private static Moment Time(Property property, Func<string, CalendarZone> zone)
+    {
+        var value = property.Value.Trim();
+        return Time(value, CalendarZone.Utc, value.Length > 8 && !value.EndsWith('Z') && property.Parameters.TryGetValue("TZID", out var id) ? zone(id.Trim()) : CalendarZone.Japan);
+    }
+    private static Moment Time(string value, CalendarZone utc, CalendarZone local)
+    {
+        if (DateTime.TryParseExact(value, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return new(day, true, CalendarZone.Japan);
+        var ends = value.EndsWith('Z'); var text = ends ? value[..^1] : value;
+        // A leap second belongs to the minute before it.
+        if (text.Length == 15 && text.EndsWith("60", StringComparison.Ordinal)) text = text[..13] + "59";
+        return DateTime.TryParseExact(text, "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+            ? new(time, false, ends ? utc : local) : throw new FormatException("Broken time.");
+    }
+    private static Length Duration(string value)
+    {
+        var text = value.Trim(); var sign = text.StartsWith('-') ? -1 : 1; text = text.TrimStart('+', '-');
+        if (!text.StartsWith('P') || text.Length < 3) throw new FormatException("Broken duration.");
+        var days = 0; var time = TimeSpan.Zero; var clock = false; var number = "";
+        foreach (var letter in text[1..])
+        {
+            if (char.IsAsciiDigit(letter)) { number += letter; if (number.Length > 8) throw new FormatException("Broken duration."); continue; }
+            if (letter == 'T' && !clock && number.Length == 0) { clock = true; continue; }
+            if (number.Length == 0) throw new FormatException("Broken duration.");
+            var amount = int.Parse(number, CultureInfo.InvariantCulture); number = "";
+            switch (letter)
+            {
+                case 'W' when !clock: days += amount * 7; break;
+                case 'D' when !clock: days += amount; break;
+                case 'H' when clock: time += TimeSpan.FromHours(amount); break;
+                case 'M' when clock: time += TimeSpan.FromMinutes(amount); break;
+                case 'S' when clock: time += TimeSpan.FromSeconds(amount); break;
+                default: throw new FormatException("Broken duration.");
+            }
+        }
+        if (number.Length > 0 || days > 100_000) throw new FormatException("Broken duration.");
+        return new(days * sign, time * sign);
+    }
+
+    private static string Text(byte[] bytes)
+    {
+        // A long line can be folded inside one character, so lines are joined before the text is decoded.
+        var joined = new byte[bytes.Length]; var length = 0;
+        for (var index = 0; index < bytes.Length; index++)
+        {
+            var next = bytes[index] == '\r' && index + 1 < bytes.Length && bytes[index + 1] == '\n' ? index + 2 : bytes[index] is (byte)'\n' or (byte)'\r' ? index + 1 : -1;
+            if (next < 0) { joined[length++] = bytes[index]; continue; }
+            if (next < bytes.Length && bytes[next] is (byte)' ' or (byte)'\t') { index = next; continue; }
+            joined[length++] = (byte)'\n'; index = next - 1;
+        }
+        try { return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(joined, 0, length).TrimStart('\uFEFF'); }
+        catch (DecoderFallbackException) { throw new CalendarFileException("カレンダーの文字コードを確認できません。UTF-8の.ics形式で書き出してください。"); }
+    }
+    private static List<Component> Components(string text, CancellationToken token)
+    {
+        static CalendarFileException Broken() => new("カレンダー（.ics形式）として読み取れません。");
+        var calendars = new List<Component>(); var open = new Stack<Component>(); var lines = 0;
+        foreach (var range in text.AsSpan().Split('\n'))
+        {
+            if (++lines % 4096 == 0) token.ThrowIfCancellationRequested();
+            var line = text[range];
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            if (Parse(line) is not { } property) { if (open.Count == 0) throw Broken(); continue; }
+            if (property.Name == "BEGIN")
+            {
+                var component = new Component(property.Value.Trim().ToUpperInvariant());
+                if (open.Count == 0 ? component.Name != "VCALENDAR" : open.Count >= 8) throw Broken();
+                if (open.Count == 0) calendars.Add(component); else open.Peek().Children.Add(component);
+                open.Push(component);
+            }
+            else if (open.Count == 0) throw Broken();
+            else if (property.Name == "END") { if (open.Pop().Name != property.Value.Trim().ToUpperInvariant()) throw Broken(); }
+            else open.Peek().Properties.Add(property);
+        }
+        if (calendars.Count == 0) throw Broken();
+        if (open.Count > 0) throw new CalendarFileException("カレンダーが途中で切れています。");
+        return calendars;
+    }
+    private static Property? Parse(string line)
+    {
+        var index = 0;
+        while (index < line.Length && line[index] is not (':' or ';')) index++;
+        if (index == 0 || index >= line.Length) return null;
+        var name = line[..index].Trim().ToUpperInvariant();
+        Dictionary<string, string>? parameters = null;
+        while (index < line.Length && line[index] == ';')
+        {
+            var equals = line.IndexOf('=', index);
+            if (equals < 0) return null;
+            var key = line[(index + 1)..equals].Trim().ToUpperInvariant(); var value = new StringBuilder(); var quoted = false;
+            for (index = equals + 1; index < line.Length && (quoted || line[index] is not (';' or ':')); index++)
+                if (line[index] == '"') quoted = !quoted; else value.Append(line[index]);
+            (parameters ??= []).TryAdd(key, value.ToString());
+        }
+        return index >= line.Length ? null : new(name, parameters ?? (IReadOnlyDictionary<string, string>)System.Collections.ObjectModel.ReadOnlyDictionary<string, string>.Empty, line[(index + 1)..]);
+    }
+    /// <summary>One line of display text without escapes or control characters.</summary>
+    private static string Line(string? value, int maximum)
+    {
+        if (value is null) return "";
+        var text = new StringBuilder();
+        for (var index = 0; index < value.Length; index++)
+        {
+            var letter = value[index];
+            if (letter == '\\' && index + 1 < value.Length) letter = value[++index] is 'n' or 'N' ? ' ' : value[index];
+            // Direction marks could reorder the text around the title.
+            if (char.IsControl(letter)) letter = ' ';
+            else if (letter is '\u200E' or '\u200F' or >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069') continue;
+            if (letter != ' ' || text.Length > 0 && text[^1] != ' ') text.Append(letter);
+        }
+        var result = text.ToString().Trim(); var elements = new StringInfo(result.Length > maximum * 20 ? result[..(maximum * 20)] : result);
+        return elements.LengthInTextElements > maximum ? elements.SubstringByTextElements(0, maximum - 1) + "…" : result;
+    }
+    private static PersonalEventColor? HexColor(string? value)
+    {
+        value = value?.Trim() ?? "";
+        return value.Length is 7 or 9 && value[0] == '#' && uint.TryParse(value.AsSpan(1, 6), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var rgb)
+            ? new((rgb >> 16) / 255.0, (rgb >> 8 & 255) / 255.0, (rgb & 255) / 255.0) : null;
+    }
+}

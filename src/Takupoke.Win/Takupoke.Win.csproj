@@ -41,4 +41,7 @@
     </ItemGroup>
     <Copy SourceFiles="@(_CompiledWinUiResource)" DestinationFiles="@(_CompiledWinUiResource->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
+  <ItemGroup>
+    <Using Include="Takupoke.Core.Localization" Static="true" />
+  </ItemGroup>
 </Project>

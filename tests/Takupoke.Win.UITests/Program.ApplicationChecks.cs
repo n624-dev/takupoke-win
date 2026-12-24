@@ -43,7 +43,7 @@ internal static partial class Program
         Require(Find("material-summary-Exam") is null && Find("fetch-events") is null, "Root settings contains destinations rather than file and event details.");
         Invoke("settings-status");
         Wait(() => Find("page-status") is not null && Find("status-events") is not null, "status opens from settings");
-        Require(Find("status-refresh") is not null, "status refresh is present in the offline fixture");
+        Require(Find("status-check") is not null, "status check is present in the offline fixture");
         Invoke("back-settings");
         Wait(() => Find("page-settings") is not null, "status returns to settings");
         var preferences = Path.Combine(args[1], "preferences.json");
@@ -194,7 +194,7 @@ internal static partial class Program
         Require(TextColor("page-settings") == bodyColor, "Restart retains theme text color.");
         Invoke("settings-materials");
         Wait(() => Find("material-summary-Exam")?.Current.Name.Contains("fictional-selection.pdf", StringComparison.Ordinal) == true, "file selected through the native picker survives restart");
-        CheckChangeRowSkips(args[0], args[1]);
+        CheckChangeCorrections(args[0], args[1]);
         CheckSinglePeriodCancellationClock(args[0], args[1]);
         CheckRetentionRecovery(args[0], args[1]);
     }

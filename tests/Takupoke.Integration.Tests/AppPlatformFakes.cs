@@ -51,6 +51,16 @@ namespace Microsoft.UI.Xaml.Controls
         public void Change() => SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 }
+namespace Takupoke.Win.Platform
+{
+    /// <summary>Records what the app asks for. The language itself stays Japanese, because other tests run beside this one.</summary>
+    internal static class DisplayLanguage
+    {
+        private static readonly AsyncLocal<List<string>?> Recorder = new();
+        internal static List<string> Record() => Recorder.Value = [];
+        internal static void Apply(string setting) => Recorder.Value?.Add(setting);
+    }
+}
 namespace Takupoke.Win
 {
     internal static class Program
@@ -80,8 +90,28 @@ namespace Takupoke.Win.Platform
         public static void RegisterProtocol() { }
         public void HandleCallback(Uri uri) { }
         public void Cancel() { }
-        public Task<string> AuthenticateAsync(CancellationToken token) => throw new InvalidOperationException("No authentication in lifecycle fixtures.");
+        /// <summary>A fictional sign-in for one test. Without it, signing in is an error.</summary>
+        public static Func<string>? SignIn { get; set; }
+        public static IReadOnlyCollection<Takupoke.Infrastructure.Api.DataSet>? Requested { get; private set; }
+        public Task<string> AuthenticateAsync(IReadOnlyCollection<Takupoke.Infrastructure.Api.DataSet> kinds, CancellationToken token) { Requested = kinds; return Task.FromResult((SignIn ?? throw new InvalidOperationException("No authentication in lifecycle fixtures."))()); }
         public void Dispose() { }
+    }
+    public sealed class WindowsCountdownScheduler : ICountdownScheduler
+    {
+        // One static schedule stands for Windows, which outlives the app.
+        public static bool Allowed { get; set; } = true;
+        public static bool Fails { get; set; }
+        public static Dictionary<CountdownReservation, CountdownNotice> Reserved { get; } = [];
+        public static HashSet<CountdownReservation> History { get; } = [];
+        public static void Reset() { Allowed = true; Fails = false; Reserved.Clear(); History.Clear(); }
+        public WindowsCountdownScheduler(bool offline) => _ = offline;
+        private static void Check() { if (Fails) throw new InvalidOperationException("Fictional Windows failure."); }
+        public bool IsAllowed() { Check(); return Allowed; }
+        public IReadOnlyList<CountdownReservation> Scheduled() { Check(); return Reserved.Keys.ToArray(); }
+        public IReadOnlyList<CountdownReservation> Delivered() { Check(); return History.ToArray(); }
+        public void Add(CountdownNotice notice) { Check(); Reserved.Add(new(notice.Tag, notice.IsPrivate), notice); }
+        public void RemoveScheduled(CountdownReservation item) { Check(); Reserved.Remove(item); }
+        public void RemoveDelivered(CountdownReservation item) { Check(); History.Remove(item); }
     }
     public sealed class WindowsNotifications : INotificationSink, IDisposable
     {
@@ -89,7 +119,10 @@ namespace Takupoke.Win.Platform
         public static HashSet<(string Kind, string Fingerprint)> Delivered { get; } = [];
         public WindowsNotifications() => Latest = this;
         public string Status => "架空のOS通知";
-        public event Action? Activated { add { } remove { } }
+        public event Action<ScheduleNotice?>? Activated;
+        public void Activate(ScheduleNotice? notice) => Activated?.Invoke(notice);
+        public List<ScheduleNotice> Targets { get; } = [];
+        public List<string> ClearedKinds { get; } = [];
         public int Clears { get; private set; }
         public int Shows { get; private set; }
         public Func<CancellationToken, Task>? BeforeAllowed { get; set; }
@@ -99,8 +132,8 @@ namespace Takupoke.Win.Platform
         { if (BeforeAllowed is not null) await BeforeAllowed(token); token.ThrowIfCancellationRequested(); return true; }
         public Task<bool> ContainsAsync(string kind, string fingerprint, CancellationToken token)
         { token.ThrowIfCancellationRequested(); return Task.FromResult(Delivered.Contains((kind, fingerprint))); }
-        public Task<bool> ShowAsync(string kind, string fingerprint, int count, CancellationToken token)
-        { token.ThrowIfCancellationRequested(); Shows++; Delivered.Add((kind, fingerprint)); AfterAccepted?.Invoke(); return Task.FromResult(true); }
+        public Task<bool> ShowAsync(string kind, string fingerprint, int count, ScheduleNotice target, CancellationToken token)
+        { token.ThrowIfCancellationRequested(); Shows++; Targets.Add(target); Delivered.Add((kind, fingerprint)); AfterAccepted?.Invoke(); return Task.FromResult(true); }
         public Task ClearAsync(CancellationToken token)
         { token.ThrowIfCancellationRequested(); Clears++; Delivered.Clear(); return Task.CompletedTask; }
         public Task ClearKindAsync(string kind, CancellationToken token)

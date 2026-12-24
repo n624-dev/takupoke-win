@@ -21,12 +21,12 @@ public sealed partial class MainWindow
         if (_model.OfflineTest || _model.Locked) return;
         var epoch = _model.PrivateEpoch;
         CloseBrowser();
-        var browser = new WebView2(); var window = new Window { Title = title + " — たくポケ" };
+        var browser = new WebView2(); var window = new Window { Title = Trf($"{title} — たくポケ") };
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Padding = new Thickness(16, 12, 16, 12) };
-        var back = IconButton("戻る", "back", () => { if (browser.CanGoBack) browser.GoBack(); return Task.CompletedTask; });
-        var forward = IconButton("進む", "forward", () => { if (browser.CanGoForward) browser.GoForward(); return Task.CompletedTask; });
-        var reload = IconButton("再読み込み", "refresh", () => { browser.Reload(); return Task.CompletedTask; });
-        var external = IconButton("既定のブラウザで開く", "open", async () => { if (browser.Source is { } current && current.Scheme == "https") await Windows.System.Launcher.LaunchUriAsync(current); }, "外部ブラウザで開く");
+        var back = IconButton(Tr("戻る"), "back", () => { if (browser.CanGoBack) browser.GoBack(); return Task.CompletedTask; });
+        var forward = IconButton(Tr("進む"), "forward", () => { if (browser.CanGoForward) browser.GoForward(); return Task.CompletedTask; });
+        var reload = IconButton(Tr("再読み込み"), "refresh", () => { browser.Reload(); return Task.CompletedTask; });
+        var external = IconButton(Tr("既定のブラウザで開く"), "open", async () => { if (browser.Source is { } current && current.Scheme == "https") await Windows.System.Launcher.LaunchUriAsync(current); }, Tr("外部ブラウザで開く"));
         back.IsEnabled = forward.IsEnabled = reload.IsEnabled = external.IsEnabled = false;
         controls.Children.Add(back); controls.Children.Add(forward); controls.Children.Add(reload); controls.Children.Add(external);
         var root = new Grid(); root.RowDefinitions.Add(new() { Height = GridLength.Auto }); root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
@@ -68,7 +68,7 @@ public sealed partial class MainWindow
         {
             var report = IsCurrent();
             CloseOwned();
-            if (report) await Message("アプリ内ブラウザを開けませんでした", "設定の「リンクの開き方」を「既定のブラウザ」に変更して、もう一度リンクを開いてください。");
+            if (report) await Message(Tr("アプリ内ブラウザを開けませんでした"), Tr("設定の「リンクの開き方」を「既定のブラウザ」に変更して、もう一度リンクを開いてください。"));
         }
     }
     private void CloseBrowser()
@@ -94,10 +94,10 @@ public sealed partial class MainWindow
             source.Seek(0);
             var document = await PdfDocument.LoadFromStreamAsync(source);
             if (epoch != _model.PrivateEpoch || _model.Locked) return;
-            if (document.PageCount is < 1 or > 12) { if (ReferenceEquals(_dialogOwner, owner)) _dialogOwner = null; await Message("PDFを表示できません", "ページ数が対応範囲外です。"); return; }
-            image = new Image(); AutomationProperties.SetName(image, "保存した資料のPDFページ。読み取った内容は解析結果から確認できます。");
+            if (document.PageCount is < 1 or > 12) { if (ReferenceEquals(_dialogOwner, owner)) _dialogOwner = null; await Message(Tr("PDFを表示できません"), Tr("ページ数が対応範囲外です。")); return; }
+            image = new Image(); AutomationProperties.SetName(image, Tr("保存した資料のPDFページ。読み取った内容は解析結果から確認できます。"));
             _pdfImage = image;
-            var label = Text(""); var pageNumber = 0u; var zoom = new Slider { Header = "表示幅", Minimum = 300, Maximum = 1600, Value = 700 };
+            var label = Text(""); var pageNumber = 0u; var zoom = new Slider { Header = Tr("表示幅"), Minimum = 300, Maximum = 1600, Value = 700 };
             var rendering = false; var pending = false;
             async Task RenderPage()
             {
@@ -114,18 +114,18 @@ public sealed partial class MainWindow
                     if (epoch != _model.PrivateEpoch || _model.Locked) return;
                     if (requestedPage != pageNumber || requestedWidth != (uint)zoom.Value) { pending = true; continue; }
                     image.Source = bitmap;
-                    label.Text = $"{requestedPage + 1} / {document.PageCount}ページ";
+                    label.Text = Trf($"{requestedPage + 1} / {document.PageCount}ページ");
                     }
                 }
                 finally { rendering = false; }
             }
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            controls.Children.Add(Button("前のページ", async () => { if (pageNumber > 0) { pageNumber--; await RenderPage(); } })); controls.Children.Add(label);
-            controls.Children.Add(Button("次のページ", async () => { if (pageNumber + 1 < document.PageCount) { pageNumber++; await RenderPage(); } }));
+            controls.Children.Add(Button(Tr("前のページ"), async () => { if (pageNumber > 0) { pageNumber--; await RenderPage(); } })); controls.Children.Add(label);
+            controls.Children.Add(Button(Tr("次のページ"), async () => { if (pageNumber + 1 < document.PageCount) { pageNumber++; await RenderPage(); } }));
             zoom.ValueChanged += async (_, _) => await RenderPage();
             await RenderPage();
             if (epoch != _model.PrivateEpoch || _model.Locked) return;
-            dialog = new ContentDialog { XamlRoot = RootGrid.XamlRoot, Title = "保存したPDF", CloseButtonText = "閉じる",
+            dialog = new ContentDialog { XamlRoot = RootGrid.XamlRoot, Title = Tr("保存したPDF"), CloseButtonText = Tr("閉じる"),
                 Content = Panel(controls, zoom, new ScrollViewer { Content = image, MaxHeight = 450, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto }) };
             _pdfDialog = dialog;
             await dialog.ShowAsync();

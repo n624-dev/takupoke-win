@@ -16,14 +16,21 @@ public sealed record ChangeContent(ScheduleChange Change) : BlockContent
 {
     public override LessonNames Names => new(Change.AfterSubject, Change.Teacher, Change.Room);
 }
-public sealed record ScheduleBlock(int StartPeriod, int EndPeriod, BlockContent Content);
+public sealed record ScheduleBlock(int StartPeriod, int EndPeriod, BlockContent Content)
+{
+    /// <summary>The lessons of the later periods that were joined to this card, one per period.</summary>
+    public IReadOnlyList<BlockContent> Continuation { get; init; } = [];
+    public bool Equals(ScheduleBlock? other) => other is not null && StartPeriod == other.StartPeriod && EndPeriod == other.EndPeriod
+        && Content == other.Content && Continuation.SequenceEqual(other.Continuation);
+    public override int GetHashCode() => HashCode.Combine(StartPeriod, EndPeriod, Content);
+}
 public sealed record PositionedBlock(ScheduleBlock Block, int Lane);
 public sealed record ScheduleSlot(IReadOnlyList<NormalLesson> BaseLessons, IReadOnlyList<SpecialContent> SpecialLessons,
     IReadOnlyList<ScheduleChange> Changes);
 public sealed record DayPlan(IReadOnlyList<SchoolEvent> Events, bool IsNoClass, bool IsSupplementary,
     int? WeekdayOverride, bool ApiNoClass, bool ApiTest, bool ApiTestReturn, IReadOnlyList<string> WeekendEventLabels, bool WeekdayOverrideConflict = false)
 {
-    public string? WeekdayOverrideWarning => WeekdayOverrideConflict ? "曜日振替を確定できません" : null;
+    public string? WeekdayOverrideWarning => WeekdayOverrideConflict ? Tr("曜日振替を確定できません") : null;
     public IReadOnlyList<string> FullDayLabels => Events.Where(e =>
         (!e.NeedsReview && e.Classification is EventClassification.NoClass or EventClassification.SchoolEventNoClass) || e.Tag == "補講日")
         .Select(e => e.Title.Trim()).Where(t => t.Length > 0).Distinct().Order(StringComparer.Ordinal).ToArray();
@@ -32,12 +39,12 @@ public sealed record DayPlan(IReadOnlyList<SchoolEvent> Events, bool IsNoClass, 
 }
 
 /// <summary>Read-only projection shared by the home page, timetable and details.</summary>
-public sealed class TimetableEngine(ScheduleData data, bool includesChanges = true, bool international = false,
+public sealed partial class TimetableEngine(ScheduleData data, bool includesChanges = true, bool international = false,
     Func<string, string, int?, bool>? internationalRule = null)
 {
     private readonly Memo<DateOnly, DayPlan> _plans = new(512);
     private readonly Memo<(DateOnly Day, int Period, string Class), ScheduleSlot> _slots = new(4096);
-    private readonly Memo<(DateOnly Day, string Class), IReadOnlyList<ScheduleBlock>> _blocks = new(1024);
+    private readonly Memo<(DateOnly Day, string Class, string? Counterpart), IReadOnlyList<ScheduleBlock>> _blocks = new(1024);
     private IEnumerable<SpecialAnalysis> Specials => data.Specials ?? [];
     public DayPlan Plan(DateOnly day) => _plans.Get(day, () => ResolvePlan(day));
     private DayPlan ResolvePlan(DateOnly day)
@@ -54,7 +61,7 @@ public sealed class TimetableEngine(ScheduleData data, bool includesChanges = tr
 
     public ScheduleSlot Slot(DateOnly day, int period, string className)
     {
-        if (period is < 1 or > 8) throw new ArgumentOutOfRangeException(nameof(period));
+        if (!TimetablePeriods.Contains(period)) throw new ArgumentOutOfRangeException(nameof(period));
         return _slots.Get((day, period, className), () => ResolveSlot(day, period, className));
     }
     private ScheduleSlot ResolveSlot(DateOnly day, int period, string className)
@@ -68,40 +75,88 @@ public sealed class TimetableEngine(ScheduleData data, bool includesChanges = tr
             && data.Timetable?.ApplicableRange?.Contains(day) == true
             ? data.Timetable.Lessons.Where(l => l.ClassName == className && l.Weekday == (plan.WeekdayOverride ?? day.SchoolWeekday()) && l.Period == period).ToArray()
             : [];
-        var changes = includesChanges ? ChangesOn(day, className).Where(c => c.GridPeriods?.Contains(period) == true).ToArray() : [];
+        var changes = includesChanges ? ChangesOn(day, className).Where(c => c.DetailPeriods?.Contains(period) == true).ToArray() : [];
         return new(baseLessons, specials, changes);
     }
 
-    public IEnumerable<ScheduleChange> ChangesOn(DateOnly day, string className) =>
-        (data.Changes ?? []).Where(c => c.ChangeDate == day.Iso() && c.DisplayClassName == className);
+    private readonly Lazy<ILookup<(string Date, string Class), ScheduleChange>> _changes = new(() =>
+        (data.Changes ?? []).ToLookup(change => (change.ChangeDate, change.DisplayClassName)));
+    public IEnumerable<ScheduleChange> ChangesOn(DateOnly day, string className) => _changes.Value[(day.Iso(), className)];
+
+    /// <summary>「全」 rows of these classes whose target classes are not confirmed, for a warning next to the lessons.</summary>
+    public IReadOnlyList<ChangeUnresolvedTargets> PendingTargets(IReadOnlyCollection<string> classes, DateOnly start, DateOnly endExclusive) =>
+        (data.PendingChanges ?? []).Where(target => classes.Any(target.Scope.Includes) && SchoolDate.TryParse(target.Date, out var day)
+            && day >= start && day < endExclusive).ToArray();
+    public IReadOnlyList<ChangeUnresolvedTargets> PendingTargets(IReadOnlyCollection<string> classes, DateOnly day) =>
+        (data.PendingChanges ?? []).Where(target => target.Date == day.Iso() && classes.Any(target.Scope.Includes)).ToArray();
+    public IReadOnlyList<ChangeUnresolvedTargets> PendingTargets(IReadOnlyCollection<string> classes, ChangeRange range, DateOnly today, DateOnly weekStart) =>
+        range switch
+        {
+            ChangeRange.Today => PendingTargets(classes, today, DateOnly.MaxValue),
+            ChangeRange.Week => PendingTargets(classes, weekStart, weekStart.AddDays(7)),
+            _ => PendingTargets(classes, DateOnly.MinValue, DateOnly.MaxValue)
+        };
 
     public IEnumerable<ScheduleChange> Changes(IReadOnlySet<string> classes, ChangeRange range, DateOnly today, DateOnly weekStart) =>
         (data.Changes ?? []).Where(c => classes.Contains(c.DisplayClassName) && SchoolDate.TryParse(c.ChangeDate, out var day)
             && Visible(c)
             && (range == ChangeRange.All || range == ChangeRange.Today && day >= today || range == ChangeRange.Week && day >= weekStart && day < weekStart.AddDays(7)))
-            .OrderBy(c => c.ChangeDate, StringComparer.Ordinal).ThenBy(c => c.Period, StringComparer.Ordinal).ThenBy(c => c.DisplayClassName, StringComparer.Ordinal);
+            .OrderBy(c => c.ChangeDate, StringComparer.Ordinal).ThenBy(c => c.FirstPeriodNumber)
+            .ThenBy(c => c.Period, StringComparer.Ordinal).ThenBy(c => c.DisplayClassName, StringComparer.Ordinal);
 
     public static ScheduleChange? EffectiveChange(IEnumerable<ScheduleChange> changes)
     {
         var rows = changes.ToArray();
+        // A confirmed change always wins over a retained one, and only the newest retained edition applies.
+        var confirmed = rows.Where(c => c.RetainedFrom is null).ToArray();
+        if (confirmed.Length > 0) rows = confirmed;
+        else if (rows.Length > 0) rows = rows.Where(c => c.RetainedFrom == rows[^1].RetainedFrom).ToArray();
         return rows.LastOrDefault(c => c.IsMakeup) ?? rows.LastOrDefault();
     }
 
     private bool Visible(string className, params string[] subjects) => international ||
         !subjects.Any(s => DisplayText.IsInternational(s) || internationalRule?.Invoke(s, className, null) == true);
-    private bool Visible(ScheduleChange change)
+    private bool Visible(ScheduleChange change) => international || !IsInternationalChange(change, internationalRule);
+    /// <summary>Whether the row is only for international students, by its own marking or by the name rules.</summary>
+    public static bool IsInternationalChange(ScheduleChange change, Func<string, string, int?, bool>? rule = null)
     {
         int? year = SchoolDate.TryParse(change.ChangeDate, out var day) ? day.SchoolYear() : null;
-        return international || !new[] { change.BeforeSubject, change.AfterSubject }.Any(s =>
-            DisplayText.IsInternational(s) || internationalRule?.Invoke(s, change.DisplayClassName, year) == true);
+        return new[] { change.BeforeSubject, change.AfterSubject }.Any(s =>
+            DisplayText.IsInternational(s) || rule?.Invoke(s, change.DisplayClassName, year) == true);
     }
 
-    public IReadOnlyList<ScheduleBlock> Blocks(DateOnly day, string className) =>
-        _blocks.Get((day, className), () => ResolveBlocks(day, className));
-    private IReadOnlyList<ScheduleBlock> ResolveBlocks(DateOnly day, string className)
+    /// <summary>The exams these classes really take on a day, in class and period order, with accepted changes applied.</summary>
+    public IReadOnlyList<string> ExamSubjects(DateOnly day, IEnumerable<string> classes)
+    {
+        var subjects = new List<string>(); var selected = classes.ToArray();
+        foreach (var className in selected)
+            for (var period = 1; period <= TimetablePeriods.Limit; period++)
+            {
+                var slot = Slot(day, period, className);
+                if (Superseded(day, period, className, Counterpart(className, selected))) continue;
+                var change = EffectiveChange(slot.Changes.Where(Visible));
+                foreach (var exam in slot.SpecialLessons.Where(item => item.Kind == MaterialKind.Exam && Visible(className, item.Names.Subject)))
+                {
+                    if (change?.IsCancellation == true) continue;
+                    var after = change?.AfterSubject.Trim() ?? "";
+                    var subject = after.Length == 0 ? exam.Names.Subject : after;
+                    if (!subjects.Contains(subject)) subjects.Add(subject);
+                }
+            }
+        return subjects;
+    }
+
+    public IReadOnlyList<ScheduleBlock> Blocks(DateOnly day, string className) => Blocks(day, className, [className]);
+    /// <summary>The cards of one of the selected classes. The other class of a first-year pair can confirm a change that is still kept from the previous result here.</summary>
+    public IReadOnlyList<ScheduleBlock> Blocks(DateOnly day, string className, IReadOnlyCollection<string> classes)
+    {
+        var counterpart = Counterpart(className, classes);
+        return _blocks.Get((day, className, counterpart), () => ResolveBlocks(day, className, counterpart));
+    }
+    private IReadOnlyList<ScheduleBlock> ResolveBlocks(DateOnly day, string className, string? counterpart)
     {
         var result = new List<ScheduleBlock>();
-        for (var period = 1; period <= 8; period++)
+        for (var period = 1; period <= TimetablePeriods.Limit; period++)
         {
             var slot = Slot(day, period, className);
             var visibleChanges = slot.Changes.Where(Visible).ToArray();
@@ -111,19 +166,19 @@ public sealed class TimetableEngine(ScheduleData data, bool includesChanges = tr
                 {
                     var index = result.FindLastIndex(block => block.EndPeriod == period - 1 && block.Content is NormalContent old
                         && SameNames(old.Names, lesson.Names));
-                    if (index >= 0) result[index] = result[index] with { EndPeriod = period };
+                    if (index >= 0) result[index] = result[index] with { EndPeriod = period, Continuation = [.. result[index].Continuation, new NormalContent(lesson)] };
                     else result.Add(new(period, period, new NormalContent(lesson)));
                 }
                 foreach (var special in slot.SpecialLessons.Where(l => Visible(className, l.Names.Subject)))
                 {
                     var index = result.FindLastIndex(block => block.EndPeriod == period - 1 && block.Content is SpecialContent old
                         && old.Kind == special.Kind && SameNames(old.Names, special.Names));
-                    if (index >= 0) result[index] = result[index] with { EndPeriod = period };
+                    if (index >= 0) result[index] = result[index] with { EndPeriod = period, Continuation = [.. result[index].Continuation, special] };
                     else result.Add(new(period, period, special));
                 }
             }
             var change = EffectiveChange(visibleChanges);
-            if (change is not null)
+            if (change is not null && !Superseded(day, period, className, counterpart))
             {
                 var index = result.FindLastIndex(block => block.EndPeriod == period - 1 && block.Content is ChangeContent old && old.Change == change);
                 if (index >= 0) result[index] = result[index] with { EndPeriod = period };
@@ -150,25 +205,35 @@ public sealed class TimetableEngine(ScheduleData data, bool includesChanges = tr
 
     public IReadOnlyList<DateOnly> DisplayedDays(DateOnly weekStart, IReadOnlyList<string> classes) => Enumerable.Range(0, 7)
         .Select(weekStart.AddDays).Where(day => day.SchoolWeekday() <= 5 || Plan(day).WeekendEventLabels.Count > 0
-            || classes.Any(c => Blocks(day, c).Count > 0)).ToArray();
+            || HasPendingTargets(day, classes) || classes.Any(c => Blocks(day, c, classes).Count > 0)).ToArray();
+    private bool HasPendingTargets(DateOnly day, IReadOnlyCollection<string> classes) => includesChanges && data.PendingChanges is { Count: > 0 }
+        && PendingTargets(classes, day).Count > 0;
 
     public string? FullDayEventTitle(DateOnly day, IReadOnlyList<string> classes)
     {
         var plan = Plan(day);
-        if ((!plan.IsNoClass && plan.FullDayLabels.Count == 0) || classes.Any(c => Blocks(day, c).Count > 0)) return null;
-        return plan.FullDayLabels.Count == 0 ? "授業なし" : string.Join("・", plan.FullDayLabels);
+        if ((!plan.IsNoClass && plan.FullDayLabels.Count == 0) || classes.Any(c => Blocks(day, c, classes).Count > 0)) return null;
+        return plan.FullDayLabels.Count == 0 ? Tr("授業なし") : string.Join(Tr("・"), plan.FullDayLabels);
     }
 
     public TimeRange? SlotTime(DateOnly day, string className, int period)
     {
         var slot = Slot(day, period, className);
-        var changed = slot.Changes.Any(Visible);
-        if (changed && !HasRequiredSpecialSources(day, className)) return null;
-        var visibleSpecials = changed ? slot.SpecialLessons.ToArray()
-            : slot.SpecialLessons.Where(item => Visible(className, item.Names.Subject)).ToArray();
-        if (visibleSpecials.Length > 0) return UniqueTime(visibleSpecials.Select(item =>
-            UniqueTime(Specials.Where(s => s.Kind == item.Kind && s.Lessons.Contains(item.Lesson))
-                .Select(s => s.DisplayTime(item.Lesson, period, period)))));
+        if (slot.Changes.Any(Visible))
+        {
+            if (!HasRequiredSpecialSources(day, className)) return null;
+            // A change belongs to no material, so every one that covers the day has to agree on its time.
+            var covering = Specials.Where(source => source.Applies(day, className)).ToArray();
+            if (covering.Length > 0) return ChangeTime(day, className, period, period, covering);
+        }
+        var visibleSpecials = slot.SpecialLessons.Where(item => Visible(className, item.Names.Subject)).ToArray();
+        return visibleSpecials.Length > 0 ? SpecialTime(visibleSpecials, period) : SourceTime(day, className, period);
+    }
+    private TimeRange? SpecialTime(IEnumerable<SpecialContent> items, int period) => UniqueTime(items.Select(item =>
+        UniqueTime(Specials.Where(s => s.Kind == item.Kind && s.Lessons.Contains(item.Lesson))
+            .Select(s => s.DisplayTime(item.Lesson, period, period)))));
+    private TimeRange? SourceTime(DateOnly day, string className, int period)
+    {
         var sourceTimes = Specials.SelectMany(s => s.Lessons.Where(l => l.Date == day.Iso() && l.ClassName == className && l.Period == period)
             .Select(l => s.DisplayTime(l, period, period))).OfType<TimeRange>().Distinct().ToArray();
         if (sourceTimes.Length > 0) return sourceTimes.Length == 1 ? sourceTimes[0] : null;
@@ -191,7 +256,17 @@ public sealed class TimetableEngine(ScheduleData data, bool includesChanges = tr
             && (!plan.ApiTestReturn || Specials.Any(source => source.Kind == MaterialKind.ExamReturn && source.Applies(day, className)));
     }
 
-    public TimeRange? CardTime(DateOnly day, string className, ScheduleBlock block)
+    public TimeRange? CardTime(DateOnly day, string className, ScheduleBlock block) =>
+        ContinuousClock(day, className, block) ?? OrdinaryCardTime(day, className, block);
+    /// <summary>A clock printed for this exact run of periods, when every material that covers the day agrees on it.</summary>
+    private TimeRange? ContinuousClock(DateOnly day, string className, ScheduleBlock block)
+    {
+        if (block.StartPeriod >= block.EndPeriod || block.Content is NormalContent
+            || block.Content is ChangeContent { Change: var change } && (change.IsCancellation || !HasRequiredSpecialSources(day, className))) return null;
+        return UniqueTime(Specials.Where(source => source.Applies(day, className)).Select(source =>
+            source.ContinuousClock(day, className, block.StartPeriod, block.EndPeriod, (block.Content as SpecialContent)?.Lesson)));
+    }
+    private TimeRange? OrdinaryCardTime(DateOnly day, string className, ScheduleBlock block)
     {
         if (block.Content is SpecialContent item)
         {
@@ -209,34 +284,36 @@ public sealed class TimetableEngine(ScheduleData data, bool includesChanges = tr
         {
             if (!HasRequiredSpecialSources(day, className)) return null;
             var applicable = Specials.Where(source => source.Applies(day, className)).ToArray();
-            if (applicable.Length > 0) return UniqueTime(applicable.Select(source =>
-            {
-                var clocks = Enumerable.Range(block.StartPeriod, block.EndPeriod - block.StartPeriod + 1).Select(period =>
-                {
-                    var lessons = source.Lessons.Where(lesson => lesson.Date == day.Iso() && lesson.ClassName == className && lesson.Period == period).ToArray();
-                    return lessons.Length == 0 ? source.PeriodTime(day, period)
-                        : UniqueTime(lessons.Select(lesson => source.DisplayTime(lesson, block.StartPeriod, block.EndPeriod)));
-                }).ToArray();
-                return clocks.All(clock => clock is not null) ? new TimeRange(clocks[0]!.Start, clocks[^1]!.End) : null;
-            }));
+            if (applicable.Length > 0) return ChangeTime(day, className, block.StartPeriod, block.EndPeriod, applicable);
         }
         var first = SlotTime(day, className, block.StartPeriod);
         var last = SlotTime(day, className, block.EndPeriod);
         return first is not null && last is not null ? new(first.Start, last.End) : null;
     }
+    private static TimeRange? ChangeTime(DateOnly day, string className, int start, int end, IEnumerable<SpecialAnalysis> sources) =>
+        UniqueTime(sources.Select(source =>
+        {
+            var clocks = Enumerable.Range(start, end - start + 1).Select(period =>
+            {
+                var lessons = source.Lessons.Where(lesson => lesson.Date == day.Iso() && lesson.ClassName == className && lesson.Period == period).ToArray();
+                return lessons.Length == 0 ? source.PeriodTime(day, period)
+                    : UniqueTime(lessons.Select(lesson => source.DisplayTime(lesson, start, end)));
+            }).ToArray();
+            return clocks.All(clock => clock is not null) ? new TimeRange(clocks[0]!.Start, clocks[^1]!.End) : null;
+        }));
     public TimeRange? CommonPeriodTime(int period, IReadOnlyList<DateOnly> days, IReadOnlyList<string> classes)
     {
         var times = new List<TimeRange?>();
         foreach (var day in days)
             foreach (var className in classes)
-                if (Blocks(day, className).Any(b => b.StartPeriod <= period && b.EndPeriod >= period)) times.Add(SlotTime(day, className, period));
+                if (Blocks(day, className, classes).Any(b => b.StartPeriod <= period && b.EndPeriod >= period)) times.Add(SlotTime(day, className, period));
         return UniqueTime(times);
     }
     public IReadOnlyList<TimeRange?> ChangeTimes(ScheduleChange change)
     {
         if (!SchoolDate.TryParse(change.ChangeDate, out var day) || change.DetailPeriods is not { } periods) return [];
         var ranges = new List<(int Start, int End)>();
-        foreach (var period in periods)
+        foreach (var period in periods.Order())
         {
             if (ranges.Count > 0 && ranges[^1].End + 1 == period) ranges[^1] = (ranges[^1].Start, period);
             else ranges.Add((period, period));
@@ -277,7 +354,8 @@ public sealed class TimetableEngine(ScheduleData data, bool includesChanges = tr
         var clocks = block.Content is NormalContent
             ? Enumerable.Range(block.StartPeriod, block.EndPeriod - block.StartPeriod + 1)
                 .Select(period => data.Times?.Time(day, period) ?? ScheduleTimes.Normal.GetValueOrDefault(period))
-            : CardTime(day, className, block) is null ? [] : ActivityTimes(day, className, block);
+            : ContinuousClock(day, className, block) is { } printed ? [printed]
+            : OrdinaryCardTime(day, className, block) is null ? [] : ActivityTimes(day, className, block);
         var ranges = new List<(int Start, int End)>();
         foreach (var time in clocks)
             if (time is not null && TimeRange.TryMinutes(time.Start, out var start) &&
@@ -311,18 +389,20 @@ public sealed class TimetableEngine(ScheduleData data, bool includesChanges = tr
         }
     }
 
-    public IReadOnlyList<string> MissingMessages(DateOnly day, string className)
+    public IReadOnlyList<string> MissingMessages(DateOnly day, string className) => MissingDocuments(day, className).Select(item => item.Message).ToArray();
+    /// <summary>The documents this day needs but cannot use.</summary>
+    public IReadOnlyList<(MaterialKind Kind, string Message)> MissingDocuments(DateOnly day, string className)
     {
         var plan = Plan(day);
-        var result = new List<string>();
-        if (plan.ApiTest && !Specials.Any(s => s.Kind == MaterialKind.Exam && s.Applies(day, className))) result.Add("試験時間割：未公開または未解析です");
-        if (plan.ApiTestReturn && !Specials.Any(s => s.Kind == MaterialKind.ExamReturn && s.Applies(day, className))) result.Add("試験返却時間割：未公開または未解析です");
+        var result = new List<(MaterialKind Kind, string Message)>();
+        if (plan.ApiTest && !Specials.Any(s => s.Kind == MaterialKind.Exam && s.Applies(day, className))) result.Add((MaterialKind.Exam, Tr("試験時間割：未公開または未解析です")));
+        if (plan.ApiTestReturn && !Specials.Any(s => s.Kind == MaterialKind.ExamReturn && s.Applies(day, className))) result.Add((MaterialKind.ExamReturn, Tr("試験返却時間割：未公開または未解析です")));
         if (!(plan.IsNoClass || plan.IsSupplementary || plan.ApiTest || plan.ApiTestReturn || Specials.Any(s => s.Applies(day, className))))
         {
-            if (data.Timetable is null) result.Add("通常時間割の解析結果がありません。");
-            else if (data.Timetable.ApplicableRange is not { } range) result.Add("通常時間割の学期を確認できません。再解析してください。");
-            else if (!range.Contains(day)) result.Add("この日に適用できる通常時間割がありません。");
-            else if (!data.Timetable.Lessons.Any(l => l.ClassName == className)) result.Add("このクラスの通常時間割がありません。");
+            if (data.Timetable is null) result.Add((MaterialKind.Timetable, Tr("通常時間割の解析結果がありません。")));
+            else if (data.Timetable.ApplicableRange is not { } range) result.Add((MaterialKind.Timetable, Tr("通常時間割の学期を確認できません。再解析してください。")));
+            else if (!range.Contains(day)) result.Add((MaterialKind.Timetable, Tr("この日に適用できる通常時間割がありません。")));
+            else if (!data.Timetable.Lessons.Any(l => l.ClassName == className)) result.Add((MaterialKind.Timetable, Tr("このクラスの通常時間割がありません。")));
         }
         return result;
     }
@@ -337,7 +417,7 @@ public sealed class TimetableEngine(ScheduleData data, bool includesChanges = tr
         return (start.Monday(), upper);
     }
     private bool HasWeekData(DateOnly start, IReadOnlyList<string> classes) => classes.Count > 0 && Enumerable.Range(0, 7).Select(start.AddDays)
-        .Any(day => Plan(day).Events.Count > 0 || classes.Any(c => Enumerable.Range(1, 8).Any(p =>
+        .Any(day => Plan(day).Events.Count > 0 || HasPendingTargets(day, classes) || classes.Any(c => Enumerable.Range(1, TimetablePeriods.Limit).Any(p =>
         {
             var slot = Slot(day, p, c);
             return slot.Changes.Count > 0 || slot.SpecialLessons.Count > 0 || slot.BaseLessons.Count > 0;

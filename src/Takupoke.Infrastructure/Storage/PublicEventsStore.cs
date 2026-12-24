@@ -9,6 +9,7 @@ public sealed class PublicEventsStore(string root, Func<string, IEnumerable<stri
     private const int MaximumSavedBytes = 3_000_000;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _directory = Path.Combine(Path.GetFullPath(root), "public-events");
+    private string PublisherFile => Path.Combine(_directory, "publisher-status.json");
     private string PathFor(int year) => year is >= 1900 and <= 9998 ? Path.Combine(_directory, year + ".json") : throw new ArgumentOutOfRangeException(nameof(year));
     public IReadOnlyList<int> SavedYears()
     {
@@ -91,6 +92,49 @@ public sealed class PublicEventsStore(string root, Func<string, IEnumerable<stri
         if (bytes.Length > 18_432) throw new InvalidDataException("元PDFの状態cacheを確認できません。");
         await _gate.WaitAsync(token);
         try { await DataCodec.AtomicWriteAsync(Path.Combine(_directory, $"source-status-{value.Response.SchoolYear}.json"), bytes, token); }
+        finally { _gate.Release(); }
+    }
+
+    private string FailureFile(int year) { _ = PathFor(year); return Path.Combine(_directory, $"source-failure-{year}.json"); }
+    private sealed record SourceFailure(DateTimeOffset Since);
+    /// <summary>When the current run of failed source checks began. A missing or damaged note means no known failure.</summary>
+    public async Task<DateTimeOffset?> LoadSourceFailureAsync(int year, CancellationToken token = default)
+    {
+        var file = FailureFile(year); await _gate.WaitAsync(token);
+        try
+        {
+            var info = new FileInfo(file);
+            return info.Exists && info.LinkTarget is null && info.Length <= 1024 ? DataCodec.Decode<SourceFailure>(await File.ReadAllBytesAsync(file, token)).Since : null;
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidDataException or IOException or UnauthorizedAccessException) { return null; }
+        finally { _gate.Release(); }
+    }
+    /// <param name="since">Null after a check succeeded.</param>
+    public async Task SaveSourceFailureAsync(int year, DateTimeOffset? since, CancellationToken token = default)
+    {
+        var file = FailureFile(year); await _gate.WaitAsync(token);
+        try { if (since is { } at) await DataCodec.AtomicWriteAsync(file, DataCodec.Encode(new SourceFailure(at)), token); else if (File.Exists(file)) File.Delete(file); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { /* Advisory: only the warning after a restart depends on it. */ }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>What the publisher last said about each edition. A missing or damaged record restores nothing.</summary>
+    public async Task<IReadOnlyList<PublicEventObservation?>> LoadPublisherStatusAsync(CancellationToken token = default)
+    {
+        await _gate.WaitAsync(token);
+        try
+        {
+            var info = new FileInfo(PublisherFile);
+            if (!info.Exists || (info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0 || info.Length > 18_432) return [];
+            return DataCodec.Decode<PublicEventObservation?[]>(await File.ReadAllBytesAsync(PublisherFile, token));
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidDataException or IOException or UnauthorizedAccessException) { return []; }
+        finally { _gate.Release(); }
+    }
+    public async Task SavePublisherStatusAsync(IReadOnlyList<PublicEventObservation> observations, CancellationToken token = default)
+    {
+        await _gate.WaitAsync(token);
+        try { await DataCodec.AtomicWriteAsync(PublisherFile, DataCodec.Encode(observations), token); }
         finally { _gate.Release(); }
     }
 }

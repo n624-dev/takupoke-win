@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the WinUI C# on any OS. The official XAML compiler runs on Windows only,
+       so generate-partials.py declares the x:Name fields and InitializeComponent instead.
+       This proves types only: it never replaces the Windows build or the UI tests. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Takupoke.Win</RootNamespace>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS8618;CS0105</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" ExcludeAssets="build;buildTransitive;buildMultitargeting" GeneratePathProperty="true" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <!-- WebView2 normally adds this projection through build assets excluded above. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" ExcludeAssets="all" GeneratePathProperty="true" />
+    <ProjectReference Include="../../src/Takupoke.Core/Takupoke.Core.csproj" />
+    <ProjectReference Include="../../src/Takupoke.Infrastructure/Takupoke.Infrastructure.csproj" />
+    <Reference Include="$(PkgMicrosoft_Web_WebView2)/lib_manual/net8.0-windows10.0.17763.0/Microsoft.Web.WebView2.Core.Projection.dll" />
+    <Compile Include="../../src/Takupoke.Win/**/*.cs" Exclude="../../src/Takupoke.Win/obj/**;../../src/Takupoke.Win/bin/**" />
+  </ItemGroup>
+  <Target Name="GenerateXamlPartials" BeforeTargets="CoreCompile">
+    <Exec Command="python3 -B &quot;$(MSBuildProjectDirectory)/generate-partials.py&quot; &quot;$(MSBuildProjectDirectory)/../../src/Takupoke.Win&quot; &quot;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)XamlPartials.g.cs&quot;" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)XamlPartials.g.cs" /></ItemGroup>
+  </Target>
+  <ItemGroup>
+    <Using Include="Takupoke.Core.Localization" Static="true" />
+  </ItemGroup>
+</Project>

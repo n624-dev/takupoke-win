@@ -21,6 +21,15 @@ public sealed record RevisionCheckResult(
     }
 }
 
+/// <summary>The last comparison of one saved data set with the distributed one. It describes only the saved version it names.</summary>
+/// <param name="Latest">The distributed version of the last successful check.</param>
+public sealed record SavedRevisionCheck(DataSet Kind, string Installed, string? Latest, DateTimeOffset? CheckedAt, ApiFailure? Failure)
+{
+    public bool Valid(DateTimeOffset now) => Enum.IsDefined(Kind) && ApiPayloads.ValidRevision(Installed) && (Latest is null) == (CheckedAt is null)
+        && (Latest is null || ApiPayloads.ValidRevision(Latest)) && !(CheckedAt > now) && (Failure is { } failure ? Enum.IsDefined(failure) : Latest is not null);
+}
+public sealed record SavedRevisionChecks(IReadOnlyList<SavedRevisionCheck> Entries) { public const string Key = "api.checks"; }
+
 /// <summary>Public checks never authenticate. A user-requested update authenticates once; each dataset commits independently.</summary>
 public sealed class SharedDataUpdater(ApiClient api, SchoolDataStore store, TimeProvider? clock = null)
 {
@@ -64,28 +73,53 @@ public sealed class SharedDataUpdater(ApiClient api, SchoolDataStore store, Time
             var lease = await store.BeginAsync(token);
             var results = new Dictionary<DataSet, RevisionResult>();
             var failures = new Dictionary<DataSet, ApiFailure>();
+            var saved = (await LoadChecksAsync(lease, token)).ToDictionary(check => check.Kind);
             foreach (var kind in kinds)
             {
                 var installed = await InstalledAsync(kind, lease, token);
+                var prior = saved.GetValueOrDefault(kind); saved.Remove(kind);
                 try
                 {
                     var generation = Interlocked.Read(ref _linksCheckGeneration);
                     results[kind] = await api.CheckRevisionAsync(kind, installed, token);
+                    if (installed is not null) saved[kind] = new(kind, installed, results[kind].Revision, _clock.GetUtcNow(), null);
                     if (kind == DataSet.Links && generation == Interlocked.Read(ref _linksCheckGeneration))
                         Volatile.Write(ref _linksCheck, new(lease, installed, _clock.GetTimestamp(), generation));
                 }
-                catch (ApiException error) { failures[kind] = error.Failure; }
+                catch (ApiException error)
+                {
+                    failures[kind] = error.Failure;
+                    if (installed is not null) saved[kind] = new(kind, installed, prior?.Latest, prior?.CheckedAt, error.Failure);
+                }
             }
+            try { await store.WriteAsync(lease, SavedRevisionChecks.Key, new SavedRevisionChecks([.. saved.Values.OrderBy(check => check.Kind)]), token); }
+            catch (Exception error) when (!store.Damaged && error is InvalidDataException or IOException or UnauthorizedAccessException) { /* The answer itself is valid; only the note for the next start is lost. */ }
             return new(results, failures);
         }
         finally { _gate.Release(); }
+    }
+    /// <summary>The remembered checks that still describe the saved data. A damaged note is ignored; the next check replaces it.</summary>
+    public async Task<IReadOnlyList<SavedRevisionCheck>> LoadChecksAsync(SchoolLease lease, CancellationToken token = default)
+    {
+        SavedRevisionChecks? saved;
+        try { saved = await store.ReadAsync<SavedRevisionChecks>(lease, SavedRevisionChecks.Key, token); }
+        catch (SchoolDataStore.InvalidPayloadException) { return []; }
+        var now = _clock.GetUtcNow(); var current = new List<SavedRevisionCheck>();
+        foreach (var check in saved?.Entries ?? [])
+            if (check is not null && check.Valid(now) && current.All(other => other.Kind != check.Kind) && check.Installed == await InstalledAsync(check.Kind, lease, token)) current.Add(check);
+        return current;
     }
     private async Task<string?> InstalledAsync(DataSet kind, SchoolLease lease, CancellationToken token) => kind switch
     {
         DataSet.Links => (await LoadLinksAsync(lease, token))?.Revision,
         DataSet.Mapping => (await LoadMappingAsync(lease, token))?.Revision,
+        DataSet.Syllabus => (await LoadSyllabusAsync(lease, token))?.Revision,
         _ => (await LoadTimesAsync(lease, token))?.Revision
     };
+    /// <summary>True when something is saved but cannot be used. It stays until a validated download replaces it.</summary>
+    public async Task<bool> IsDamagedAsync(DataSet kind, SchoolLease lease, CancellationToken token = default) =>
+        await store.ContainsAsync(lease, kind switch { DataSet.Links => "api.links", DataSet.Mapping => "api.mapping", DataSet.Syllabus => "api.syllabus", _ => "api.times" }, token)
+            && await InstalledAsync(kind, lease, token) is null;
     public async Task<SavedLinks?> LoadLinksAsync(SchoolLease lease, CancellationToken token = default)
     {
         SavedLinks? saved;
@@ -93,7 +127,7 @@ public sealed class SharedDataUpdater(ApiClient api, SchoolDataStore store, Time
         catch (SchoolDataStore.InvalidPayloadException) { return null; }
         if (saved is null || saved.Revision is null || !ApiPayloads.ValidRevision(saved.Revision)
             || saved.ApiETag is null || !ApiPayloads.ValidETag(saved.ApiETag) || saved.Payload is null) return null;
-        try { _ = ApiPayloads.Links(DataCodec.Encode(saved.Payload)); }
+        try { _ = ApiPayloads.SavedLinks(saved.Payload); }
         catch (Exception error) when (error is ApiException or InvalidDataException or System.Text.Json.JsonException
             or InvalidOperationException or ArgumentException) { return null; }
         return saved;
@@ -126,7 +160,17 @@ public sealed class SharedDataUpdater(ApiClient api, SchoolDataStore store, Time
         catch (InvalidDataException) { return null; }
         return saved;
     }
-    public async Task<IReadOnlyList<UpdateResult>> UpdateAsync(Func<CancellationToken, Task<string>> authenticate, CancellationToken token = default)
+    public async Task<SavedSyllabus?> LoadSyllabusAsync(SchoolLease lease, CancellationToken token = default)
+    {
+        SavedSyllabus? saved;
+        try { saved = await store.ReadAsync<SavedSyllabus>(lease, "api.syllabus", token); }
+        catch (SchoolDataStore.InvalidPayloadException) { return null; }
+        if (saved is null || saved.Revision is null || !ApiPayloads.ValidRevision(saved.Revision) || saved.Data is null) return null;
+        try { _ = saved.Data.Validated(); }
+        catch (InvalidDataException) { return null; }
+        return saved;
+    }
+    public async Task<IReadOnlyList<UpdateResult>> UpdateAsync(Func<CancellationToken, Task<string>> authenticate, CancellationToken token = default, IReadOnlyCollection<DataSet>? kinds = null)
     {
         await _gate.WaitAsync(token);
         try
@@ -134,7 +178,7 @@ public sealed class SharedDataUpdater(ApiClient api, SchoolDataStore store, Time
             var lease = await store.BeginAsync(token);
             var revisions = new Dictionary<DataSet, string>();
             var results = new List<UpdateResult>();
-            foreach (var kind in Enum.GetValues<DataSet>())
+            foreach (var kind in Enum.GetValues<DataSet>().Where(kind => kinds?.Contains(kind) != false))
             {
                 try
                 {
@@ -157,6 +201,7 @@ public sealed class SharedDataUpdater(ApiClient api, SchoolDataStore store, Time
                         case DataSet.Links: await store.WriteAsync(lease, "api.links", await api.DownloadLinksAsync(accessToken, pair.Value, token), token); break;
                         case DataSet.Mapping: await store.WriteAsync(lease, "api.mapping", await api.DownloadMappingAsync(accessToken, pair.Value, token), token); break;
                         case DataSet.Times: await store.WriteAsync(lease, "api.times", await api.DownloadTimesAsync(accessToken, pair.Value, token), token); break;
+                        case DataSet.Syllabus: await store.WriteAsync(lease, "api.syllabus", await api.DownloadSyllabusAsync(accessToken, pair.Value, token), token); break;
                     }
                     results.Add(new(pair.Key, true));
                 }

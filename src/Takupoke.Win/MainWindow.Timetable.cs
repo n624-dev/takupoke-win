@@ -45,27 +45,31 @@ public sealed partial class MainWindow
     }
     private void BuildTimetable()
     {
-        TitleText("時間割", "page-timetable");
+        TitleText(Tr("時間割"), "page-timetable");
         AddMaterialWarnings();
-        if (CurrentEventSourceMessage() is { } eventWarning) Add(Card(Text(eventWarning)));
+        if (_model.EventsWarning is { } eventWarning) Add(Card(Text(eventWarning)));
         if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
         if (_model.EventStorageMessage is { } storageFailure) Add(Card(Text(storageFailure)));
+        if (_model.NoticeMessage is { } notice)
+        {
+            var explanation = Text(notice); AutomationProperties.SetAutomationId(explanation, "timetable-notice-message"); Add(Card(explanation));
+        }
         var bounds = _model.Engine.ReachableWeeks(_model.NavigationAnchor, _model.Preferences.SelectedClasses);
         var start = _model.WeekStart;
         if (start < bounds.Lower) start = bounds.Lower; if (start > bounds.Upper) start = bounds.Upper; _model.WeekStart = start;
         var calendar = new CalendarDatePicker { Date = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)),
             MinDate = new DateTimeOffset(bounds.Lower.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)),
             MaxDate = new DateTimeOffset(bounds.Upper.AddDays(6).ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)), MinWidth = 156, MinHeight = 44,
-            Language = "ja-JP", DateFormat = "{year.full}/{month.integer}/{day.integer}", HorizontalAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetAutomationId(calendar, "timetable-week-picker"); AutomationProperties.SetName(calendar, "表示する週を選択");
-        calendar.DateChanged += (_, args) => { if (args.NewDate is { } value && DateOnly.FromDateTime(value.LocalDateTime).Monday() != _model.WeekStart) { _model.WeekStart = DateOnly.FromDateTime(value.LocalDateTime).Monday(); Render(); } };
+            Language = Platform.DisplayLanguage.Tag, DateFormat = Localization.IsEnglish ? "{month.abbreviated} {day.integer}, {year.full}" : "{year.full}/{month.integer}/{day.integer}", HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(calendar, "timetable-week-picker"); AutomationProperties.SetName(calendar, Tr("表示する週を選択"));
+        calendar.DateChanged += (_, args) => { if (args.NewDate is { } value && DateOnly.FromDateTime(value.LocalDateTime).Monday() != _model.WeekStart) { _model.OpenWeek(DateOnly.FromDateTime(value.LocalDateTime).Monday()); Render(); } };
         var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        navigation.Children.Add(WeekNavigationButton("前の週", "chevron-left", () => { _model.WeekStart = start.AddDays(-7); Render(); }, start > bounds.Lower, "timetable-previous"));
-        var current = IconButton("今週", "calendar", () => { _model.OpenTodayWeek(); Render(); return Task.CompletedTask; }, "timetable-current");
+        navigation.Children.Add(WeekNavigationButton(Tr("前の週"), "chevron-left", () => { _model.OpenWeek(start.AddDays(-7)); Render(); }, start > bounds.Lower, "timetable-previous"));
+        var current = IconButton(Tr("今週"), "calendar", () => { _model.OpenTodayWeek(); Render(); return Task.CompletedTask; }, "timetable-current");
         current.MinHeight = 44; navigation.Children.Add(current);
-        navigation.Children.Add(WeekNavigationButton("次の週", "chevron-right", () => { _model.WeekStart = start.AddDays(7); Render(); }, start < bounds.Upper, "timetable-next"));
+        navigation.Children.Add(WeekNavigationButton(Tr("次の週"), "chevron-right", () => { _model.OpenWeek(start.AddDays(7)); Render(); }, start < bounds.Upper, "timetable-next"));
         var weekRow = TimetableControlRow(calendar, navigation);
-        var classLabel = "クラス：" + (_model.Preferences.SelectedClasses.Length == 0 ? "未選択" : string.Join("・", _model.Preferences.SelectedClasses.Select(ClassSelection.Display)));
+        var classLabel = Trf($"クラス：{(_model.Preferences.SelectedClasses.Length == 0 ? Tr("未選択") : string.Join(Tr("・"), _model.Preferences.SelectedClasses.Select(ClassSelection.Display)))}");
         var classes = IconButton(classLabel, "people", ChooseClasses, "timetable-classes"); AutomationProperties.SetName(classes, classLabel); classes.HorizontalAlignment = HorizontalAlignment.Stretch; classes.HorizontalContentAlignment = HorizontalAlignment.Left;
         var displayMenu = new MenuFlyout();
         if (_model.OfflineTest)
@@ -73,62 +77,53 @@ public sealed partial class MainWindow
             displayMenu.Opened += (_, _) => RecordOfflineDisplayLifecycle(opened: true);
             displayMenu.Closed += (_, _) => RecordOfflineDisplayLifecycle(opened: false);
         }
-        var included = PreferenceControl(new ToggleMenuFlyoutItem { Text = "時間割変更を反映", IsChecked = _model.Preferences.IncludesChanges });
+        var included = PreferenceControl(new ToggleMenuFlyoutItem { Text = Tr("時間割変更を反映"), IsChecked = _model.Preferences.IncludesChanges });
         BindPreferenceToggleMenu(included, current => current.IncludesChanges, (current, enabled) => current with { IncludesChanges = enabled },
             (completed, selected) => RecordOfflineDisplayClick(completed: completed, selected: selected));
-        var international = PreferenceControl(new ToggleMenuFlyoutItem { Text = "留学生向け授業を表示", IsChecked = _model.Preferences.International });
+        var international = PreferenceControl(new ToggleMenuFlyoutItem { Text = Tr("留学生向け授業を表示"), IsChecked = _model.Preferences.International });
         BindPreferenceToggleMenu(international, current => current.International, (current, enabled) => current with { International = enabled });
         displayMenu.Items.Add(included); displayMenu.Items.Add(international);
-        var displayLabel = Text("表示設定", 15); displayLabel.IsTextSelectionEnabled = false;
+        if (_model.PersonalCalendars.Enabled)
+        {
+            var personal = PreferenceControl(Identified(new ToggleMenuFlyoutItem { Text = Tr("個人予定を重ねる"), IsChecked = _model.PersonalCalendars.ShowsInTimetable }, "timetable-personal-events"));
+            personal.Click += async (_, _) => { var shown = personal.IsChecked; await _model.SavePersonalCalendarsAsync(current => current with { ShowsInTimetable = shown }); };
+            displayMenu.Items.Add(personal);
+        }
+        var displayLabel = Text(Tr("表示設定"), 15); displayLabel.IsTextSelectionEnabled = false;
         var displayOptions = new DropDownButton { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { FluentIcon("settings"), displayLabel } }, Flyout = displayMenu, MinHeight = 44, Padding = new Thickness(16, 10, 16, 10) };
-        AutomationProperties.SetAutomationId(displayOptions, "timetable-display-options"); AutomationProperties.SetName(displayOptions, "時間割の表示設定");
+        AutomationProperties.SetAutomationId(displayOptions, "timetable-display-options"); AutomationProperties.SetName(displayOptions, Tr("時間割の表示設定"));
         var selectionRow = TimetableControlRow(classes, displayOptions); Add(Panel(weekRow, selectionRow));
-        if (_model.Preferences.SelectedClasses.Length == 0) Add(ScheduleNotice("クラスが未選択です", "", "クラスを選択", "people", ChooseClasses));
-        else BuildWeekGrid(start);
+        if (_model.Preferences.SelectedClasses.Length == 0) Add(ScheduleNotice(Tr("クラスが未選択です"), "", Tr("クラスを選択"), "people", ChooseClasses));
+        else
+        {
+            AddWeekPendingNotice(start);
+            if (!_model.PersonalWeekComplete(start)) Add(Card(Text(Tr("この週の個人予定が多すぎるか、一部を読み取れないため、すべては表示していません。"))));
+            BuildWeekGrid(start);
+        }
         var weeklyEvents = Enumerable.Range(0, 7).Select(offset => start.AddDays(offset)).Select(day => (Day: day, Events: _model.Engine.Plan(day).Events)).Where(item => item.Events.Count > 0).ToArray();
         if (weeklyEvents.Length > 0)
         {
-            var events = Panel(ScheduleHeading("この週の学校行事", "calendar"));
-            foreach (var item in weeklyEvents) events.Children.Add(ScheduleDetailRow(item.Day.ToString("M/d（ddd）", System.Globalization.CultureInfo.GetCultureInfo("ja-JP")), DisplayText.FullWidthKana(string.Join("・", item.Events.Select(e => e.Title)))));
+            var events = Panel(ScheduleHeading(Tr("この週の学校行事"), "calendar"));
+            foreach (var item in weeklyEvents) events.Children.Add(ScheduleDetailRow(DateText.NumericWithWeekday(item.Day), DisplayText.FullWidthKana(string.Join(Tr("・"), item.Events.Select(e => e.Title)))));
             Add(Card(events));
         }
-        if (_model.Data.Changes is null) Add(ScheduleNotice("時間割変更を表示できません", "時間割変更ファイルを選択して、状況を確認してください。", "時間割ファイルを開く", "document", () => OpenPage("materials")));
-        if (Enumerable.Range(0, 7).Any(offset => !_model.SavedEventYears.Contains(start.AddDays(offset).SchoolYear()))) Add(ScheduleNotice("学校行事は未取得です", "", "学校行事を取得", "calendar", () => OpenPage("events")));
+        if (_model.Data.Changes is null) Add(ScheduleNotice(Tr("時間割変更を表示できません"), Tr("時間割変更ファイルを選択して、状況を確認してください。"), Tr("時間割ファイルを開く"), "document", () => OpenPage("materials")));
+        if (Enumerable.Range(0, 7).Any(offset => !_model.SavedEventYears.Contains(start.AddDays(offset).SchoolYear()))) Add(ScheduleNotice(Tr("学校行事は未取得です"), "", Tr("学校行事を取得"), "calendar", () => OpenPage("events")));
         var list = new StackPanel { Spacing = 16, Padding = new Thickness(16) };
         void AddChange(UIElement element) => list.Children.Add(element);
-        AddChange(IconButton("一覧のクラスを選択", "people", () => ChooseClasses(changes: true), "timetable-change-classes"));
-        var range = new ComboBox { Header = "表示する期間", ItemsSource = new[] { "今日以降", "この週", "全件" }, SelectedIndex = (int)_model.Preferences.ChangeRange, HorizontalAlignment = HorizontalAlignment.Stretch };
+        AddChange(IconButton(Tr("一覧のクラスを選択"), "people", () => ChooseClasses(changes: true), "timetable-change-classes"));
+        var range = new ComboBox { Header = Tr("表示する期間"), ItemsSource = new[] { Tr("今日以降"), Tr("この週"), Tr("全件") }, SelectedIndex = (int)_model.Preferences.ChangeRange, HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(range, "timetable-change-range");
         BindPreferenceSelection(range, (int)_model.Preferences.ChangeRange, () => (range.SelectedIndex is >= 0 and <= 2, range.SelectedIndex),
             (current, value) => current with { ChangeRange = (ChangeRange)value }); AddChange(range);
         var selected = (_model.Preferences.ChangeClasses.Length > 0 ? _model.Preferences.ChangeClasses : _model.Preferences.SelectedClasses).ToHashSet();
-        var parsedClasses = (_model.Data.Timetable?.Lessons.Select(l => l.ClassName) ?? []).Concat(_model.Data.Changes?.Select(c => c.DisplayClassName) ?? []).ToHashSet();
-        if (_model.Preferences.ChangeClasses.Any(cls => !parsedClasses.Contains(cls))) AddChange(Text("選択したクラスの一部が、現在の時間割にありません。"));
-        if (_model.Preferences.ChangeClasses.Length > 0) AddChange(IconButton("時間割と同じクラスにする", "people", () => _model.SavePreferencesAsync(current => current with { ChangeClasses = [] })));
-        var changes = _model.Engine.Changes(selected, _model.Preferences.ChangeRange, _model.Today, start).ToArray();
-        if (changes.Length == 0) AddChange(Text("この期間・クラスの時間割変更はありません。"));
-        for (var index = 0; index < changes.Length; index++) AddChange(ChangeListButton(changes[index], index));
-        var changeList = new Expander { Header = "時間割変更（" + changes.Length + "件）", Content = list, HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = _changesExpanded };
+        var parsedClasses = (_model.Data.Timetable?.Lessons.Select(l => l.ClassName) ?? []).Concat(ChangeClassNames()).ToHashSet();
+        if (_model.Preferences.ChangeClasses.Any(cls => !parsedClasses.Contains(cls))) AddChange(Text(Tr("保存した対象クラスの一部は現在の資料にありません。選択は保持しています。")));
+        if (_model.Preferences.ChangeClasses.Length > 0) AddChange(IconButton(Tr("時間割と同じクラスにする"), "people", () => _model.SavePreferencesAsync(current => current with { ChangeClasses = [] })));
+        var changeCount = AddChangeRows(list, selected, start);
+        var changeList = new Expander { Header = Trf($"時間割変更（{changeCount}件）"), Content = list, HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = _changesExpanded };
         AutomationProperties.SetAutomationId(changeList, "timetable-change-list");
         changeList.Expanding += (_, _) => _changesExpanded = true; changeList.Collapsed += (_, _) => _changesExpanded = false; Add(changeList);
-    }
-    private Button ChangeListButton(ScheduleChange change, int index)
-    {
-        var before = ScheduleValue(_model.Presentation.BeforeSubject(change)); var after = ScheduleValue(_model.Presentation.ChangeNames(change).After.Subject);
-        var date = SchoolDate.TryParse(change.ChangeDate, out var day) ? day.ToString("M月d日（ddd）", System.Globalization.CultureInfo.GetCultureInfo("ja-JP")) : change.ChangeDate;
-        var heading = Text(date + " · " + ClassSelection.Display(change.DisplayClassName) + " · " + change.DisplayPeriod, 14);
-        var kind = Text(change.KindLabel, 14); kind.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; kind.Foreground = WarningBrush;
-        var changeNames = Text(before + " → " + after, 17); changeNames.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-        var content = Panel(heading, kind, changeNames); content.Spacing = 6;
-        if (!string.IsNullOrWhiteSpace(change.Note) && change.Note.Trim() != change.KindLabel) content.Children.Add(Text(DisplayText.FullWidthKana(change.Note), 14));
-        foreach (var text in content.Children.OfType<TextBlock>()) text.IsTextSelectionEnabled = false;
-        var description = change.ChangeDate + "、" + ClassSelection.Display(change.DisplayClassName) + "、" + change.DisplayPeriod + "、" + change.KindLabel + "、" + before + "から" + after + "へ";
-        var button = Button(description, () => ChangeDetail(change), "timetable-change-" + index);
-        AutomationProperties.SetName(button, description);
-        var row = new Grid { ColumnSpacing = 16 }; row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        row.Children.Add(content); var arrow = FluentIcon("chevron-right", 18); arrow.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(arrow, 1); row.Children.Add(arrow);
-        button.Content = row; button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.Padding = new Thickness(16); button.MinHeight = 100;
-        return button;
     }
     private void BuildWeekGrid(DateOnly start)
     {
@@ -136,26 +131,43 @@ public sealed partial class MainWindow
         var days = engine.DisplayedDays(start, classes); var grid = new Grid { ColumnSpacing = 0, RowSpacing = 0 };
         var scale = Math.Max(1, _uiSettings.TextScaleFactor);
         var timeWidth = 84.0 * scale;
-        var dayMinimum = Math.Max(128, classes.Length * 128) * scale;
+        var layouts = days.Select(day => engine.Layout(day, classes)).ToArray();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(timeWidth) });
-        foreach (var day in days) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = dayMinimum });
+        foreach (var layout in layouts) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 128 * layout.LaneCount * scale });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var allNoClass = days.All(day => engine.FullDayEventTitle(day, classes) is not null);
-        var nestedRows = new List<Grid>();
+        // At least 8 periods, and later ones only in a week that has a lesson or change there.
+        var periodCount = TimetablePeriods.Shown(layouts.SelectMany(layout => layout.Placements).Select(place => place.Card.Block.EndPeriod));
+        // The time before, between and after the periods opens only for personal events; its rows have no height otherwise.
+        static int RowOf(int period) => period * 2;
+        var allRows = periodCount * 2 + 1;
+        var openings = new List<(int Index, Border Cell)>();
+        void AddOpening(int index)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
+            for (var column = 0; column <= days.Count; column++)
+            {
+                var cell = new Border { BorderThickness = new Thickness(0, 0, 1, 1), Visibility = Visibility.Collapsed, BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"] };
+                Grid.SetRow(cell, index * 2 + 1); Grid.SetColumn(cell, column); grid.Children.Add(cell); openings.Add((index, cell));
+            }
+        }
+        var personalDays = PersonalGridDays(days, classes, periodCount, layouts); var personalLayers = new List<Canvas>();
+        var nestedRows = new List<Grid>(); var lessonCards = new List<(Button Button, Grid Cells, double Share)>();
         var fullDayCards = new List<Border>();
         var timeLabels = new List<Border>();
-        for (var period = 1; period <= 8; period++)
+        for (var period = 1; period <= periodCount; period++)
         {
+            AddOpening(period - 1);
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(100 * scale) });
             for (var column = 0; column <= days.Count; column++)
             {
                 var cell = new Border { BorderThickness = new Thickness(0, 0, 1, 1),
                     BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"] };
-                Grid.SetRow(cell, period); Grid.SetColumn(cell, column); grid.Children.Add(cell);
+                Grid.SetRow(cell, RowOf(period)); Grid.SetColumn(cell, column); grid.Children.Add(cell);
             }
             var time = engine.CommonPeriodTime(period, days, classes);
             var texts = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            var periodLabel = Text(allNoClass ? "" : period + "限", 15); periodLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            var periodLabel = Text(allNoClass ? "" : Trf($"{period}限"), 15); periodLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
             var clockLabel = Text(allNoClass || time is null ? "" : DisplayText.PeriodTime(time), 12);
             clockLabel.Visibility = allNoClass || time is null ? Visibility.Collapsed : Visibility.Visible;
             AutomationProperties.SetAutomationId(periodLabel, "timetable-period-label-" + period);
@@ -163,96 +175,124 @@ public sealed partial class MainWindow
             foreach (var label in new[] { periodLabel, clockLabel }) { label.TextAlignment = TextAlignment.Center; label.TextWrapping = TextWrapping.NoWrap; texts.Children.Add(label); }
             var timeCell = new Border { Child = texts, Padding = new Thickness(12, 10, 12, 10) };
             AutomationProperties.SetAutomationId(timeCell, "timetable-time-" + period);
-            AutomationProperties.SetName(timeCell, period + "限の時刻");
+            AutomationProperties.SetName(timeCell, Trf($"{period}限の時刻"));
             texts.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
             timeWidth = Math.Max(timeWidth, Math.Ceiling(texts.DesiredSize.Width) + 24);
-            timeLabels.Add(timeCell); Grid.SetRow(timeCell, period); grid.Children.Add(timeCell);
+            timeLabels.Add(timeCell); Grid.SetRow(timeCell, RowOf(period)); grid.Children.Add(timeCell);
         }
+        AddOpening(periodCount);
         for (var dayIndex = 0; dayIndex < days.Count; dayIndex++)
         {
             var day = days[dayIndex]; var plan = engine.Plan(day); var fullDay = engine.FullDayEventTitle(day, classes);
-            var header = Panel(Text(day.ToString("M/d（ddd）", System.Globalization.CultureInfo.GetCultureInfo("ja-JP")), 16));
+            var header = Panel(Text(DateText.NumericWithWeekday(day), 16));
             if (plan.WeekdayOverrideWarning is { } warning) header.Children.Add(Text(warning, 12));
             foreach (var schoolEvent in plan.HeaderEvents(fullDay is not null)) header.Children.Add(Text(DisplayText.FullWidthKana(schoolEvent.Title), 12));
-            foreach (var cls in classes) foreach (var message in engine.MissingMessages(day, cls)) header.Children.Add(Text(ClassSelection.Display(cls) + "：" + message, 12));
+            foreach (var cls in classes) foreach (var message in engine.MissingMessages(day, cls)) header.Children.Add(Text(Trf($"{ClassSelection.Display(cls)}：{message}"), 12));
             var dayHeader = Card(header); dayHeader.Padding = new Thickness(12); dayHeader.Margin = new Thickness(3, 0, 3, 6); header.Spacing = 6;
             if (day == _model.Today)
             {
-                header.Children.Add(Text("今日", 13));
+                header.Children.Add(Text(Tr("今日"), 13));
                 if (!_accessibility.HighContrast)
                 {
                     var color = _uiSettings.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
                     dayHeader.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(36, color.R, color.G, color.B));
                 }
             }
+            if (PersonalHeader(day) is { } personalHeader) header.Children.Add(personalHeader);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dayHeader, "timetable-day-" + day.ToString("yyyy-MM-dd"));
             Grid.SetColumn(dayHeader, dayIndex + 1); grid.Children.Add(dayHeader);
             if (fullDay is not null)
             {
                 var title = Text(fullDay, 14); title.FontWeight = Microsoft.UI.Text.FontWeights.Bold; title.TextAlignment = TextAlignment.Center;
-                var card = Card(title); card.Background = TimetableCardBackground(); card.Padding = new Thickness(16); card.Margin = new Thickness(3); fullDayCards.Add(card); Grid.SetColumn(card, dayIndex + 1); Grid.SetRow(card, 1); Grid.SetRowSpan(card, 8); grid.Children.Add(card); continue;
+                var card = Card(title); card.Background = TimetableCardBackground(); card.Padding = new Thickness(16); card.Margin = new Thickness(3); fullDayCards.Add(card); Grid.SetColumn(card, dayIndex + 1); Grid.SetRow(card, 1); Grid.SetRowSpan(card, allRows); grid.Children.Add(card); continue;
             }
             var cellGrid = new Grid { ColumnSpacing = 0, RowSpacing = 0 };
-            for (var period = 1; period <= 8; period++) cellGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(100 * scale) });
-            var offset = 0;
-            foreach (var cls in classes)
+            for (var row = 0; row < allRows; row++) cellGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(row % 2 == 0 ? 0 : 100 * scale) });
+            var layout = layouts[dayIndex];
+            // The lanes of a day can be shared unevenly, so its columns are the spaces between the edges of its cards.
+            var edges = layout.Placements.SelectMany(place => new[] { place.Start, place.End }).Append(0).Append(layout.LaneCount).Select(edge => Math.Round(edge, 6)).Distinct().Order().ToArray();
+            for (var edge = 1; edge < edges.Length; edge++) cellGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(edges[edge] - edges[edge - 1], GridUnitType.Star) });
+            for (var index = 0; index < layout.Placements.Count; index++)
             {
-                var positioned = TimetableEngine.Positioned(engine.Blocks(day, cls)); var lanes = Math.Max(1, positioned.Select(p => p.Lane + 1).DefaultIfEmpty(1).Max());
-                for (var lane = 0; lane < lanes; lane++) cellGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                for (var index = 0; index < positioned.Count; index++)
+                var place = layout.Placements[index]; var block = place.Card.Block;
+                var button = LessonButton(day, place.Card, showTime: block.StartPeriod != block.EndPeriod || engine.CommonPeriodTime(block.StartPeriod, days, classes) is null, lane: place.Lane, index: index); button.VerticalAlignment = VerticalAlignment.Stretch;
+                NamePersonalOverlaps(button, day, place.Card); lessonCards.Add((button, cellGrid, place.Width / layout.LaneCount));
+                var background = new Border { Background = TimetableCardBackground(), CornerRadius = new CornerRadius(10), Margin = new Thickness(3), IsHitTestVisible = false };
+                AutomationProperties.SetAccessibilityView(background, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+                var firstColumn = Array.IndexOf(edges, Math.Round(place.Start, 6)); var columnSpan = Array.IndexOf(edges, Math.Round(place.End, 6)) - firstColumn;
+                foreach (var element in new FrameworkElement[] { background, button })
                 {
-                    var p = positioned[index];
-                    var button = LessonButton(day, cls, p.Block, showTime: p.Block.StartPeriod != p.Block.EndPeriod || engine.CommonPeriodTime(p.Block.StartPeriod, days, classes) is null, lane: p.Lane, index: index); button.VerticalAlignment = VerticalAlignment.Stretch;
-                    var background = new Border { Background = TimetableCardBackground(), CornerRadius = new CornerRadius(10), Margin = new Thickness(3), IsHitTestVisible = false };
-                    AutomationProperties.SetAccessibilityView(background, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-                    Grid.SetColumn(background, offset + p.Lane); Grid.SetRow(background, p.Block.StartPeriod - 1); Grid.SetRowSpan(background, p.Block.EndPeriod - p.Block.StartPeriod + 1); cellGrid.Children.Add(background);
-                    Grid.SetColumn(button, offset + p.Lane); Grid.SetRow(button, p.Block.StartPeriod - 1); Grid.SetRowSpan(button, p.Block.EndPeriod - p.Block.StartPeriod + 1); cellGrid.Children.Add(button);
+                    Grid.SetColumn(element, firstColumn); Grid.SetColumnSpan(element, columnSpan);
+                    Grid.SetRow(element, RowOf(block.StartPeriod) - 1); Grid.SetRowSpan(element, RowOf(block.EndPeriod) - RowOf(block.StartPeriod) + 1); cellGrid.Children.Add(element);
                 }
-                for (var period = 1; period <= 8; period++)
-                {
-                    if (positioned.Any(p => p.Block.StartPeriod <= period && p.Block.EndPeriod >= period)) continue;
-                    var empty = Text("—", 14); empty.TextAlignment = TextAlignment.Center; empty.VerticalAlignment = VerticalAlignment.Center;
-                    Grid.SetColumn(empty, offset); Grid.SetColumnSpan(empty, lanes); Grid.SetRow(empty, period - 1); cellGrid.Children.Add(empty);
-                }
-                offset += lanes;
             }
-            grid.ColumnDefinitions[dayIndex + 1].MinWidth = 128 * Math.Max(1, cellGrid.ColumnDefinitions.Count) * scale;
+            foreach (var period in layout.EmptyPeriods(periodCount))
+            {
+                var empty = Text("—", 14); empty.TextAlignment = TextAlignment.Center; empty.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumnSpan(empty, edges.Length - 1); Grid.SetRow(empty, RowOf(period) - 1); cellGrid.Children.Add(empty);
+            }
             nestedRows.Add(cellGrid);
-            Grid.SetColumn(cellGrid, dayIndex + 1); Grid.SetRow(cellGrid, 1); Grid.SetRowSpan(cellGrid, 8); grid.Children.Add(cellGrid);
+            Grid.SetColumn(cellGrid, dayIndex + 1); Grid.SetRow(cellGrid, 1); Grid.SetRowSpan(cellGrid, allRows); grid.Children.Add(cellGrid);
+            // Without a background, clicks beside the boxes reach the lessons below.
+            var layer = new Canvas { HorizontalAlignment = HorizontalAlignment.Stretch }; personalLayers.Add(layer);
+            Grid.SetColumn(layer, dayIndex + 1); Grid.SetRow(layer, 1); Grid.SetRowSpan(layer, allRows); grid.Children.Add(layer);
         }
         grid.ColumnDefinitions[0].Width = new GridLength(timeWidth);
         void FitRows()
         {
-            var heights = Enumerable.Repeat(allNoClass ? 12.5 * scale : 100.0 * scale, 8).ToArray();
+            var heights = Enumerable.Repeat(allNoClass ? 12.5 * scale : 100.0 * scale, periodCount).ToArray();
             for (var row = 0; !allNoClass && row < timeLabels.Count; row++)
             {
                 // Measure the content without the previous fixed row constraint.
                 timeLabels[row].Child.Measure(new Windows.Foundation.Size(Math.Max(1, timeWidth - 24), double.PositiveInfinity));
                 heights[row] = Math.Max(heights[row], Math.Ceiling(timeLabels[row].Child.DesiredSize.Height) + 20);
             }
-            foreach (var cells in nestedRows)
-                foreach (var button in cells.Children.OfType<Button>())
-                {
-                    var width = cells.ActualWidth / Math.Max(1, cells.ColumnDefinitions.Count);
-                    if (width <= 0) continue;
-                    button.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
-                    var span = Grid.GetRowSpan(button); var needed = Math.Ceiling(button.DesiredSize.Height / span);
-                    for (var row = Grid.GetRow(button); row < Grid.GetRow(button) + span; row++) heights[row] = Math.Max(heights[row], needed);
-                }
+            foreach (var (button, cells, share) in lessonCards)
+            {
+                var width = cells.ActualWidth * share;
+                if (width <= 0) continue;
+                button.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
+                var first = (Grid.GetRow(button) - 1) / 2; var span = (Grid.GetRowSpan(button) + 1) / 2; var needed = Math.Ceiling(button.DesiredSize.Height / span);
+                for (var row = first; row < first + span; row++) heights[row] = Math.Max(heights[row], needed);
+            }
             if (allNoClass)
                 foreach (var card in fullDayCards)
                 {
                     var width = (grid.ActualWidth - timeWidth) / Math.Max(1, days.Count);
                     if (width <= 0) continue;
                     card.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
-                    var needed = Math.Ceiling(card.DesiredSize.Height / 8);
-                    for (var row = 0; row < 8; row++) heights[row] = Math.Max(heights[row], needed);
+                    var needed = Math.Ceiling(card.DesiredSize.Height / periodCount);
+                    for (var row = 0; row < periodCount; row++) heights[row] = Math.Max(heights[row], needed);
                 }
-            for (var row = 0; row < 8; row++)
+            var gaps = new double[periodCount + 1]; IReadOnlyList<IReadOnlyList<PersonalEventBox>>? boxes = null;
+            // An hour is as high as in the period rows, so an event keeps its proportions outside of them.
+            var eventScale = scale * 1.4; var style = _model.PersonalCalendars.ExactStyle;
+            if (personalDays.Any(day => day.Items.Any(item => item.Minutes is not null)))
             {
-                grid.RowDefinitions[row + 1].Height = new GridLength(heights[row]);
-                foreach (var cells in nestedRows) cells.RowDefinitions[row].Height = new GridLength(heights[row]);
+                if (_model.PersonalCalendars.ShowsInTimetable)
+                {
+                    // A week without lessons has no rows, and its height comes from the events and the titles of its days.
+                    var layout = new PersonalEventGrid(personalDays, allNoClass ? [] : heights, 0, eventScale, style); boxes = layout.Days;
+                    if (allNoClass) for (var row = 0; row < periodCount; row++) heights[row] = Math.Max(heights[row], Math.Ceiling((layout.Height + 6) / periodCount));
+                    else
+                    {
+                        for (var row = 0; row < periodCount; row++) gaps[row] = layout.RowOrigins[row] - (row == 0 ? 0 : layout.RowOrigins[row - 1] + heights[row - 1]);
+                        gaps[periodCount] = layout.Height - layout.RowOrigins[^1] - heights[^1];
+                    }
+                }
+                else if (!allNoClass) boxes = PersonalEventGrid.Outlines(personalDays, heights, 0, eventScale, style);
             }
+            for (var row = 0; row <= periodCount; row++)
+            {
+                var gap = new GridLength(Math.Max(0, gaps[row]));
+                grid.RowDefinitions[row * 2 + 1].Height = gap;
+                foreach (var cells in nestedRows) cells.RowDefinitions[row * 2].Height = gap;
+                if (row == periodCount) break;
+                grid.RowDefinitions[RowOf(row + 1)].Height = new GridLength(heights[row]);
+                foreach (var cells in nestedRows) cells.RowDefinitions[row * 2 + 1].Height = new GridLength(heights[row]);
+            }
+            foreach (var (index, cell) in openings) cell.Visibility = gaps[index] > 0.5 ? Visibility.Visible : Visibility.Collapsed;
+            if (boxes is not null) for (var index = 0; index < days.Count; index++) DrawPersonalBoxes(personalLayers[index], days[index], boxes[index], nestedRows[index].ActualWidth, scale);
         }
         grid.Loaded += (_, _) => FitRows();
         grid.SizeChanged += (_, args) => { if (Math.Abs(args.PreviousSize.Width - args.NewSize.Width) > 0.5) FitRows(); };
@@ -309,7 +349,7 @@ public sealed partial class MainWindow
     private Task ChooseClasses() => ChooseClasses(false);
     private async Task ChooseClasses(bool changes)
     {
-        var available = changes ? ClassSelection.Candidates.Concat(_model.Preferences.ChangeClasses).Concat(_model.Data.Changes?.Select(c => c.DisplayClassName) ?? []).Distinct().Order().ToArray() : ClassSelection.Candidates.ToArray();
+        var available = changes ? ClassSelection.Candidates.Concat(_model.Preferences.ChangeClasses).Concat(ChangeClassNames()).Distinct().Order().ToArray() : ClassSelection.Candidates.ToArray();
         var selected = (changes ? _model.Preferences.ChangeClasses : _model.Preferences.SelectedClasses).ToHashSet();
         var checks = available.Select(cls =>
         {
@@ -322,10 +362,10 @@ public sealed partial class MainWindow
             AutomationProperties.SetAutomationId(check, "class-" + (string)check.Tag);
             AutomationProperties.SetName(check, ClassSelection.Display((string)check.Tag));
         }
-        var warning = Text(changes ? "変更一覧に表示するクラスを選んでください。時間割とは別に選べます。" : "クラスを1つ選んでください。1年生はホームルームと学科を1つずつ組み合わせて選べます。");
+        var warning = Text(changes ? Tr("変更一覧に表示するクラスを選んでください。時間割とは別に選べます。") : Tr("クラスを1つ選んでください。1年生はホームルームと学科を1つずつ組み合わせて選べます。"));
         if (changes)
         {
-            foreach (var check in checks) check.Checked += (_, _) => { if (checks.Count(c => c.IsChecked == true) > 30) { check.IsChecked = false; warning.Text = "選択できるクラスは30件までです。"; } };
+            foreach (var check in checks) check.Checked += (_, _) => { if (checks.Count(c => c.IsChecked == true) > 30) { check.IsChecked = false; warning.Text = Tr("選択できるクラスは30件までです。"); } };
         }
         if (!changes)
             foreach (var check in checks) check.Checked += (_, _) =>
@@ -334,8 +374,8 @@ public sealed partial class MainWindow
                 foreach (var other in checks.Where(c => c != check && c.IsChecked == true && !ClassSelection.Compatible(chosen, (string)c.Tag))) other.IsChecked = false;
             };
         var choices = Panel(warning);
-        if (changes) choices.Children.Add(Button("時間割と同じクラスに戻す", () => { foreach (var check in checks) check.IsChecked = false; return Task.CompletedTask; }));
-        string Group(string cls) => cls is "1_1" or "1_2" or "1_3" ? "1年 ホームルーム" : cls.StartsWith("AI_", StringComparison.Ordinal) ? "専攻科" : cls.Length > 1 && cls[1] == '_' && cls[0] is >= '1' and <= '5' ? cls[0] + "年 学科" : "その他";
+        if (changes) choices.Children.Add(Button(Tr("時間割と同じクラスに戻す"), () => { foreach (var check in checks) check.IsChecked = false; return Task.CompletedTask; }));
+        string Group(string cls) => cls is "1_1" or "1_2" or "1_3" ? Tr("1年 ホームルーム") : cls.StartsWith("AI_", StringComparison.Ordinal) ? Tr("専攻科") : cls.Length > 1 && cls[1] == '_' && cls[0] is >= '1' and <= '5' ? Trf($"{cls[0]}年 学科") : Tr("その他");
         foreach (var group in checks.GroupBy(check => Group((string)check.Tag)))
         {
             var heading = Text(group.Key, 18); heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
@@ -344,14 +384,14 @@ public sealed partial class MainWindow
             {
                 var groupChecks = group.ToArray();
                 var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                actions.Children.Add(Button("すべて選択", () =>
+                actions.Children.Add(Button(Tr("すべて選択"), () =>
                 {
                     var count = checks.Count(check => check.IsChecked == true);
                     foreach (var check in groupChecks.Where(check => check.IsChecked != true))
-                    { if (count >= 30) { warning.Text = "選択できるクラスは30件までです。"; break; } check.IsChecked = true; count++; }
+                    { if (count >= 30) { warning.Text = Tr("選択できるクラスは30件までです。"); break; } check.IsChecked = true; count++; }
                     return Task.CompletedTask;
                 }, "class-group-select-" + group.Key));
-                actions.Children.Add(Button("すべて解除", () => { foreach (var check in groupChecks) check.IsChecked = false; return Task.CompletedTask; }, "class-group-clear-" + group.Key));
+                actions.Children.Add(Button(Tr("すべて解除"), () => { foreach (var check in groupChecks) check.IsChecked = false; return Task.CompletedTask; }, "class-group-clear-" + group.Key));
                 groupHeader.Children.Add(actions);
             }
             var groupChoices = new Grid { ColumnSpacing = 12 };
@@ -364,7 +404,7 @@ public sealed partial class MainWindow
             }
             choices.Children.Add(Card(Panel(groupHeader, groupChoices)));
         }
-        if (await Dialog(changes ? "変更一覧のクラス" : "時間割のクラス", choices, "保存", "キャンセル") == ContentDialogResult.Primary)
+        if (await Dialog(changes ? Tr("変更一覧のクラス") : Tr("時間割のクラス"), choices, Tr("保存"), Tr("キャンセル")) == ContentDialogResult.Primary)
         {
             var values = checks.Where(c => c.IsChecked == true).Select(c => (string)c.Tag).ToArray();
             if (!changes && !ClassSelection.IsValid(values)) return;

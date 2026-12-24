@@ -7,27 +7,38 @@ using Takupoke.Infrastructure.Api;
 
 namespace Takupoke.Infrastructure.Authentication;
 
-public sealed record AuthorizationAttempt(string Verifier, string State, string Nonce, Uri AuthorizationUri);
+/// <param name="Scope">Exactly what was asked for. An answer with another scope is refused.</param>
+/// <param name="SchoolNetwork">The school network may stand in for the Microsoft sign-in.</param>
+public sealed record AuthorizationAttempt(string Verifier, string State, string Nonce, Uri AuthorizationUri, string Scope, bool SchoolNetwork);
 
 public sealed class OidcClient(HttpClient http, TimeProvider? timeProvider = null)
 {
     public const string Issuer = "https://takuma-gakunin.n624.jp";
     public const string ClientId = "takupoke-win";
     public const string RedirectUri = "jp.n624.takupoke.win:/oauth/callback";
-    public const string Scopes = "openid mapping.read links.read";
+    private const string StrictAssurance = "urn:takunin:assurance:strict", NetworkAssurance = "urn:takunin:assurance:standard";
+    public static string Scope(IReadOnlyCollection<DataSet> kinds) => string.Join(' ', new[] { "openid",
+        kinds.Any(kind => kind is DataSet.Mapping or DataSet.Times) ? "mapping.read" : null,
+        kinds.Any(kind => kind is DataSet.Links or DataSet.Syllabus) ? "links.read" : null }.OfType<string>());
+    /// <summary>Names and lesson times always need the school account; the links and the syllabus are also open to the school network.</summary>
+    public static bool PermitsSchoolNetwork(IReadOnlyCollection<DataSet> kinds) => kinds.Count > 0 && kinds.All(kind => kind is DataSet.Links or DataSet.Syllabus);
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     public static string Base64Url(ReadOnlySpan<byte> data) => Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     private static string RandomToken() => Base64Url(RandomNumberGenerator.GetBytes(32));
-    public static AuthorizationAttempt CreateAttempt()
+    public static AuthorizationAttempt CreateAttempt(IReadOnlyCollection<DataSet>? kinds = null)
     {
+        kinds ??= Enum.GetValues<DataSet>();
+        if (kinds.Count == 0) throw new ArgumentException("Nothing to sign in for.", nameof(kinds));
+        var scope = Scope(kinds); var network = PermitsSchoolNetwork(kinds);
         var verifier = RandomToken(); var state = RandomToken(); var nonce = RandomToken();
         var fields = new Dictionary<string, string>
         {
-            ["response_type"] = "code", ["client_id"] = ClientId, ["redirect_uri"] = RedirectUri, ["scope"] = Scopes,
+            ["response_type"] = "code", ["client_id"] = ClientId, ["redirect_uri"] = RedirectUri, ["scope"] = scope,
             ["state"] = state, ["nonce"] = nonce, ["code_challenge"] = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))), ["code_challenge_method"] = "S256"
         };
+        if (network) fields["acr_values"] = NetworkAssurance;
         var query = string.Join("&", fields.Select(p => Uri.EscapeDataString(p.Key) + "=" + Uri.EscapeDataString(p.Value)));
-        return new(verifier, state, nonce, new(Issuer + "/oauth/authorize?" + query));
+        return new(verifier, state, nonce, new(Issuer + "/oauth/authorize?" + query), scope, network);
     }
     public static string ValidateCallback(Uri callback, AuthorizationAttempt attempt)
     {
@@ -57,8 +68,18 @@ public sealed class OidcClient(HttpClient http, TimeProvider? timeProvider = nul
         }
         catch { return false; }
     }
-    public async Task<string> ExchangeAsync(Uri callback, AuthorizationAttempt attempt, CancellationToken token = default)
+    /// <summary>What an error answer to this attempt means, or null when it does not belong to it.</summary>
+    public static ApiFailure? CallbackFailure(Uri callback, AuthorizationAttempt attempt) => !IsAuthenticatedErrorCallback(callback, attempt) ? null
+        : callback.Query.TrimStart('?').Split('&').Contains("error=access_denied") ? ApiFailure.SignInCancelled : ApiFailure.Authentication;
+    /// <summary>The server could not answer; that says nothing about the account.</summary>
+    private static ApiFailure StatusFailure(HttpStatusCode status) =>
+        (int)status >= 500 || status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests ? ApiFailure.AuthenticationUnavailable : ApiFailure.Authentication;
+    public async Task<string> ExchangeAsync(Uri callback, AuthorizationAttempt attempt, CancellationToken cancellation = default)
     {
+        // HttpClient's own timeout ends at the headers. This one covers both answers completely, however slowly they arrive.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(http.Timeout == Timeout.InfiniteTimeSpan ? TimeSpan.FromSeconds(90) : http.Timeout);
+        var token = deadline.Token;
         try
         {
             var code = ValidateCallback(callback, attempt);
@@ -72,25 +93,28 @@ public sealed class OidcClient(HttpClient http, TimeProvider? timeProvider = nul
             };
             request.Headers.Accept.ParseAdd("application/json");
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-            if (response.StatusCode != HttpStatusCode.OK) throw new ApiException(ApiFailure.Authentication);
+            if (response.StatusCode != HttpStatusCode.OK) throw new ApiException(StatusFailure(response.StatusCode));
             var bytes = await ApiClient.ReadBoundedAsync(response, 64 * 1024, token);
             using var document = ApiPayloads.Json(bytes, 64 * 1024);
             var data = document.RootElement;
             var expires = data.GetProperty("expires_in").GetInt32();
             var scope = data.GetProperty("scope").GetString()!.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var accessToken = data.GetProperty("access_token").GetString()!;
-            if (data.GetProperty("token_type").GetString() != "Bearer" || expires is < 1 or > 600 || !scope.Contains("mapping.read") || !scope.Contains("links.read")
+            if (data.GetProperty("token_type").GetString() != "Bearer" || expires is < 1 or > 600 || !scope.ToHashSet().SetEquals(attempt.Scope.Split(' '))
                 || string.IsNullOrEmpty(accessToken) || accessToken.Any(char.IsControl)) throw new ApiException(ApiFailure.Authentication);
             using var jwksRequest = new HttpRequestMessage(HttpMethod.Get, Issuer + "/oauth/jwks"); jwksRequest.Headers.Accept.ParseAdd("application/json");
             using var jwksResponse = await http.SendAsync(jwksRequest, HttpCompletionOption.ResponseHeadersRead, token);
-            if (jwksResponse.StatusCode != HttpStatusCode.OK) throw new ApiException(ApiFailure.Authentication);
-            ValidateIdToken(data.GetProperty("id_token").GetString()!, await ApiClient.ReadBoundedAsync(jwksResponse, 64 * 1024, token), attempt.Nonce, _clock.GetUtcNow());
+            if (jwksResponse.StatusCode != HttpStatusCode.OK) throw new ApiException(StatusFailure(jwksResponse.StatusCode));
+            ValidateIdToken(data.GetProperty("id_token").GetString()!, await ApiClient.ReadBoundedAsync(jwksResponse, 64 * 1024, token), attempt.Nonce, _clock.GetUtcNow(), attempt.SchoolNetwork);
+            token.ThrowIfCancellationRequested();
             return accessToken;
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is OperationCanceledException or HttpRequestException or IOException
+            or ApiException { Failure: ApiFailure.AuthenticationUnavailable }) { throw new ApiException(ApiFailure.AuthenticationUnavailable); }
         catch { throw new ApiException(ApiFailure.Authentication); }
     }
-    public static void ValidateIdToken(string jwt, byte[] jwksBytes, string expectedNonce, DateTimeOffset now)
+    public static void ValidateIdToken(string jwt, byte[] jwksBytes, string expectedNonce, DateTimeOffset now, bool schoolNetwork = false)
     {
         try
         {
@@ -102,12 +126,13 @@ public sealed class OidcClient(HttpClient http, TimeProvider? timeProvider = nul
             using var keysDocument = ApiPayloads.Json(jwksBytes, 64 * 1024);
             var header = headerDocument.RootElement; var claims = payloadDocument.RootElement;
             var kid = header.GetProperty("kid").GetString()!;
+            var acr = claims.GetProperty("acr").GetString();
             var exp = claims.GetProperty("exp").GetDouble(); var iat = claims.GetProperty("iat").GetDouble();
             var amr = claims.GetProperty("amr").EnumerateArray().Select(e => e.GetString()).ToArray();
             if (header.GetProperty("alg").GetString() != "ES256" || header.GetProperty("typ").GetString() != "JWT" || string.IsNullOrEmpty(kid)
                 || header.TryGetProperty("crit", out _) || claims.GetProperty("iss").GetString() != Issuer || claims.GetProperty("aud").GetString() != ClientId
-                || claims.GetProperty("nonce").GetString() != expectedNonce || claims.GetProperty("acr").GetString() != "urn:takunin:assurance:strict"
-                || amr.Length != 1 || amr[0] != "microsoft" || string.IsNullOrEmpty(claims.GetProperty("sub").GetString())
+                || claims.GetProperty("nonce").GetString() != expectedNonce || amr.Length != 1
+                || !(acr == StrictAssurance && amr[0] == "microsoft" || schoolNetwork && acr == NetworkAssurance && amr[0] == "school_network") || string.IsNullOrEmpty(claims.GetProperty("sub").GetString())
                 || !double.IsFinite(exp) || !double.IsFinite(iat) || exp <= now.ToUnixTimeSeconds() || iat > now.ToUnixTimeSeconds() + 30 || exp <= iat || exp - iat > 600)
                 throw new ApiException(ApiFailure.Authentication);
             var matches = keysDocument.RootElement.GetProperty("keys").EnumerateArray().Where(key =>

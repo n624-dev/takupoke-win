@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Takupoke.Core;
@@ -44,10 +45,13 @@ public static class LinkSearch
         }
         return CanonicalRomaji(result.ToString());
     }
-    public static int Score(string terms, string query)
+    public static int Score(string terms, string query) => Score(Prepare(terms), Normalize(query));
+    private static readonly ConditionalWeakTable<LinkItem, string[]> Prepared = new();
+    /// <summary>The score for a query already passed through <see cref="Normalize"/>. The link's terms are prepared once.</summary>
+    public static int Score(LinkItem item, string normalizedQuery) => normalizedQuery.Length == 0 ? -1
+        : Score(Prepared.GetValue(item, static link => Prepare(link.SearchTerms)), normalizedQuery);
+    private static string[] Prepare(string terms)
     {
-        query = Normalize(query);
-        if (query.Length == 0) return -1;
         var expanded = new List<string>();
         foreach (var term in terms.Split('|').Where(t => t.Length > 0))
         {
@@ -59,10 +63,15 @@ public static class LinkSearch
                 expanded.Add(roman.Replace("ou", "o").Replace("uu", "u").Replace("oo", "o"));
             }
         }
+        return expanded.Select(Normalize).ToArray();
+    }
+    private static int Score(string[] terms, string query)
+    {
+        if (query.Length == 0) return -1;
         var best = -1;
-        for (var index = 0; index < expanded.Count; index++)
+        for (var index = 0; index < terms.Length; index++)
         {
-            var term = Normalize(expanded[index]);
+            var term = terms[index];
             // Position is a tie-breaker within a match kind. Even a late exact
             // match must outrank a prefix and remain distinct from no match.
             var penalty = Math.Min(index, 199);

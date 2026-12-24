@@ -1,7 +1,7 @@
 # 暗号化DB・原子保存・設定・年度期限
 
 対応関係・宣言名・実行方法のSHA-256：
-`c266f5aa18ead7c6cc4c238b36b817da2cf91556732a783eb716397687824acc`
+`d60fa5394c786c31396cbb171d343de69782fc83043fc842be32b580370625ac`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -21,6 +21,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - [src/Takupoke.Infrastructure/Storage/SchoolDataStore.cs](../../src/Takupoke.Infrastructure/Storage/SchoolDataStore.cs)
 - [src/Takupoke.Infrastructure/Storage/StorageModels.cs](../../src/Takupoke.Infrastructure/Storage/StorageModels.cs)
 - [src/Takupoke.Infrastructure/Storage/WindowsDpapiProtector.cs](../../src/Takupoke.Infrastructure/Storage/WindowsDpapiProtector.cs)
+- [src/Takupoke.Win/ViewModels/AppViewModel.Recovery.cs](../../src/Takupoke.Win/ViewModels/AppViewModel.Recovery.cs)
 
 ## [tests/Takupoke.Core.Tests/SchoolDataPeriodTests.cs](../../tests/Takupoke.Core.Tests/SchoolDataPeriodTests.cs)
 
@@ -38,6 +39,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## [tests/Takupoke.Integration.Tests/PreferencesStoreTests.cs](../../tests/Takupoke.Integration.Tests/PreferencesStoreTests.cs)
 
 - `DefaultRemovesSavedColorAndPreservesOtherPersonalSettings`
+- `TheDisplayLanguageIsSavedOnlyWhenChosenAndReadBeforeTheFirstScreen`
 
 ## [tests/Takupoke.Integration.Tests/SchoolDataStoreTests.cs](../../tests/Takupoke.Integration.Tests/SchoolDataStoreTests.cs)
 
@@ -49,15 +51,16 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `MissingDatabaseDoesNotReinitializeOrDeleteRemainingKey`
 - `CipherRejectsTamperingAndDifferentRecordPurpose`
 
-## [tests/Takupoke.Integration.Tests/ChangeRowConsentTests.cs](../../tests/Takupoke.Integration.Tests/ChangeRowConsentTests.cs)
+## [tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs](../../tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs)
 
-- `ExplicitApprovalPersistsWithAnalysisAndSurvivesRefreshReparseAndRestart`
-- `ContentChangeReselectionAndYearChangesInvalidateWithoutResurrection`
-- `OldParserConsentIsClearedEvenIfTheContentIsUnchanged`
-- `StalePreviewMissingSelectionCancellationAndReplacementCannotSave`
-- `ExcludingEveryChangeRefusesAndPreservesLastGood`
-- `StorageFailureRollsBackConsentAnalysisAndAttemptTogether`
-- `PreviousPayloadsWithoutOptionalConsentRemainReadable`
+- `SavedCorrectionsPersistWithTheAnalysisAndSurviveRefreshReparseAndRestart`
+- `AnUpdatedFileKeepsCorrectionsOfUnchangedRowsAndNeverRevivesAReplacedOne`
+- `CorrectionsBelongToOneYearAndOnePath`
+- `ExclusionsOfEarlierVersionsBecomeCorrectionsForTheirOwnFileOnly`
+- `StaleOrUnsettledInputAndCancellationCannotSave`
+- `ExcludingEveryChangeIsAConfirmedEmptyResultUntilTheFileChanges`
+- `StorageFailureRollsBackCorrectionsAnalysisAndAttemptTogether`
+- `PayloadsOfEarlierVersionsRemainReadableAndCorrectionsRoundTrip`
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.cs)
 
@@ -93,3 +96,27 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `CorruptMarkersBlockExistingLeasesAndExplicitRecoveryPreservesPublicAndPersonalFiles`
 - `FailedResetKeepsQuarantinedMarkerAndCanResumeAfterRestart`
 - `NormalMarkersLockedStateAndUnreadableMarkersCannotUseTheResetPath`
+
+## [tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs](../../tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs)
+
+- `DamagedStoreIsReplacedOnlyOnRequestAndItsFilesAreKeptUntilThePeriodEnds`
+- `DataOfANewerVersionIsNotOfferedForAReset`
+- `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`
+- `DamagedResultIsAnalyzedAgainAndADamagedOriginalIsReported`
+- `UnexpectedParserFailureBelongsToThatFileOnly`
+- `DamagedNotificationBaselineIsRebuiltSilentlyAndNotifiesTheNextChange`
+- `OneFailingKindStaysPendingWithoutStoppingOrRepeatingTheOthers`
+- `AcceptedLinksCanBeReadAgainEvenWhenTheirSavedFormExceedsTheResponseLimit`
+- `LargestAcceptedEventListCanBeSavedAndReadAgain`
+- `DamagedSettingsAreKeptBesideTheNewOnesAndUnreadableOnesAreNeverReset`
+- `SignInDistinguishesAnUnreachableServerFromARejectedAccount`
+- `SignInEndsAtItsDeadlineWhileTheAnswerTricklesAndAUserCancelStaysACancel`
+- `BrowserAnswerAccessDeniedIsACancelAndForgedAnswersAreIgnored`
+
+## [tests/Takupoke.Integration.Tests/AppLifecycleTests.Recovery.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.Recovery.cs)
+
+- `EventsAndCountdownsWorkWhileTheSchoolDataIsDamagedAndRecoveryNeedsARequest`
+- `OneDamagedEntryLeavesTheOtherMaterialsAndDataUsable`
+- `FailedNotificationCheckAndCollectionDoNotHideLoadedData`
+- `DamagedSettingsLeaveTheDataReadableAndAreResetOnlyOnRequest`
+- `SettingsThatCannotBeReadNowAreNotOfferedForAReset`

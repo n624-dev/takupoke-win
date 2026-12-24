@@ -1,14 +1,51 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Takupoke.Core;
 
 public sealed record MappingRule(string Alias, string FullName, IReadOnlyList<string>? Classes = null, bool? InternationalStudent = null);
 public sealed record TeacherContextRule(string Alias, string FullName, string Subject, string ClassName, int SchoolYear);
-public sealed record ChangePresentation(LessonNames Before, LessonNames After);
+public sealed record ChangePresentation(LessonNames Before, LessonNames After)
+{
+    /// <summary>The fields as written, used while no name data is installed.</summary>
+    public static ChangePresentation Source(ScheduleChange change)
+    {
+        if (!change.IsRoomChange) return new(new(change.BeforeSubject), new(change.AfterSubject, change.Teacher, change.Room));
+        // Without name data a single parenthesis is the room.
+        var parsed = new MappingRules([], [], []).SeparateRoomChange(change.AfterSubject);
+        return new(new(change.BeforeSubject), new(parsed.Subject, change.Teacher.Length == 0 ? parsed.Teacher : change.Teacher,
+            change.Room.Length == 0 ? parsed.Room : change.Room));
+    }
+}
 public sealed record MappingRules(IReadOnlyList<MappingRule> Subjects, IReadOnlyList<MappingRule> Teachers,
     IReadOnlyList<MappingRule> Rooms, IReadOnlyList<TeacherContextRule>? TeacherContexts = null)
 {
     public static string Comparable(string value) => value.Normalize(NormalizationForm.FormKC).Trim();
+    /// <summary>A rule with its names prepared for comparison.</summary>
+    private sealed record Entry(MappingRule Rule, string Alias, string FullName);
+    /// <summary>The rules of one list by every text that can select them, in list order. Built once per installed list.</summary>
+    private sealed class RuleIndex
+    {
+        private readonly Dictionary<string, List<Entry>> _aliases = new(StringComparer.Ordinal), _subjects = new(StringComparer.Ordinal);
+        public RuleIndex(IReadOnlyList<MappingRule> rules)
+        {
+            static void Add(Dictionary<string, List<Entry>> index, string key, Entry entry)
+            { if (index.TryGetValue(key, out var list)) list.Add(entry); else index[key] = [entry]; }
+            foreach (var rule in rules)
+            {
+                var entry = new Entry(rule, Comparable(rule.Alias), Comparable(rule.FullName));
+                Add(_aliases, entry.Alias, entry);
+                var keys = new HashSet<string>(StringComparer.Ordinal) { entry.Alias, entry.FullName };
+                if (rule.InternationalStudent == true && entry.Alias.StartsWith("留 ", StringComparison.Ordinal)) keys.Add(entry.Alias[2..]);
+                foreach (var key in keys) Add(_subjects, key, entry);
+            }
+        }
+        public IReadOnlyList<Entry> ByAlias(string text) => _aliases.GetValueOrDefault(text) ?? [];
+        public IReadOnlyList<Entry> ForSubject(string text) => _subjects.GetValueOrDefault(text) ?? [];
+    }
+    private static readonly ConditionalWeakTable<IReadOnlyList<MappingRule>, RuleIndex> Indexes = new();
+    private static RuleIndex Index(IReadOnlyList<MappingRule> rules) => Indexes.GetValue(rules, static list => new(list));
+    private static readonly ConditionalWeakTable<IReadOnlyList<TeacherContextRule>, ILookup<(string Alias, string Class, int Year), TeacherContextRule>> Contexts = new();
     public LessonNames Apply(LessonNames names, string className) => names with
     {
         SubjectFullName = Match(names.Subject, Subjects, className) ?? names.SubjectFullName,
@@ -19,16 +56,12 @@ public sealed record MappingRules(IReadOnlyList<MappingRule> Subjects, IReadOnly
     {
         var text = Comparable(source);
         if (text.Length == 0) return [];
-        bool Direct(MappingRule rule) => Comparable(rule.Alias) == text || Comparable(rule.FullName) == text;
-        var candidates = Subjects.Where(rule => (rule.Classes is null || rule.Classes.Contains(className))
-            && (Direct(rule) || rule.InternationalStudent == true && Comparable(rule.Alias).StartsWith("留 ", StringComparison.Ordinal)
-                && Comparable(rule.Alias)[2..] == text)).ToArray();
-        var specific = candidates.Where(rule => rule.Classes?.Contains(className) == true).ToArray();
+        var candidates = Index(Subjects).ForSubject(text).Where(entry => entry.Rule.Classes is null || entry.Rule.Classes.Contains(className)).ToArray();
+        var specific = candidates.Where(entry => entry.Rule.Classes is not null).ToArray();
         var scoped = specific.Length == 0 ? candidates : specific;
-        var exact = scoped.Where(rule => rule.Alias == source || rule.FullName == source).ToArray();
-        if (exact.Length > 0) return exact;
-        var normalized = scoped.Where(Direct).ToArray();
-        return normalized.Length == 0 ? scoped : normalized;
+        var chosen = scoped.Where(entry => entry.Rule.Alias == source || entry.Rule.FullName == source).ToArray();
+        if (chosen.Length == 0) chosen = scoped.Where(entry => entry.Alias == text || entry.FullName == text).ToArray();
+        return (chosen.Length == 0 ? scoped : chosen).Select(entry => entry.Rule).ToArray();
     }
     public string? CanonicalSubject(string source, string className) =>
         Unique(SubjectCandidates(source, className).Select(rule => Comparable(rule.FullName)));
@@ -40,8 +73,8 @@ public sealed record MappingRules(IReadOnlyList<MappingRule> Subjects, IReadOnly
     private static string? Match(string source, IReadOnlyList<MappingRule> rules, string? className = null)
     {
         if (source.Length == 0) return null;
-        var matches = rules.Where(r => (r.Classes is null || className is not null && r.Classes.Contains(className))
-            && Comparable(r.Alias) == Comparable(source)).ToArray();
+        var matches = Index(rules).ByAlias(Comparable(source)).Select(entry => entry.Rule)
+            .Where(r => r.Classes is null || className is not null && r.Classes.Contains(className)).ToArray();
         var specific = matches.Where(r => r.Classes is not null).ToArray();
         var preferred = specific.Length > 0 ? specific : matches;
         var exact = preferred.Where(r => r.Alias == source).ToArray();
@@ -93,25 +126,41 @@ public sealed record MappingRules(IReadOnlyList<MappingRule> Subjects, IReadOnly
     }
     private string? ContextualTeacher(string alias, string subject, string className, int? year)
     {
-        if (year is null || CanonicalSubject(subject, className) is not { } canonical) return null;
-        var candidates = (TeacherContexts ?? []).Where(r => Comparable(r.Alias) == Comparable(alias)
-            && r.ClassName == className && r.SchoolYear == year && Comparable(r.Subject) == canonical).ToArray();
+        if (year is null || TeacherContexts is not { Count: > 0 } contexts || CanonicalSubject(subject, className) is not { } canonical) return null;
+        var candidates = Contexts.GetValue(contexts, static rules => rules.ToLookup(r => (Comparable(r.Alias), r.ClassName, r.SchoolYear)))[(Comparable(alias), className, year.Value)]
+            .Where(r => Comparable(r.Subject) == canonical).ToArray();
         var exact = candidates.Where(r => r.Alias == alias).ToArray();
         return Unique((exact.Length > 0 ? exact : candidates).Select(r => r.FullName));
     }
+    /// <summary>The last parenthesis of a field, full- or half-width: 「架空科目A（架空教員A）」 → (架空科目A, 架空教員A).</summary>
+    private static (string Subject, string Token)? Suffix(string value)
+    {
+        if (value.Length == 0 || value[^1] is not (')' or '）')) return null;
+        var closing = value[^1]; var opening = closing == ')' ? '(' : '（'; var depth = 0;
+        for (var i = value.Length - 1; i >= 0; i--)
+        {
+            if (value[i] == closing) depth++;
+            else if (value[i] == opening && --depth == 0) return (value[..i].Trim(), value[(i + 1)..^1].Trim());
+        }
+        return null;
+    }
+    /// <summary>
+    /// A 教室変更 row writes the new room in the lesson field: 「架空科目A：架空教室B」, or 「架空科目A（架空教員A）（架空教室B）」,
+    /// where the last parenthesis is the room. With a single parenthesis the name data decides; a token that is
+    /// not a known teacher is the room.
+    /// </summary>
+    public LessonNames SeparateRoomChange(string source, string? className = null, int? year = null)
+    {
+        var value = source.Trim();
+        var colon = value.IndexOfAny(['：', ':']);
+        if (colon >= 0) return SeparateChangeField(value[..colon], className, year) with { Room = value[(colon + 1)..].Trim() };
+        if (Suffix(value) is not { } last) return new(value);
+        if (Suffix(last.Subject) is { } previous) return new(previous.Subject, previous.Token, last.Token);
+        var isTeacher = Confirms(last.Token, Teachers, alias => className is null ? null : ContextualTeacher(alias, last.Subject, className, year));
+        return isTeacher && !Confirms(last.Token, Rooms) ? new(last.Subject, last.Token) : new(last.Subject, "", last.Token);
+    }
     public LessonNames SeparateChangeField(string source, string? className = null, int? year = null)
     {
-        static (string Subject, string Token)? Suffix(string value)
-        {
-            if (value.Length == 0 || value[^1] is not (')' or '）')) return null;
-            var closing = value[^1]; var opening = closing == ')' ? '(' : '（'; var depth = 0;
-            for (var i = value.Length - 1; i >= 0; i--)
-            {
-                if (value[i] == closing) depth++;
-                else if (value[i] == opening && --depth == 0) return (value[..i].Trim(), value[(i + 1)..^1].Trim());
-            }
-            return null;
-        }
         string ContextualSubject(string subject)
         {
             if (className is null || CanonicalSubject(subject, className) is not null || Suffix(subject) is not { } tail
@@ -133,13 +182,17 @@ public sealed record MappingRules(IReadOnlyList<MappingRule> Subjects, IReadOnly
         return new(remaining, teacher, room);
     }
     public bool IsInternationalChangeField(string source, string className, int? year) =>
-        IsInternational(SeparateChangeField(source, className, year).Subject, className);
+        IsInternational((source.IndexOfAny(['：', ':']) >= 0 ? SeparateRoomChange(source, className, year)
+            : SeparateChangeField(source, className, year)).Subject, className);
+    private LessonNames SeparateAfter(ScheduleChange change, int? year) => change.IsRoomChange
+        ? SeparateRoomChange(change.AfterSubject, change.DisplayClassName, year)
+        : SeparateChangeField(change.AfterSubject, change.DisplayClassName, year);
     public ChangePresentation Present(ScheduleChange change)
     {
         var cls = change.DisplayClassName;
         int? year = SchoolDate.TryParse(change.ChangeDate, out var day) ? day.SchoolYear() : null;
         var before = SeparateChangeField(change.BeforeSubject, cls, year);
-        var after = SeparateChangeField(change.AfterSubject, cls, year);
+        var after = SeparateAfter(change, year);
         var conflict = change.Teacher.Length > 0 && after.Teacher.Length > 0 && change.Teacher != after.Teacher
             || change.Room.Length > 0 && after.Room.Length > 0 && change.Room != after.Room;
         after = conflict ? new(change.AfterSubject, change.Teacher, change.Room) : after with
@@ -154,7 +207,7 @@ public sealed record MappingRules(IReadOnlyList<MappingRule> Subjects, IReadOnly
     public string? ShortSubject(ScheduleChange change, IReadOnlyList<NormalLesson> lessons)
     {
         int? year = SchoolDate.TryParse(change.ChangeDate, out var day) ? day.SchoolYear() : null;
-        var subject = SeparateChangeField(change.AfterSubject, change.DisplayClassName, year).Subject;
+        var subject = SeparateAfter(change, year).Subject;
         var canonical = CanonicalSubject(subject, change.DisplayClassName);
         if (canonical is null) return null;
         return Unique(lessons.Where(l => l.ClassName == change.DisplayClassName && CanonicalSubject(l.Names.Subject, l.ClassName) == canonical)

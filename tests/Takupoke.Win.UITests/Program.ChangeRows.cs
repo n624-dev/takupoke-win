@@ -10,49 +10,42 @@ namespace Takupoke.Win.UITests;
 
 internal static partial class Program
 {
-    private static void CheckChangeRowSkips(string executable, string root)
+    private static void CheckChangeCorrections(string executable, string root)
     {
         Stop();
         PrepareChangeRowsAsync(root).GetAwaiter().GetResult();
         Start(executable);
         OpenChangeDetails();
-        OpenChangePreview();
-        Require(!ByName("選んだ行を除外").Current.IsEnabled,
-            "Exclusion requires an explicit row selection.");
-        SelectChangeRow(3);
-        SelectChangeRow(4);
-        SelectChangeGroup();
-        Invoke(ByName("キャンセル"));
-        Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(),
-            "Cancelling the preview leaves the previous result and no consent.");
+        OpenChangeEditor();
+        Require(!ByName("反映する").Current.IsEnabled, "Rows with an open question keep the corrections from being applied.");
+        ExcludeRow(MismatchGroup, 3);
+        // Closing with something entered asks first; discarding leaves everything as it was.
+        Invoke(ByName("閉じる"));
+        Invoke("change-discard");
+        Wait(() => Find("change-pending-row-count") is null, "discarding closes the editor");
+        Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(), "Discarded corrections leave the previous result and nothing saved.");
 
-        OpenChangePreview();
-        Require(!Checked(WaitElement("change-skip-row-3"))
-            && !Checked(WaitElement("change-skip-row-4"))
-            && !Checked(WaitElement("change-skip-group-200-300")),
-            "Cancelled choices are not silently restored.");
-        SelectChangeRow(3);
-        SelectChangeRow(4);
-        SelectChangeGroup();
-        Invoke(ByName("選んだ行を除外"));
-        Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(),
-            "Choosing rows alone does not save an analysis.");
-        Require(ByName("除外して読み込む").Current.IsEnabled,
-            "The final confirmation appears before any analysis is saved.");
-        Invoke(ByName("除外して読み込む"));
-        Wait(() => Find("change-skipped-count")?.Current.Name.Contains("103行を除外中") == true,
-            "The material details show the accepted exclusion count.");
-        Require(ReadChangeStateAsync(root).GetAwaiter().GetResult(),
-            "The real parser atomically saved 103 physical row IDs with only A and C.");
+        OpenChangeEditor();
+        Wait(() => WaitElement("change-pending-row-count").Current.Name.Contains("103行"), "Discarded choices are not silently restored.");
+        ExcludeRow(MismatchGroup, 3);
+        ExcludeRow(SingleGroup, 4);
+        OpenGroup(TailGroup);
+        Select("change-select-all");
+        Require(Checked(WaitElement("change-select-row-200")), "Selecting all marks the listed rows.");
+        InvokeVisible("change-group-exclude");
+        Wait(() => Find("change-pending-row-count") is null && ByName("反映する").Current.IsEnabled, "every row is settled");
+        Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(), "Entering corrections alone does not save an analysis.");
+        Invoke(ByName("反映する"));
+        Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(), "The last question appears before anything is saved.");
+        Invoke(ByName("この内容で反映する"));
+        Wait(() => Find("change-skipped-count")?.Current.Name.Contains("103行を除外中") == true, "The material details show the number of excluded rows.");
+        Require(ReadChangeStateAsync(root).GetAwaiter().GetResult(), "The corrections were saved together with a result of only A and C.");
 
         Stop();
         Start(executable);
         OpenChangeDetails();
-        Wait(() => Find("change-skipped-count")?.Current.Name
-            .Contains("103行を除外中（3〜4行目、200〜300行目）") == true,
-            "The actual row exclusion survives application restart.");
-        Require(ReadChangeStateAsync(root).GetAwaiter().GetResult(),
-            "Restart preserves the saved analysis and matching consent.");
+        Wait(() => Find("change-skipped-count")?.Current.Name.Contains("103行を除外中（3〜4行目、200〜300行目）") == true, "The corrections survive a restart.");
+        Require(ReadChangeStateAsync(root).GetAwaiter().GetResult(), "Restart keeps the saved result and its corrections.");
     }
 
     private static async Task PrepareChangeRowsAsync(string root)
@@ -79,15 +72,14 @@ internal static partial class Program
         Require(analysis.Changes!.Select(change => change.AfterSubject)
             .SequenceEqual(new[] { "架空科目A", "架空科目C" }),
             "The saved changes contain no rejected row B.");
-        if (source.RowSkipConsent is null)
+        if (source.PersonalChanges?.Rows is not { } saved)
         {
-            Require(analysis.OriginalId != source.Id && analysis.RowSkipConsent is null,
-                "Without consent the previous normal result is retained.");
+            Require(analysis.OriginalId != source.Id && !analysis.Personal, "Without corrections the previous normal result is retained.");
             return false;
         }
-        return source.RowSkipConsent.Rows.SequenceEqual(new[] { 3, 4 }.Concat(Enumerable.Range(200, 101)))
-            && source.Id == analysis.OriginalId
-            && source.RowSkipConsent.SameAs(analysis.RowSkipConsent);
+        return saved.Entries.All(entry => entry.Edit.IsExclusionOnly)
+            && saved.Entries.Select(entry => entry.Row).SequenceEqual(new[] { 3, 4 }.Concat(Enumerable.Range(200, 101)))
+            && source.Id == analysis.OriginalId && analysis.Personal;
     }
 
     private static void OpenChangeDetails()
@@ -98,36 +90,40 @@ internal static partial class Program
         WaitElement("page-material-Changes");
     }
 
-    private static void OpenChangePreview()
+    private const string MismatchGroup = "change-group-WeekdayMismatch-3-3", SingleGroup = "change-group-WeekdayOnly-3-4", TailGroup = "change-group-WeekdayOnly-3-200";
+    private static void OpenChangeEditor()
     {
-        Invoke("preview-changes");
-        Invoke(ByName("確認して表示"));
-        WaitElement("change-skip-row-3");
+        Invoke("edit-changes");
+        WaitElement("change-pending-row-count");
     }
 
-    private static void SelectChangeRow(int row)
+    private static void InvokeVisible(string id)
     {
-        var control = WaitElement("change-skip-row-" + row);
-        BringControlIntoView(control);
-        control = WaitElement("change-skip-row-" + row);
-        Require(control.Current.IsEnabled && !Checked(control), "The actual checkbox starts unchecked.");
-        // Toggle invokes the real native checkbox, including its Checked handler.
-        // It does not assign a persisted choice or bypass the dialog's confirmation.
-        Toggle(control);
-        Wait(() => Checked(WaitElement("change-skip-row-" + row)), "One native checkbox operation selects row " + row);
+        BringControlIntoView(WaitElement(id));
+        Invoke(id);
     }
-
-    private static void SelectChangeGroup()
+    private static void OpenGroup(string id)
     {
-        const string id = "change-skip-group-200-300";
+        InvokeVisible(id);
+        WaitElement("change-select-all");
+        Require(!WaitElement("change-group-exclude").Current.IsEnabled, "Excluding needs an explicit choice of rows.");
+    }
+    private static void ExcludeRow(string group, int row)
+    {
+        OpenGroup(group);
+        Select("change-select-row-" + row);
+        InvokeVisible("change-group-exclude");
+        Wait(() => Find(group) is null && Find("change-select-all") is null, "the settled group leaves the overview");
+    }
+    private static void Select(string id)
+    {
         var control = WaitElement(id);
         BringControlIntoView(control);
         control = WaitElement(id);
-        Require(control.Current.IsEnabled && !Checked(control)
-            && control.Current.Name == "この101行をまとめて除外する",
-            "The real grouped checkbox represents exactly rows 200 through 300 and starts unchecked.");
+        Require(control.Current.IsEnabled && !Checked(control), "The actual checkbox starts unchecked.");
+        // Toggles the native checkbox; it does not assign a stored choice.
         Toggle(control);
-        Wait(() => Checked(WaitElement(id)), "One native checkbox operation selects the full group.");
+        Wait(() => Checked(WaitElement(id)), "one operation selects " + id);
     }
 
     private static System.Windows.Rect MeasuredDialogViewport(AutomationElement? scroller)
@@ -182,23 +178,23 @@ internal static partial class Program
                     .Scroll(ScrollAmount.NoAmount, amount);
                 scrolls++;
                 return false;
-            }, "reveal actual checkbox " + id);
+            }, "reveal actual control " + id);
         }
         catch (TimeoutException)
         {
             if (Environment.GetEnvironmentVariable("TAKUPOKE_OFFLINE_TEST_MODE") == "1")
-                Console.Error.WriteLine($"Synthetic checkbox {id}: bounds={Find(id)?.Current.BoundingRectangle}, " +
+                Console.Error.WriteLine($"Synthetic control {id}: bounds={Find(id)?.Current.BoundingRectangle}, " +
                     $"offscreen={Find(id)?.Current.IsOffscreen}, scroller={scroller?.Current.ControlType}, " +
                     $"viewport={MeasuredDialogViewport(scroller)}, geometry={scroller?.Current.Name}, scrolls={scrolls}");
             var ancestor = Find(id);
             for (var depth = 0; ancestor is not null && depth < 12; depth++)
             {
-                Console.Error.WriteLine($"Synthetic checkbox ancestor: id={ancestor.Current.AutomationId}, " +
+                Console.Error.WriteLine($"Synthetic control ancestor: id={ancestor.Current.AutomationId}, " +
                     $"name={ancestor.Current.Name}, bounds={ancestor.Current.BoundingRectangle}");
                 ancestor = TreeWalker.RawViewWalker.GetParent(ancestor);
                 if (ancestor is not null && ancestor.GetRuntimeId().SequenceEqual(_window!.GetRuntimeId())) break;
             }
-            Capture("change-checkbox-unresolved");
+            Capture("change-control-unresolved");
             throw;
         }
     }

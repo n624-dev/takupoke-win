@@ -10,20 +10,39 @@ using Takupoke.Win.Platform;
 
 namespace Takupoke.Win.ViewModels;
 
-public sealed record MaterialSnapshot(SourceRecord? Source, MaterialAnalysis? Analysis, MaterialAttempt? ParseAttempt, MaterialAttempt? AcquisitionAttempt)
+public sealed record MaterialSnapshot(SourceRecord? Source, MaterialAnalysis? Analysis, MaterialAttempt? ParseAttempt, MaterialAttempt? AcquisitionAttempt,
+    /// <summary>The saved selection or result exists but cannot be read.</summary>
+    bool Damaged = false)
 {
-    public bool NeedsAttention(MaterialKind kind, int? schoolYear = null) => AcquisitionAttempt?.Failure is not null
+    public bool NeedsAttention(MaterialKind kind, int? schoolYear = null) => Damaged || AcquisitionAttempt?.Failure is not null
         || ParseAttempt?.Failure is not null
         || Source is not null && !MaterialCoordinator.AnalysisMatches(Analysis, Source, kind, schoolYear);
 
     public string AnalysisStatus(MaterialKind kind, int? schoolYear = null)
     {
-        if (Source is null) return "未選択";
-        var previous = Analysis is null ? "" : "（前回結果あり）";
-        if (AcquisitionAttempt?.Failure is not null) return "取得失敗" + previous;
-        if (ParseAttempt?.Failure is not null) return "解析失敗" + previous;
+        if (Damaged) return Trf($"保存内容を読み込めません{(Analysis is null ? "" : Tr("（前回結果あり）"))}");
+        if (Source is null) return Tr("未選択");
+        var partial = Analysis?.IsPartial == true;
+        var previous = Analysis is null ? "" : partial && Analysis.ScheduleChanges is not { Count: > 0 } ? Tr("（前回も対象クラス確認待ち）") : Tr("（前回結果あり）");
+        if (AcquisitionAttempt?.Failure is not null) return Trf($"取得失敗{previous}");
+        if (ParseAttempt?.Failure is not null) return Trf($"解析失敗{previous}");
         return MaterialCoordinator.AnalysisMatches(Analysis, Source, kind, schoolYear)
-            ? "解析済み" : "未解析" + previous;
+            ? partial ? Tr("一部確認待ち") : Tr("解析済み") : Trf($"未解析{previous}");
+    }
+    /// <summary>The analysis status with its tone and what it means for the data in use.</summary>
+    public StatusPresentation Presentation(MaterialKind kind, int? schoolYear)
+    {
+        if (Damaged) return new(AnalysisStatus(kind, schoolYear), StatusTone.Attention,
+            Source is null ? Tr("資料を選び直してください。") : Tr("更新を確認するか、もう一度解析してください。"), Analysis is null ? DataUpdateState.Unavailable : DataUpdateState.Failed);
+        if (Source is null)
+            return AcquisitionAttempt?.Failure is { } missing ? new(Tr("取得できませんでした"), StatusTone.Attention, Tr(missing), DataUpdateState.Unavailable)
+                : new(Tr("未選択"), StatusTone.Neutral, null, DataUpdateState.Unused);
+        var title = AnalysisStatus(kind, schoolYear); var current = MaterialCoordinator.AnalysisMatches(Analysis, Source, kind, schoolYear);
+        var saved = Analysis is not null && !(Analysis.IsPartial && Analysis.ScheduleChanges is not { Count: > 0 });
+        if (AcquisitionAttempt?.Failure is not null || ParseAttempt?.Failure is not null || !current)
+            return new(title, StatusTone.Attention, AcquisitionAttempt?.Failure is { } failed ? Tr(failed) : null, saved ? DataUpdateState.Failed : DataUpdateState.Unavailable);
+        return Analysis!.IsPartial ? new(title, StatusTone.Attention, saved ? Tr("確定済みの時間割変更を使用できます。") : Tr("現在の資料の対象クラスを確認中です。"), DataUpdateState.Unconfirmed)
+            : new(title, StatusTone.Good, null, DataUpdateState.Confirmed);
     }
 }
 
@@ -50,7 +69,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private readonly DispatcherQueueTimer _timer;
     private SchoolDataPeriod? _displayPeriod;
     private string _status = "";
-    private string _operationStatus = "読み込み中です。";
+    private string _operationStatus = Tr("読み込み中です。");
     private DateTimeOffset _statusUntil;
     private DateTimeOffset _lastAutomaticCheck;
     private bool _busy;
@@ -71,7 +90,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public bool OfflineTest { get; } = Environment.GetEnvironmentVariable("TAKUPOKE_OFFLINE_TEST_MODE") == "1";
     public string Root { get; }
     public string? RootMigrationMessage { get; }
-    public string? PlatformMessage { get; private set; }
+    /// <summary>Messages that stay on the page are kept as written in the code, so they follow a change of the display language.</summary>
+    private static string? Shown(string? message) => message is null ? null : Tr(message);
+    public string? PlatformMessage { get => Shown(field); private set; }
     public UserPreferences Preferences { get; private set; } = new();
     public bool PreferencesReady { get; private set; }
     public ScheduleData Data { get; private set; } = new();
@@ -114,15 +135,13 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public TimetableEngine Engine => ProjectedEngine(home: false);
     public TimetableEngine HomeEngine => ProjectedEngine(home: true);
     public DateOnly NavigationAnchor { get; private set; }
-    public void OpenTodayWeek() { NavigationAnchor = Today; WeekStart = Today.Monday(); }
     public event Action? SnapshotChanged;
     public event Action? ClockChanged;
     public event Action? HomeClockChanged;
     private readonly HomeActivityClock _homeClock = new();
     public void ConfigureHomeClock(IEnumerable<HomeActivityInterval> intervals) => _homeClock.Configure(_clock.GetUtcNow(), intervals);
     public event Action? PrivateDataCleared;
-    public event Action? NotificationActivated;
-    public string NotificationStatus => _notificationSink.Status;
+    public string NotificationStatus => _notificationSink.Status + (_notificationCheckFailed ? Tr("\n通知の確認を完了できませんでした。次の更新時にもう一度確認します。") : "");
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public AppViewModel(DispatcherQueue dispatcher) : this(dispatcher, new WindowsDpapiProtector()) { }
     internal AppViewModel(DispatcherQueue dispatcher, IKeyProtector protector, IFileIdentityProvider? identity = null, PublicEventsStore? events = null,
@@ -134,15 +153,19 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             ? new DataDirectoryResult(Environment.GetEnvironmentVariable("TAKUPOKE_DATA_ROOT") ?? throw new InvalidOperationException("CI data root is required."))
             : DataDirectory.Resolve(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         Root = directory.Root; RootMigrationMessage = directory.Message;
+        DisplayLanguage.Apply(PreferencesStore.SavedLanguage(Root));
         var offline = OfflineTest ? new OfflineTestNetwork(Root) : null;
         _http = network ?? (offline is not null ? new(offline) : ApiClient.CreateHttpClient());
         _school = new(Root, protector, _clock); _preferences = new(Root); _events = events ?? new(Root);
         _api = new(_http, apiBaseUri, _clock); _eventSourceChecker = new(_api, _events, _clock); _shared = new(_api, _school, _clock); _materials = new(_school, new(identity ?? new WindowsFileIdentity()));
+        _statusClient = new(_http, _clock); _statusNetwork = !OfflineTest || network is not null;
         _authentication = new(new OidcClient(_http), offline is null ? null : offline.OpenBrowser);
         _authentication.ProgressChanged += value => OperationStatus = value;
         NavigationAnchor = Today; WeekStart = Today.DisplayWeekStart();
         _notifications = new(_school, _notificationSink);
-        _notificationSink.Activated += () => _dispatcher.TryEnqueue(() => NotificationActivated?.Invoke());
+        _personalStore = new(Root, protector); _calendarFeeds = new(_http, _clock);
+        _countdownStore = new(Root); _countdownReservations = new(new WindowsCountdownScheduler(OfflineTest), _clock);
+        _notificationSink.Activated += notice => _dispatcher.TryEnqueue(() => OpenNotice(notice));
         _school.RetentionChanged += () => { Interlocked.Increment(ref _notificationReset); ClearPrivateData(); };
         _school.RetentionUnavailable += canRecover => { RetentionRecoveryNeeded = canRecover; ClearPrivateData(); };
         _watcher.Changed += () =>
@@ -151,7 +174,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             _dispatcher.TryEnqueue(() => { if (!_automaticPaused && generation == _operationGeneration) { if (Busy) _pendingRefresh = true; else _ = RefreshAutomaticallyAsync(force: true); } });
         };
         _timer = dispatcher.CreateTimer(); _timer.Interval = TimeSpan.FromSeconds(1); _timer.Tick += TimerTick;
-        Program.ProtocolCallback = uri => _dispatcher.TryEnqueue(() => _authentication.HandleCallback(uri)); Program.DrainCallbacks();
+        Program.ProtocolCallback = uri => _dispatcher.TryEnqueue(() => { if (!OpenCountdownLink(uri)) _authentication.HandleCallback(uri); }); Program.DrainCallbacks();
     }
     private DateTimeOffset _nextCheck;
     private DateOnly? _lastDay;
@@ -164,6 +187,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         if (_displayPeriod is { } displayed && displayed != SchoolDataPeriod.FromInstant(now))
         { _session.Cancel(); _authentication.Cancel(); ClearPrivateData(); _ = RefreshAsync(); return; }
         if (!_automaticPaused && Preferences.KeepInTray && now >= _nextCheck) { _nextCheck = now.AddMinutes(15); _ = RefreshAutomaticallyAsync(force: true); }
+        CountdownTick(now);
+        if (_eventSourceChecksActive && !_automaticPaused) RefreshPersonalEvents(force: false);
         if (_homeClock.Tick(now)) HomeClockChanged?.Invoke();
         if (_lastDay != Today || now - _lastClock >= TimeSpan.FromSeconds(15)) { _lastDay = Today; _lastClock = now; ClockChanged?.Invoke(); }
     }
@@ -172,10 +197,11 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         if (_displayPeriod is not null) Cancel();
         PrivateEpoch++;
         _homeClock.Clear(); _projectionData = null; _projectionMappings = null; _presentation = null; _engines.Clear();
-        Data = Data with { Timetable = null, Changes = null, Specials = null, Times = null };
-        LinksRecord = null; MappingRecord = null; TimesRecord = null; Links = null; Mappings = null; Materials = new Dictionary<MaterialKind, MaterialSnapshot>(); _revisionChecks = RevisionCheckResult.Empty;
-        SharedUpdateResults = []; SharedUpdateMessage = null; DismissStatus();
-        _displayPeriod = null; _watcher.Replace([]);
+        Data = Data with { Timetable = null, Changes = null, PendingChanges = null, PersonalChanges = null, Specials = null, Times = null };
+        LinksRecord = null; MappingRecord = null; TimesRecord = null; SyllabusRecord = null; DamagedData = new HashSet<DataSet>(); Links = null; Mappings = null; Materials = new Dictionary<MaterialKind, MaterialSnapshot>(); _revisionChecks = RevisionCheckResult.Empty;
+        _revisionTimes = []; SharedUpdateResults = []; SharedUpdateMessage = null; _adopted.Clear(); DismissStatus();
+        _displayPeriod = null; NoticeMessage = null; _watcher.Replace([]);
+        ClearPrivateCountdown(); ClearPdfRecovery();
         void Notify() { PrivateDataCleared?.Invoke(); SnapshotChanged?.Invoke(); }
         if (_dispatcher.HasThreadAccess) Notify(); else _dispatcher.TryEnqueue(Notify);
     }
@@ -188,8 +214,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         await RunAsync(async token =>
         {
-            Preferences = await _preferences.LoadAsync(token); PreferencesReady = true;
+            await LoadPreferencesAsync(token);
             InitializePlatform();
+            await LoadCountdownAsync(token);
+            await LoadPersonalEventsAsync(token);
             await ReloadAsync(token);
         });
         _timer.Start();
@@ -204,7 +232,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         if (!_protocolRegistered)
         {
             try { BrowserAuthenticator.RegisterProtocol(); _protocolRegistered = true; PlatformMessage = null; }
-            catch { PlatformMessage = "ブラウザから認証結果を受け取る設定を登録できませんでした。アプリを起動し直してください。保存済みの資料は利用できます。"; }
+            catch { PlatformMessage = Key("ブラウザから認証結果を受け取る設定を登録できませんでした。アプリを起動し直してください。保存済みの資料は利用できます。"); }
         }
         if (!_notificationsInitialized) { _notificationSink.Initialize(); _notificationsInitialized = true; }
     }
@@ -214,6 +242,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public Task RefreshAsync() => RefreshAsync(automatic: false);
     public Task RefreshAutomaticallyAsync(bool force = false)
     {
+        if (!Locked && !_automaticPaused) RefreshPersonalEvents(force: false);
         if (Locked || _automaticPaused || !force && DateTimeOffset.UtcNow - _lastAutomaticCheck < TimeSpan.FromMinutes(1)) return Task.CompletedTask;
         if (Busy) { _pendingRefresh = true; return Task.CompletedTask; }
         _lastAutomaticCheck = DateTimeOffset.UtcNow;
@@ -233,49 +262,66 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private Task RefreshAsync(bool automatic)
     {
         if (Locked) return Task.CompletedTask;
-        if (!automatic) _automaticPaused = false;
+        if (!automatic) { _automaticPaused = false; RefreshPersonalEvents(force: true); }
         if (Busy) { _pendingRefresh = true; return Task.CompletedTask; }
         return RunAsync(async token =>
     {
-        if (!PreferencesReady) { Preferences = await _preferences.LoadAsync(token); PreferencesReady = true; }
+        if (!PreferencesReady) await LoadPreferencesAsync(token);
         InitializePlatform();
-        // Checking the lease first invalidates expired data before reading originals or contacting the API.
-        await _school.BeginAsync(token);
-        var incomplete = false;
-        foreach (var kind in Enum.GetValues<MaterialKind>())
+        var incomplete = !PreferencesReady;
+        try
         {
-            if (kind == MaterialKind.Changes && ChangeNormalizer.EffectiveSchoolYear(Preferences.DefaultSchoolYear, Today) is null) { incomplete = true; continue; }
-            if ((await _materials.RefreshAsync(kind, ParserYearFor(kind), token)).Error is not null) incomplete = true;
+            // Checking the lease first invalidates expired data before reading originals or contacting the API.
+            await _school.BeginAsync(token);
+            // The default school year is one of the settings, so files are not read again without them.
+            if (PreferencesReady)
+                foreach (var kind in Enum.GetValues<MaterialKind>())
+                {
+                    if (kind == MaterialKind.Changes && ChangeNormalizer.EffectiveSchoolYear(Preferences.DefaultSchoolYear, Today) is null) { incomplete = true; continue; }
+                    var result = await _materials.RefreshAsync(kind, ParserYearFor(kind), token);
+                    PlanFileRetry(result); if (result.Error is not null) incomplete = true;
+                }
+            if (!OfflineTest)
+            {
+                await CheckRevisionsAsync(token);
+                incomplete |= RevisionFailures.Count > 0;
+            }
         }
+        // Public events do not depend on the school data. ReloadAsync reports the failure if it persists.
+        catch (Exception error) when (error is not OperationCanceledException && !token.IsCancellationRequested) { incomplete = true; }
         if (!OfflineTest)
         {
-            ApplyRevisionCheck(await _shared.CheckDetailedAsync(token));
-            incomplete |= RevisionFailures.Count > 0;
             incomplete |= await CheckSavedEventsAsync(token);
+            await CheckCountdownSourcesAsync(token);
         }
         await ReloadAsync(token);
         if (!automatic) Status = incomplete
-            ? "一部の資料や更新情報を確認できませんでした。各項目の状態を確認してください。保存済みの正常なデータは保持しています。"
-            : "資料と更新情報を確認しました。";
-        }, "資料と更新情報を確認しています。", automatic);
+            ? Tr("一部の資料や更新情報を確認できませんでした。各項目の状態を確認してください。保存済みの正常なデータは保持しています。")
+            : Tr("資料と更新情報を確認しました。");
+        }, Tr("資料と更新情報を確認しています。"), automatic);
     }
     private void SetEventUpdateFailure(int year, bool failed)
     {
         if (failed) _failedEventUpdateYears.Add(year); else _failedEventUpdateYears.Remove(year);
         EventsUpdateMessage = _failedEventUpdateYears.Count == 0 ? null :
-            string.Join("、", _failedEventUpdateYears.Order()) + "年度の学校行事を更新確認できませんでした。保存済みの結果を表示しています。";
+            Trf($"{string.Join(Tr("、"), _failedEventUpdateYears.Order())}年度の学校行事を更新確認できませんでした。保存済みの結果を表示しています。");
     }
 
+    /// <summary>Downloads one saved year again if it changed. Returns false when it could not be checked; the saved year stays usable.</summary>
+    private async Task<bool> UpdateEventsAsync(int year, CancellationToken token)
+    {
+        try
+        {
+            await _events.SaveAsync(await _api.DownloadEventsAsync(year, await LoadEventsAsync(year, token), token), token);
+            SetEventUpdateFailure(year, false); return true;
+        }
+        catch (ApiException) { SetEventUpdateFailure(year, true); return false; }
+    }
     internal async Task<bool> CheckSavedEventsAsync(CancellationToken token = default)
     {
-        foreach (var year in AvailableEventYears(token))
+        foreach (var year in AvailableEventYears(token).Where(ChecksEventsAutomatically))
         {
-            try
-            {
-                await _events.SaveAsync(await _api.DownloadEventsAsync(year, await LoadEventsAsync(year, token), token), token);
-                SetEventUpdateFailure(year, false);
-            }
-            catch (ApiException) { SetEventUpdateFailure(year, true); }
+            await UpdateEventsAsync(year, token);
         }
         return _failedEventUpdateYears.Count > 0 || _eventDirectoryFailed;
     }
@@ -284,36 +330,64 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         ResumeFileMonitoring();
         var result = await _materials.SelectAsync(kind, path, ParserYearFor(kind), token); await ReloadAsync(token);
-        Status = result.Error ?? (result.Parsed ? "資料の解析結果を保存しました。" : "資料を保存しました。");
+        Status = result.Error is { } failed ? Tr(failed) : (result.Parsed ? Tr("資料の解析結果を保存しました。") : Tr("資料を保存しました。"));
+    });
+    /// <summary>Removes one optional material with its results. The file itself is not touched.</summary>
+    public Task RemoveMaterialAsync(MaterialKind kind) => RunAsync(async token =>
+    {
+        _singleFileChecks.Remove(kind); _fileRetries.Remove(kind);
+        await _materials.RemoveAsync(kind, token); await ReloadAsync(token);
+        Status = Trf($"{MaterialLabel(kind)}の選択を解除しました。");
     });
     public Task ReparseAsync(MaterialKind kind) => RunAsync(async token =>
     {
         ResumeFileMonitoring();
         var result = await _materials.ReparseAsync(kind, ParserYearFor(kind), token); await ReloadAsync(token);
-        Status = result.Error ?? "保存した資料を再解析しました。";
+        Status = result.Error is { } failed ? Tr(failed) : Tr("保存した資料を再解析しました。");
     });
-    public Task UpdateSharedAsync() => RunAsync(async token =>
+    /// <param name="kinds">The data to download. All of it when nothing is given.</param>
+    public Task UpdateSharedAsync(IReadOnlyCollection<DataSet>? kinds = null) => kinds?.Count == 0 ? Task.CompletedTask : RunAsync(async token =>
+    {
+        _sharedBusy = true;
+        try { await UpdateSharedAsync(kinds ?? Enum.GetValues<DataSet>(), token); }
+        finally { _sharedBusy = false; }
+    }, Tr("更新情報を確認しています。"));
+    private async Task UpdateSharedAsync(IReadOnlyCollection<DataSet> kinds, CancellationToken token)
     {
         SharedUpdateResults = []; SharedUpdateMessage = null;
         InitializePlatform();
         if (!OfflineTest && !_protocolRegistered)
         { SharedUpdateMessage = PlatformMessage; Status = PlatformMessage!; return; }
         IReadOnlyList<UpdateResult> results;
-        try { results = await _shared.UpdateAsync(_authentication.AuthenticateAsync, token); }
+        try { results = await _shared.UpdateAsync(cancellation => _authentication.AuthenticateAsync(kinds, cancellation), token, kinds); }
         catch (ApiException error) { SharedUpdateMessage = error.Message; throw; }
-        catch (OperationCanceledException) { SharedUpdateMessage = "取得を中止しました。"; throw; }
+        catch (OperationCanceledException) { SharedUpdateMessage = Key("取得を中止しました。"); throw; }
         finally { if (!Locked) await ReloadAsync(CancellationToken.None); }
         SharedUpdateResults = results;
-        OperationStatus = "取得結果を確認しています。";
+        OperationStatus = Tr("取得結果を確認しています。");
         ApplyRevisionCheck(await _shared.CheckDetailedAsync(token), clearPreviousUpdateFailures: false);
-        Status = string.Join(" / ", results.Select(r => DataSetLabel(r.Kind) + "：" + (r.Updated ? "更新しました" : r.Failure is { } failure ? new ApiException(failure).Message : "保持しています")));
-    }, "更新情報を確認しています。");
+        _adopted.UnionWith(results.Where(result => result.Updated).Select(result => result.Kind));
+        Status = string.Join(" / ", results.Select(r => Trf($"{DataSetTitle(r.Kind)}：{(r.Updated ? Tr("更新しました") : r.Failure is { } failure ? Tr(new ApiException(failure).Message) : Tr("保持しています"))}")));
+    }
+    /// <summary>When the saved version was last compared successfully with the distributed one.</summary>
+    public DateTimeOffset? RevisionCheckedAt(DataSet kind) => _revisionTimes.TryGetValue(kind, out var at) ? at : null;
+    private Dictionary<DataSet, DateTimeOffset> _revisionTimes = [];
+    /// <summary>After a start or an unlock, the results of the last check stand until the next one.</summary>
+    private void RestoreRevisionChecks(IReadOnlyList<SavedRevisionCheck> saved)
+    {
+        _revisionTimes = saved.Where(check => check.CheckedAt is not null).ToDictionary(check => check.Kind, check => check.CheckedAt!.Value);
+        var missing = saved.Where(check => !Revisions.ContainsKey(check.Kind) && !RevisionFailures.ContainsKey(check.Kind)).ToArray();
+        if (missing.Length > 0) _revisionChecks = new(
+            Revisions.Concat(missing.Where(check => check.Latest is not null).Select(check => KeyValuePair.Create(check.Kind, new RevisionResult(check.Latest!, check.Latest != check.Installed)))).ToDictionary(),
+            RevisionFailures.Concat(missing.Where(check => check.Failure is not null).Select(check => KeyValuePair.Create(check.Kind, check.Failure!.Value))).ToDictionary());
+    }
     public IReadOnlyList<UpdateResult> SharedUpdateResults { get; private set; } = [];
-    public string? SharedUpdateMessage { get; private set; }
+    public string? SharedUpdateMessage { get => Shown(field); private set; }
     private void ApplyRevisionCheck(RevisionCheckResult check, bool clearPreviousUpdateFailures = true)
     {
         _revisionChecks = _revisionChecks.Merge(check);
         if (!clearPreviousUpdateFailures) return;
+        _adopted.ExceptWith(check.Revisions.Keys);
         SharedUpdateResults = SharedUpdateResults.Where(result => result.Failure is null || !check.Revisions.ContainsKey(result.Kind)).ToArray();
         if (check.Failures.Count == 0 && check.Revisions.Count == Enum.GetValues<DataSet>().Length) SharedUpdateMessage = null;
     }
@@ -333,7 +407,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             try
             {
                 await RunAsync(async token => ApplyRevisionCheck(await _shared.CheckDetailedAsync(DataSet.Links, token)),
-                    "一覧の更新情報を確認しています。", automatic: true,
+                    Tr("一覧の更新情報を確認しています。"), automatic: true,
                     skipIf: force ? null : _shared.HasFreshLinksCheckAsync);
             }
             finally
@@ -353,9 +427,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         catch (ApiException) { SetEventUpdateFailure(year, true); _ = CheckEventSourceAsync(year, force: true); throw; }
         await ReloadAsync(token);
         _ = CheckEventSourceAsync(year, force: true);
-        Status = "学校行事を保存しました。";
+        Status = Tr("学校行事を保存しました。");
     });
-    public string? PlatformPreferenceMessage { get; private set; }
+    public string? PlatformPreferenceMessage { get => Shown(field); private set; }
     internal Task SavePlatformPreferencesAsync(Func<UserPreferences, UserPreferences> update,
         Func<UserPreferences, Task> applyPlatform) => SavePreferencesWithResultAsync(update, applyPlatform);
     public Task SavePreferencesAsync(Func<UserPreferences, UserPreferences> update) => SavePreferencesWithResultAsync(update);
@@ -365,9 +439,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         await _preferenceOperations.WaitAsync();
         try
         {
-            if (!PreferencesReady) { Status = "個人設定を読み込めませんでした。再読み込みしてください。"; return false; }
+            if (!PreferencesReady) { Status = Tr("個人設定を読み込めませんでした。再読み込みしてください。"); return false; }
             var previous = Preferences;
-            var next = update(previous).Validated();
+            var next = update(previous).ValidatedChange(previous);
             var saving = false;
             try
             {
@@ -382,28 +456,29 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
                     try
                     {
                         await applyPlatform(previous);
-                        PlatformPreferenceMessage = saving ? "個人設定を保存できなかったため、Windowsの設定を元に戻しました。"
-                            : "Windowsの設定を変更できませんでした。以前の設定を維持しています。";
+                        PlatformPreferenceMessage = saving ? Key("個人設定を保存できなかったため、Windowsの設定を元に戻しました。")
+                            : Key("Windowsの設定を変更できませんでした。以前の設定を維持しています。");
                     }
-                    catch { PlatformPreferenceMessage = "Windowsの設定を元に戻せませんでした。自動起動・常駐の実際の状態をWindows側で確認してください。"; }
+                    catch { PlatformPreferenceMessage = Key("Windowsの設定を元に戻せませんでした。自動起動・常駐の実際の状態をWindows側で確認してください。"); }
                 }
-                Status = PlatformPreferenceMessage ?? "個人設定を保存できませんでした。もう一度お試しください。";
+                Status = PlatformPreferenceMessage ?? Tr("個人設定を保存できませんでした。もう一度お試しください。");
                 return false;
             }
             Preferences = next;
+            if (next.Language != previous.Language) { DisplayLanguage.Apply(next.Language); DismissStatus(); }
             if (applyPlatform is not null) PlatformPreferenceMessage = null;
             if (!Locked && _displayPeriod is not null)
                 try { await CheckNotificationsAsync(_session.Token); }
                 catch (OperationCanceledException) { }
-                catch { Status = "設定は保存しましたが、通知の確認を完了できませんでした。"; }
+                catch { Status = Tr("設定は保存しましたが、通知の確認を完了できませんでした。"); }
             return true;
         }
-        catch { Status = "個人設定を保存できませんでした。もう一度お試しください。"; return false; }
+        catch { Status = Tr("個人設定を保存できませんでした。もう一度お試しください。"); return false; }
         finally
         {
             try { await ClearExpiredNotificationsAsync(); }
-            catch { Status = "保存期間が切り替わりましたが、以前の通知履歴を削除できませんでした。"; }
-            _preferenceOperations.Release(); SnapshotChanged?.Invoke();
+            catch { Status = Tr("保存期間が切り替わりましたが、以前の通知履歴を削除できませんでした。"); }
+            _preferenceOperations.Release(); RefreshCountdown(); SnapshotChanged?.Invoke();
         }
     }
     public async Task<byte[]> ReadPdfAsync(MaterialKind kind, bool accepted)
@@ -413,18 +488,26 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         var source = accepted ? Materials.GetValueOrDefault(kind)?.Analysis?.OriginalId : Materials.GetValueOrDefault(kind)?.Source?.Id;
         return source is not null ? await _school.ReadOriginalAsync(lease, source) : throw new InvalidDataException("保存したPDFがありません。");
     }
-    public Task<ChangePreview> PreviewChangesAsync() => _materials.PreviewChangesAsync(ParserYear, _session.Token);
-    public Task ApplyChangeRowSkipsAsync(ChangePreview preview, IReadOnlyList<int> rows) => RunAsync(async token =>
+    public Task<ChangeEditorSession> OpenChangeEditorAsync(string? sheet = null, int? headerRow = null) =>
+        Locked ? Task.FromCanceled<ChangeEditorSession>(new(true)) : _materials.OpenChangeEditorAsync(ParserYear, sheet, headerRow, _session.Token);
+    /// <returns>Why nothing was saved, or null.</returns>
+    public async Task<string?> SaveChangeEditsAsync(ChangeEditorSession session, ChangeWorkbookReview view, IReadOnlyDictionary<int, ChangeRowEdit> edits)
     {
-        await _materials.ApplyRowSkipsAsync(preview, rows, ParserYear, token);
-        await ReloadAsync(token);
-        Status = "選んだ行を除外して読み込みました。";
-    });
-    public Task ReacquireAsync(MaterialKind kind) => RunAsync(async token =>
-    { ResumeFileMonitoring(); var result = await _materials.RefreshAsync(kind, ParserYearFor(kind), token); await ReloadAsync(token); Status = result.Error ?? "同じ原本を確認しました。"; });
+        var saved = false; string? failure = null;
+        await RunAsync(async token =>
+        {
+            try { await _materials.SaveChangeEditsAsync(session, view, edits, ParserYear, token); saved = true; }
+            catch (Exception error) when (error is ChangeParseException || error is InvalidDataException && !_school.Damaged) { failure = Tr(error.Message); }
+            // The check before saving may have taken over a newer file.
+            await ReloadAsync(token);
+            Status = failure ?? Tr("個人修正を時間割に反映しました。");
+        });
+        return saved ? null : failure ?? Status;
+    }
     public SavedLinks? LinksRecord { get; private set; }
     public SavedMapping? MappingRecord { get; private set; }
     public SavedTimes? TimesRecord { get; private set; }
+    public SavedSyllabus? SyllabusRecord { get; private set; }
     private readonly SortedSet<int> _eventReadFailures = [];
     private bool _eventDirectoryFailed;
     public string? EventStorageMessage
@@ -432,8 +515,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         get
         {
             var messages = new List<string>();
-            if (_eventDirectoryFailed) messages.Add("保存した学校行事のフォルダーを読み込めませんでした。行事を再確認してください。他の資料は引き続き表示します。");
-            if (_eventReadFailures.Count > 0) messages.Add(string.Join("、", _eventReadFailures) + "年度の保存した学校行事を読み込めませんでした。この年度の行事は時間割に反映していません。設定の「学校行事」で取得し直してください。他の資料は引き続き表示します。");
+            if (_eventDirectoryFailed) messages.Add(Tr("保存した学校行事のフォルダーを読み込めませんでした。行事を再確認してください。他の資料は引き続き表示します。"));
+            if (_eventReadFailures.Count > 0) messages.Add(Trf($"{string.Join(Tr("、"), _eventReadFailures)}年度の保存した学校行事を読み込めませんでした。この年度の行事は時間割に反映していません。設定の「学校行事」で取得し直してください。他の資料は引き続き表示します。"));
             return messages.Count == 0 ? null : string.Join(" ", messages);
         }
     }
@@ -450,7 +533,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         if (read.Failed) _eventReadFailures.Add(year); else _eventReadFailures.Remove(year);
         return read.Events;
     }
-    private async Task ReloadAsync(CancellationToken token)
+    private async Task ReloadSchoolAsync(CancellationToken token)
     {
         var lease = await _school.BeginAsync(token);
         // An empty in-memory snapshot also occurs on same-period startup and
@@ -458,39 +541,52 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         await ClearExpiredNotificationsAsync();
         RetentionRecoveryNeeded = false;
         var snapshots = new Dictionary<MaterialKind, MaterialSnapshot>();
-        foreach (var kind in Enum.GetValues<MaterialKind>()) snapshots[kind] = new(
-            await _school.ReadAsync<SourceRecord>(lease, "selection." + kind, token), await _school.ReadAsync<MaterialAnalysis>(lease, "analysis." + kind, token),
-            await _school.ReadAsync<MaterialAttempt>(lease, "attempt." + kind, token), await _school.ReadAsync<MaterialAttempt>(lease, "acquisition." + kind, token));
+        foreach (var kind in Enum.GetValues<MaterialKind>()) snapshots[kind] = await LoadMaterialAsync(lease, kind, token);
         var mappingRecord = await _shared.LoadMappingAsync(lease, token); var mappings = mappingRecord?.Rules;
         var linksRecord = await _shared.LoadLinksAsync(lease, token); var links = linksRecord?.Payload.Validated();
         var timesRecord = await _shared.LoadTimesAsync(lease, token); var times = timesRecord?.Data;
-        var events = new List<SchoolEvent>();
-        var eventRecords = new Dictionary<int, SavedEvents>();
-        var years = AvailableEventYears(token);
-        foreach (var year in years) { var saved = await LoadEventsAsync(year, token); if (saved is not null) { eventRecords[year] = saved; events.AddRange(saved.Payload.Project()); } }
+        var syllabusRecord = await _shared.LoadSyllabusAsync(lease, token);
+        var damaged = new HashSet<DataSet>();
+        foreach (var (kind, missing) in new[] { (DataSet.Links, linksRecord is null), (DataSet.Mapping, mappingRecord is null), (DataSet.Times, timesRecord is null), (DataSet.Syllabus, syllabusRecord is null) })
+            if (missing && await _shared.IsDamagedAsync(kind, lease, token)) damaged.Add(kind);
+        var revisionChecks = await _shared.LoadChecksAsync(lease, token);
+        var (eventRecords, events) = await LoadPublicEventsAsync(token);
+        await LoadCountdownEventsAsync(eventRecords, token);
+        _classOrigins = await CountdownClassOrigins.LoadAsync(_school, lease, token); _classOriginsDamaged = _classOrigins is null;
         token.ThrowIfCancellationRequested();
         if (await _school.BeginAsync(token) != lease) throw new OperationCanceledException();
         var timetable = snapshots[MaterialKind.Timetable].Analysis?.Timetable;
         if (timetable is not null && mappings is not null) timetable = timetable with { Lessons = timetable.Lessons.Select(l => l with { Names = mappings.Apply(l.Names, l.ClassName) }).ToArray() };
-        MappingRecord = mappingRecord; LinksRecord = linksRecord; TimesRecord = timesRecord;
+        MappingRecord = mappingRecord; LinksRecord = linksRecord; TimesRecord = timesRecord; SyllabusRecord = syllabusRecord; DamagedData = damaged;
+        RestoreRevisionChecks(revisionChecks);
         Materials = snapshots; Mappings = mappings; Links = links; SavedEventYears = eventRecords.Keys.Order().ToArray(); EventRecords = eventRecords; PruneEventSourceChecks();
-        Data = new(timetable, snapshots[MaterialKind.Changes].Analysis?.Changes,
-            new[] { snapshots[MaterialKind.Exam].Analysis?.Special, snapshots[MaterialKind.ExamReturn].Analysis?.Special }.OfType<SpecialAnalysis>().ToArray(), events, times);
+        Data = new(timetable, snapshots[MaterialKind.Changes].Analysis?.ScheduleChanges,
+            new[] { snapshots[MaterialKind.Exam].Analysis?.Special, snapshots[MaterialKind.ExamReturn].Analysis?.Special }.OfType<SpecialAnalysis>().ToArray(), events, times,
+            snapshots[MaterialKind.Changes].Analysis?.UnresolvedChanges, snapshots[MaterialKind.Changes].Analysis?.PersonalNotice);
         _displayPeriod = lease.Period;
-        await _school.CollectOriginalsAsync(lease, token);
+        try { await _school.CollectOriginalsAsync(lease, token); }
+        catch (Exception error) when (error is not OperationCanceledException) { /* Unused originals can be removed at the next start. */ }
         if (!_automaticPaused && !_session.IsCancellationRequested) _watcher.Replace(snapshots.Values.Select(s => s.Source?.Path).OfType<string>());
-        await CheckNotificationsAsync(token);
+        RefreshCountdown();
+        ShowRequestedNotice();
+        try { await CheckNotificationsAsync(token); }
+        catch (Exception error) when (error is not OperationCanceledException) { /* NotificationStatus tells it. The data itself is ready. */ }
         SnapshotChanged?.Invoke();
         if (!_session.IsCancellationRequested) foreach (var year in EventRecords.Keys) _ = CheckEventSourceAsync(year);
     }
-    private Task CheckNotificationsAsync(CancellationToken token)
+    private async Task CheckNotificationsAsync(CancellationToken token)
     {
+        // Without the settings nobody knows which notices are wanted, so the pending ones stay as they are.
+        if (!PreferencesReady) return;
         var eligible = Materials.Where(p => HasCurrentAnalysis(p.Key)).ToDictionary(p => p.Key, p => p.Value.Analysis!.SourceDigest);
         var availability = new[] { MaterialKind.Changes, MaterialKind.Exam, MaterialKind.ExamReturn }.ToDictionary(
             kind => kind == MaterialKind.Changes ? "changes" : kind == MaterialKind.Exam ? "exam" : "examReturn",
-            kind => Materials[kind].Source is null ? NotificationSourceState.Absent
+            kind => Materials[kind] is { Source: null, Damaged: false } ? NotificationSourceState.Absent
                 : eligible.ContainsKey(kind) ? NotificationSourceState.Available : NotificationSourceState.Unavailable);
-        return _notifications.CheckAsync(eligible.ContainsKey(MaterialKind.Changes) ? Data : Data with { Changes = null }, eligible, Preferences, Today, token, availability);
+        _notificationCheckFailed = true;
+        await _notifications.CheckAsync(eligible.ContainsKey(MaterialKind.Changes) ? Data : Data with { Changes = null, PendingChanges = null, PersonalChanges = null }, eligible, Preferences, Today, token, availability,
+            Mappings is { } rules ? change => TimetableEngine.IsInternationalChange(change, rules.IsInternationalChangeField) : null, MappingRevision);
+        _notificationCheckFailed = false;
     }
     private async Task ClearExpiredNotificationsAsync()
     {
@@ -500,13 +596,16 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             var reset = Volatile.Read(ref _notificationReset);
             if (reset == _clearedNotificationReset) return;
             await _notifications.ClearAsync(CancellationToken.None);
+            if (!await ClearCountdownNoticesAsync(privateOnly: true)
+                && Countdown.Automatic is { Enabled: true, Mode: CountdownExamMode.SelectedClass, Preferences.Notifications: true })
+                throw new InvalidOperationException("Class exam reservations could not be withdrawn.");
             _clearedNotificationReset = reset;
         }
         finally { _notificationResets.Release(); }
     }
-    private async Task RunAsync(Func<CancellationToken, Task> action, string progress = "処理しています。", bool automatic = false, Func<CancellationToken, Task<bool>>? skipIf = null)
+    private async Task RunAsync(Func<CancellationToken, Task> action, string? progress = null, bool automatic = false, Func<CancellationToken, Task<bool>>? skipIf = null)
     {
-        if (Locked) { Status = "Windowsのロック中は学校データを利用できません。"; return; }
+        if (Locked) { Status = Tr("Windowsのロック中は学校データを利用できません。"); return; }
         // Picker completion can race a refresh triggered by window activation.
         // Explicit operations must wait for the current operation, never disappear.
         var epoch = PrivateEpoch; var generation = _operationGeneration;
@@ -514,7 +613,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         if (Locked || epoch != PrivateEpoch || generation != _operationGeneration)
         {
             _operations.Release();
-            Status = "学校データの利用状態が変わったため処理を中止しました。もう一度お試しください。";
+            Status = Tr("学校データの利用状態が変わったため処理を中止しました。もう一度お試しください。");
             return;
         }
         var silentSkip = false;
@@ -522,23 +621,24 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         try
         {
             if (skipIf is not null && await skipIf(_session.Token)) { silentSkip = true; return; }
-            OperationStatus = progress; Busy = true;
+            OperationStatus = progress ?? Tr("処理しています。"); Busy = true;
             await action(_session.Token);
         }
-        catch (OperationCanceledException) { Status = "処理を中止しました。保存期間内の正常なデータは保持しています。"; }
+        catch (OperationCanceledException) { Status = Tr("処理を中止しました。保存期間内の正常なデータは保持しています。"); }
         catch (SchoolDataStore.RetentionStateException error)
         {
-            RetentionRecoveryNeeded = error.CanRecover; Status = error.Message;
+            RetentionRecoveryNeeded = error.CanRecover; Status = Tr(error.Message);
         }
-        catch (ApiException error) { Status = error.Message; }
-        catch (SourceException error) { Status = error.Message; }
-        catch { Status = "処理を完了できませんでした。保存済みの正常なデータは保持しています。もう一度お試しください。"; }
+        catch (ApiException error) { Status = Tr(error.Message); }
+        catch (SourceException error) { Status = Tr(error.Message); }
+        catch when (_school.Damaged) { Status = Tr("保存した学校データが破損しています。画面上部の案内から復旧できます。"); }
+        catch { Status = Tr("処理を完了できませんでした。保存済みの正常なデータは保持しています。もう一度お試しください。"); }
         finally
         {
             // Retention can cancel the operation before ReloadAsync is reached.
             // Its obsolete OS history must still be removed after cancellation.
             try { await ClearExpiredNotificationsAsync(); }
-            catch { Status = "保存期間が切り替わりましたが、以前の通知履歴を削除できませんでした。"; }
+            catch { Status = Tr("保存期間が切り替わりましたが、以前の通知履歴を削除できませんでした。"); }
             if (!silentSkip) Busy = false;
             _operations.Release();
             if (!silentSkip) SnapshotChanged?.Invoke();
@@ -554,30 +654,30 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         // Retention invalidates the old session while resetting the store.
         // Load through a new operation rather than applying its cancelled lease.
         _automaticPaused = false; _pendingRefresh = true;
-        Status = "学校データを初期化しました。資料を選び直し、学校アカウントのデータを再取得してください。";
+        Status = Tr("学校データを初期化しました。資料を選び直し、学校アカウントのデータを再取得してください。");
     });
 
-    public void Cancel() { _shared.InvalidateLinksCheck(); CancelEventSourceChecks(); _sourceBudgets.Clear(); _automaticPaused = true; _operationGeneration++; _pendingRefresh = false; _watcher.Replace([]); _session.Cancel(); _authentication.Cancel(); }
+    public void Cancel() { StopFileRetry(); _shared.InvalidateLinksCheck(); CancelEventSourceChecks(); _sourceBudgets.Clear(); _automaticPaused = true; _operationGeneration++; _pendingRefresh = false; _watcher.Replace([]); _session.Cancel(); _authentication.Cancel(); }
     public void SuspendAutomaticRefresh()
     {
         Cancel();
-        Status = Busy ? "中止を要求しました。処理の終了を待っています。" : "自動確認を中止しました。";
+        Status = Busy ? Tr("中止を要求しました。処理の終了を待っています。") : Tr("自動確認を中止しました。");
         SnapshotChanged?.Invoke();
     }
     public async Task SetLockedAsync(bool locked)
     {
-        Locked = locked; Cancel(); ClearPrivateData();
+        Locked = locked; Cancel(); if (locked) ClearPersonalEvents(); ClearPrivateData();
         await _school.SetProtectedDataAvailableAsync(!locked);
+        if (!locked) await LoadPersonalEventsAsync(CancellationToken.None);
         if (!locked) await ResumeAutomaticRefreshAsync(force: true);
     }
-    public static string MaterialLabel(MaterialKind kind) => kind switch { MaterialKind.Timetable => "通常時間割PDF", MaterialKind.Changes => "時間割変更XLSX", MaterialKind.Exam => "試験時間割PDF", _ => "試験返却時間割PDF" };
-    public static string DataSetLabel(DataSet kind) => kind switch { DataSet.Links => "リンク一覧", DataSet.Mapping => "名称対応表", _ => "授業時刻" };
+    public static string MaterialLabel(MaterialKind kind) => kind switch { MaterialKind.Timetable => Tr("通常時間割PDF"), MaterialKind.Changes => Tr("時間割変更XLSX"), MaterialKind.Exam => Tr("試験時間割PDF"), _ => Tr("試験返却時間割PDF") };
     public async ValueTask DisposeAsync()
     {
         var sourceTasks = _sourceChecks.Values.Concat(_sourceFollowUps.Values).Select(v => v.Task).ToArray();
-        Cancel(); _timer.Stop(); _watcher.Dispose(); _authentication.Dispose();
-        await Task.WhenAll(sourceTasks);
-        await _operations.WaitAsync(); await _preferenceOperations.WaitAsync();
-        await _school.DisposeAsync(); _notificationSink.Dispose(); _http.Dispose(); _session.Dispose(); _operations.Dispose(); _preferenceOperations.Dispose(); _notificationResets.Dispose();
+        _statusLifetime.Cancel(); Cancel(); _personalSession.Cancel(); _timer.Stop(); _watcher.Dispose(); _authentication.Dispose();
+        await Task.WhenAll(sourceTasks); await _servicesRefresh; await _fileRetry;
+        await _operations.WaitAsync(); await _preferenceOperations.WaitAsync(); await _countdownEdits.WaitAsync(); await _countdownWork; await _personalRefresh; await _personalEdits.WaitAsync();
+        await _school.DisposeAsync(); _notificationSink.Dispose(); _http.Dispose(); _session.Dispose(); _operations.Dispose(); _preferenceOperations.Dispose(); _notificationResets.Dispose(); _countdownEdits.Dispose(); _countdownNotices.Dispose();
     }
 }

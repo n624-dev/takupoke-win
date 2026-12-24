@@ -61,10 +61,13 @@ public sealed record FunctionalStatus(int SchemaVersion, string Service, [proper
     }
 }
 
-public sealed record PublicMonitorDay(DateOnly Date, string State);
+public sealed record PublicMonitorDay(DateOnly Date, string State, double Downtime = 0, double Maintenance = 0);
 public sealed record PublicMonitorUpdate(string Message, DateTimeOffset PublishedAt);
 public sealed record PublicMonitorIncident(string Title, string State, DateTimeOffset? StartedAt,
-    IReadOnlyList<PublicMonitorUpdate> Updates);
+    IReadOnlyList<PublicMonitorUpdate> Updates)
+{
+    public bool Resolved => State == "resolved";
+}
 public sealed record PublicMonitor(string State, double? Availability, IReadOnlyList<PublicMonitorDay> History,
     IReadOnlyList<PublicMonitorIncident> Incidents);
 
@@ -90,6 +93,9 @@ public sealed class PublicMonitoring
     private static DateTimeOffset? Timestamp(string? value) =>
         value is { Length: <= 40 } && DateTimeOffset.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var parsed) ? parsed : null;
+    private static double Seconds(JsonElement value, string name) =>
+        Member(value, name) is { ValueKind: JsonValueKind.Number } number && number.TryGetDouble(out var seconds)
+            && double.IsFinite(seconds) && seconds >= 0 ? seconds : 0;
     private static string ShortText(string? value, int maximum, string fallback) =>
         value is null ? fallback : value[..Math.Min(value.Length, maximum)];
     private static string State(string? value, bool historical = false) => value switch
@@ -124,12 +130,13 @@ public sealed class PublicMonitoring
             var available = Member(resource, "availability");
             double? availability = available.ValueKind == JsonValueKind.Number
                 && available.TryGetDouble(out var rate) && rate is >= 0 and <= 1 ? rate : null;
-            var days = new Dictionary<DateOnly, string>();
+            var days = new Dictionary<DateOnly, PublicMonitorDay>();
             foreach (var day in Items(Member(resource, "status_history")))
             {
                 if (!DateOnly.TryParseExact(Text(day, "day"), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.None, out var date)) continue;
-                days[date] = days.ContainsKey(date) ? "unknown" : State(Text(day, "status"), historical: true);
+                days[date] = days.ContainsKey(date) ? new(date, "unknown") : new(date, State(Text(day, "status"), historical: true),
+                    Seconds(day, "downtime_duration"), Seconds(day, "maintenance_duration"));
             }
 
             JsonElement[] Affected(JsonElement attributes) => Items(Member(attributes, "affected_resources"))
@@ -150,12 +157,12 @@ public sealed class PublicMonitoring
                     if (Affected(update).Length == 0 || Timestamp(Text(update, "published_at")) is not { } published) continue;
                     updates.Add(new(ShortText(Text(update, "message"), 2000, ""), published));
                 }
-                incidents.Add(new(ShortText(Text(report, "title"), 300, "障害情報"),
+                incidents.Add(new(ShortText(Text(report, "title"), 300, Tr("障害情報")),
                     affected.Length == 1 ? Text(affected[0], "status") ?? "unknown" : "unknown", Timestamp(Text(report, "starts_at")),
                     updates.OrderByDescending(value => value.PublishedAt).ToArray()));
             }
             result[service] = new(State(Text(resource, "status")), availability,
-                days.OrderBy(day => day.Key).Select(day => new PublicMonitorDay(day.Key, day.Value)).ToArray(),
+                days.Values.OrderBy(day => day.Date).ToArray(),
                 incidents.OrderByDescending(incident => incident.StartedAt).ToArray());
         }
         return new(result);
