@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
+import CryptoKit
+#else
 import Crypto
+#endif
 import Foundation
 
 // Completely fictional pages that the ordinary parser refuses, read by the original rule-based recovery.

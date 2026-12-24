@@ -94,7 +94,7 @@ public sealed partial class MainWindow
     }
     private ToggleSwitch CountdownToggle(string header, bool value, string id, Action<bool> set)
     {
-        var toggle = Identified(new ToggleSwitch { Header = header, IsOn = value }, id);
+        var toggle = Identified(Switch(header, value), id);
         toggle.Toggled += (_, _) => { if (!toggle.IsLoaded) return; set(toggle.IsOn); RebuildForm(); };
         return toggle;
     }

@@ -122,6 +122,9 @@ public sealed partial class MainWindow
         Grid.SetColumn(arrow, 2); row.Children.Add(arrow);
         button.Content = row; return button;
     }
+    /// <summary>States its position in the app's language; the control's own words follow Windows.</summary>
+    private static ToggleSwitch Switch(string header, bool value, bool enabled = true) =>
+        new() { Header = header, IsOn = value, IsEnabled = enabled, OnContent = Tr("オン"), OffContent = Tr("オフ") };
     private static StackPanel SettingField(string label, Control control)
     {
         var row = Panel(Text(label, 15), SettingInput(control)); row.Padding = new Thickness(12); row.Spacing = 8;
@@ -201,17 +204,17 @@ public sealed partial class MainWindow
         TitleText(Tr("通知・バックグラウンド"), "page-notifications"); BackToSettings();
         Add(Card(Panel(SettingsSectionTitle(Tr("通知の状態")), SettingsDescription(_model.NotificationStatus))));
         if (_model.PlatformPreferenceMessage is { } platformWarning) Add(Card(SettingsDescription(platformWarning)));
-        var changes = PreferenceControl(new ToggleSwitch { Header = Tr("時間割変更"), IsOn = _model.Preferences.NotifyChanges });
+        var changes = PreferenceControl(Switch(Tr("時間割変更"), _model.Preferences.NotifyChanges));
         BindPreferenceToggle(changes, current => current.NotifyChanges, (current, enabled) => current with { NotifyChanges = enabled, NotificationsSetupCompleted = true });
-        var special = PreferenceControl(new ToggleSwitch { Header = Tr("試験・返却"), IsOn = _model.Preferences.NotifySpecials });
+        var special = PreferenceControl(Switch(Tr("試験・返却"), _model.Preferences.NotifySpecials));
         BindPreferenceToggle(special, current => current.NotifySpecials, (current, enabled) => current with { NotifySpecials = enabled, NotificationsSetupCompleted = true });
         Add(Card(Panel(SettingsSectionTitle(Tr("通知する更新")), changes, special,
             SettingsDescription(Tr("時間割に表示していない変更は通知しません。「時間割変更を反映」がオフの間は、時間割変更の通知も届きません。")))));
         Add(SettingsSectionTitle(Tr("バックグラウンド")));
-        var tray = new ToggleSwitch { Header = Tr("通知領域に常駐"), IsOn = _model.Preferences.KeepInTray, IsEnabled = _desktop is not null };
+        var tray = Switch(Tr("通知領域に常駐"), _model.Preferences.KeepInTray, _desktop is not null);
         BindPreferenceToggle(tray, current => current.KeepInTray, (current, enabled) => current with { KeepInTray = enabled },
             value => { _desktop?.SetTray(value.KeepInTray); return Task.CompletedTask; });
-        var startup = new ToggleSwitch { Header = Tr("Windowsへのサインイン時に起動"), IsOn = _model.Preferences.AutoStart, IsEnabled = !_model.OfflineTest };
+        var startup = Switch(Tr("Windowsへのサインイン時に起動"), _model.Preferences.AutoStart, !_model.OfflineTest);
         BindPreferenceToggle(startup, current => current.AutoStart, (current, enabled) => current with { AutoStart = enabled },
             value => DesktopIntegration.SetAutoStartAsync(value.AutoStart));
         Add(Card(Panel(tray, SettingsDescription(Tr("ウィンドウを閉じた後も更新を確認")), startup)));

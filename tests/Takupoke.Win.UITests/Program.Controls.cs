@@ -192,14 +192,15 @@ internal static partial class Program
         using var document = JsonDocument.Parse(File.ReadAllBytes(path));
         return document.RootElement.TryGetProperty("mainColor", out var color) ? color.GetString() : "default";
     }
-    private static void PickMaterial(string? path)
+    private static void PickMaterial(string? path) => PickFile("select-material-Exam", path);
+    private static void PickFile(string buttonId, string? path)
     {
         var dialogs = new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window), new PropertyCondition(AutomationElement.ClassNameProperty, "#32770"));
         // The desktop picker is an owned window beneath the app in the UIA tree.
         // Restrict discovery to this app rather than unrelated desktop dialogs.
         var existing = _window!.FindAll(TreeScope.Descendants, dialogs).Cast<AutomationElement>().Select(e => e.Current.NativeWindowHandle).ToHashSet();
         AutomationElement? select = null;
-        Wait(() => (select = Find("select-material-Exam"))?.Current.IsEnabled == true, "material selection is ready");
+        Wait(() => (select = Find(buttonId))?.Current.IsEnabled == true, "file selection is ready");
         if (select!.TryGetCurrentPattern(ScrollItemPattern.Pattern, out var scroll)) ((ScrollItemPattern)scroll).ScrollIntoView();
         Invoke(select);
         AutomationElement? dialog = null;

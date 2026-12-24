@@ -27,23 +27,6 @@ public sealed class IosPdfParityTests
         }
     }
 
-    /// <summary>Replays the exporter's drawing commands: W writes one glyph per character, L draws one rule.</summary>
-    internal static PdfPageLayout Page(JsonNode page)
-    {
-        static double Number(string text) => double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
-        var ordered = page["ordered"]!.GetValue<bool>(); var height = page["glyphHeight"]!.GetValue<double>();
-        var glyphs = new List<PdfGlyph>(); var rules = new List<PdfRule>(); int line = 0, order = 0;
-        foreach (var fields in page["draw"]!.GetValue<string>().Split('\n').Select(command => command.Split('\t')))
-        {
-            if (fields[0] == "L") { rules.Add(new(Number(fields[1]), Number(fields[2]), Number(fields[3]), Number(fields[4]))); continue; }
-            var step = Number(fields[4]);
-            foreach (var (index, letter) in System.Globalization.StringInfo.GetTextElementEnumerator(fields[1]).Letters().Index())
-                glyphs.Add(new(letter, Number(fields[2]) + index * step, Number(fields[3]), step, height, ordered ? line : null, ordered ? order++ : null));
-            line++;
-        }
-        return new(page["width"]!.GetValue<double>(), page["height"]!.GetValue<double>(), glyphs, rules);
-    }
-
     public static TheoryData<string> SpecialCases()
     {
         var data = new TheoryData<string>();
@@ -63,7 +46,7 @@ public sealed class IosPdfParityTests
         object actual;
         try
         {
-            var parsed = PdfScheduleParser.Special(item["pages"]!.AsArray().Select(page => Page(page!)).ToArray(), kind);
+            var parsed = PdfScheduleParser.Special(item["pages"]!.AsArray().Select(page => FictionalPdfPages.Page(page!)).ToArray(), kind);
             // Clocks must still be there after the encrypted store's encoding.
             var result = Takupoke.Infrastructure.Storage.DataCodec.Decode<SpecialAnalysis>(Takupoke.Infrastructure.Storage.DataCodec.Encode(parsed));
             var engine = new TimetableEngine(new(Specials: [result]), international: true);
@@ -86,9 +69,4 @@ public sealed class IosPdfParityTests
         var node = JsonSerializer.SerializeToNode(actual);
         Assert.True(JsonNode.DeepEquals(item["expected"], node), $"{id}: Swift {item["expected"]!.ToJsonString()}, C# {node!.ToJsonString()}");
     }
-}
-
-internal static class DrawnText
-{
-    public static IEnumerable<string> Letters(this System.Globalization.TextElementEnumerator text) { while (text.MoveNext()) yield return text.GetTextElement(); }
 }

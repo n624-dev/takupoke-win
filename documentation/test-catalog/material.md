@@ -1,7 +1,7 @@
 # 原本取得・更新・保存・監視
 
 対応関係・宣言名・実行方法のSHA-256：
-`aa18fa0d9a215ef255c60cece0173470773987edf3a44ffb62ccd6cd14b93414`
+`58db8016a196503297af22fafb4337548f2795dc2f5b2de30c8abec5cca0162d`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -19,6 +19,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - [tests/Takupoke.Integration.Tests/Takupoke.Integration.Tests.csproj](../../tests/Takupoke.Integration.Tests/Takupoke.Integration.Tests.csproj)
 - [src/Takupoke.Win/Platform/WindowsFileIdentity.cs](../../src/Takupoke.Win/Platform/WindowsFileIdentity.cs)
 - [src/Takupoke.Win/ViewModels/AppViewModel.FileRetry.cs](../../src/Takupoke.Win/ViewModels/AppViewModel.FileRetry.cs)
+- [tests/Takupoke.Integration.Tests/UiThreadAttribute.cs](../../tests/Takupoke.Integration.Tests/UiThreadAttribute.cs)
 
 ## [tests/Takupoke.Integration.Tests/FileReadResponsivenessTests.cs](../../tests/Takupoke.Integration.Tests/FileReadResponsivenessTests.cs)
 

@@ -235,7 +235,7 @@ public sealed partial class MainWindow
         : _model.PersonalCalendars.Calendars.Count(calendar => calendar.Shown) is > 0 and var shown ? Trf($"{shown}件のカレンダーを表示") : Tr("カレンダー未登録");
     private ToggleSwitch PersonalToggle(string header, bool value, string id, Func<PersonalCalendarSettings, bool, PersonalCalendarSettings> edit)
     {
-        var toggle = PreferenceControl(Identified(new ToggleSwitch { Header = header, IsOn = value }, id));
+        var toggle = PreferenceControl(Identified(Switch(header, value), id));
         toggle.Toggled += async (_, _) => { if (toggle.IsLoaded) await _model.SavePersonalCalendarsAsync(settings => edit(settings, toggle.IsOn)); };
         return toggle;
     }
@@ -343,7 +343,7 @@ public sealed partial class MainWindow
         if (_model.PersonalCalendars.Calendars.FirstOrDefault(item => item.Id == _personalItem) is not { } calendar) { _page = _renderedPage = "personal"; BuildPersonalEvents(); return; }
         TitleText(Tr("カレンダーの設定"), "page-personal-item"); Add(IconButton(Tr("個人予定に戻る"), "back", () => OpenPage("personal"), "back-personal"));
         var id = calendar.Id;
-        var shown = Identified(new ToggleSwitch { Header = Tr("このカレンダーを表示"), IsOn = calendar.Shown }, "personal-shown");
+        var shown = Identified(Switch(Tr("このカレンダーを表示"), calendar.Shown), "personal-shown");
         shown.Toggled += async (_, _) => { if (shown.IsLoaded && !await _model.EditPersonalCalendarAsync(id, current => current with { Shown = shown.IsOn })) RebuildForm(); };
         var name = Identified(new TextBox { Text = calendar.Name, MaxLength = PersonalCalendar.MaximumName }, "personal-name");
         var save = Button(Tr("名前を保存"), () => _model.EditPersonalCalendarAsync(id, current => current with { Name = name.Text.Trim() }), "personal-save-name");

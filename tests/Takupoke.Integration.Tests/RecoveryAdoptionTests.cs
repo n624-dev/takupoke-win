@@ -34,8 +34,7 @@ public sealed class RecoveryAdoptionTests : IDisposable
     public void Dispose() { _protector.Dispose(); Directory.Delete(_root, true); }
 
     private static string Fixtures => Path.Combine(AppContext.BaseDirectory, "fixtures");
-    private static PdfPageLayout[] Pages(string id, string set = "recovery") =>
-        [.. JsonNode.Parse(File.ReadAllText(Path.Combine(Fixtures, "ios-parity.json")))![set]!.AsArray().Single(n => n!["id"]!.GetValue<string>() == id)!["pages"]!.AsArray().Select(p => IosPdfParityTests.Page(p!))];
+    private static PdfPageLayout[] Pages(string id, string set = "recovery") => FictionalPdfPages.Load(Fixtures, id, set);
     /// <summary>A return schedule with its year written as 2026年度, which the ordinary parser refuses at P03.</summary>
     internal static byte[] RefusedPdf(string id = "return-western") => FictionalTimetablePdf.MakeSpecial(Fixtures, Pages(id));
     private SchoolDataStore Store() => new(_root, _protector, _clock);

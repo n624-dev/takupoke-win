@@ -21,7 +21,7 @@ public sealed class RecoveryParityTests
 
     private static RecoveryKind Kind(JsonNode item) => item["kind"]!.GetValue<string>() switch { "timetable" => RecoveryKind.Timetable, "exam" => RecoveryKind.Exam, _ => RecoveryKind.Return };
     private static (RecoveryDocument Document, RecoveryResult Result) Read(JsonNode item) =>
-        RecoveryRules.Recover([.. item["pages"]!.AsArray().Select(p => IosPdfParityTests.Page(p!))], Kind(item), Digest);
+        RecoveryRules.Recover([.. item["pages"]!.AsArray().Select(p => FictionalPdfPages.Page(p!))], Kind(item), Digest);
 
     [Theory]
     [MemberData(nameof(Cases))]

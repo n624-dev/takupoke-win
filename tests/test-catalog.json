@@ -60,7 +60,8 @@
         "src/Takupoke.Infrastructure/Materials/SourceWatcher.cs",
         "tests/Takupoke.Integration.Tests/Takupoke.Integration.Tests.csproj",
         "src/Takupoke.Win/Platform/WindowsFileIdentity.cs",
-        "src/Takupoke.Win/ViewModels/AppViewModel.FileRetry.cs"
+        "src/Takupoke.Win/ViewModels/AppViewModel.FileRetry.cs",
+        "tests/Takupoke.Integration.Tests/UiThreadAttribute.cs"
       ],
       "checks": [
         "tests/Takupoke.Integration.Tests/FileReadResponsivenessTests.cs",
@@ -358,7 +359,8 @@
         "src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.cs",
         "tests/shared/FictionalTimetablePdf.cs",
         "tests/Takupoke.Integration.Tests/fixtures/fictional-noto.json",
-        "tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json"
+        "tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json",
+        "tests/shared/FictionalPdfPages.cs"
       ],
       "checks": [
         "tests/Takupoke.Integration.Tests/PdfParsingTests.cs",
@@ -494,7 +496,8 @@
         "tests/Takupoke.Integration.Tests/StartupVisibilityTests.cs",
         "tests/Takupoke.Integration.Tests/BrowserLifecycleTests.cs",
         "tests/Takupoke.Integration.Tests/PdfDialogLifecycleTests.cs",
-        "tests/Takupoke.Integration.Tests/AppLifecycleTests.EventSource.cs"
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.EventSource.cs",
+        "tests/Takupoke.Win.UITests/Program.NewScreens.cs"
       ]
     },
     {

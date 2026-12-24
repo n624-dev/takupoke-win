@@ -197,5 +197,6 @@ internal static partial class Program
         CheckChangeCorrections(args[0], args[1]);
         CheckSinglePeriodCancellationClock(args[0], args[1]);
         CheckRetentionRecovery(args[0], args[1]);
+        CheckNewScreens(args[0], args[1]);
     }
 }

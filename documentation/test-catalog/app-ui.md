@@ -1,7 +1,7 @@
 # WinUI画面・行選択・表示領域・実操作・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`f8a34bbe938a10d06dfc1d4f40d33ec75d87a90a6d39ff0fc1a146ad12df7497`
+`9eeaa75195659c4bd56adbd125cdbe1a2df088d7b7700c446cd9940c984e2859`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -131,3 +131,13 @@
 - `BackgroundingCancelsAnInFlightAutomaticRequestWithoutPublishingIt`
 - `ManualCheckReplacesThePendingTimerWithoutAddingAnAutomaticRequest`
 - `NewEventBytesCancelTheOldTimerAndMismatchedMetadataCannotScheduleOne`
+
+## [tests/Takupoke.Win.UITests/Program.NewScreens.cs](../../tests/Takupoke.Win.UITests/Program.NewScreens.cs)
+
+- `CheckNewScreens`
+- `CheckCountdown`
+- `CheckPersonalCalendar`
+- `CheckSyllabusAndDataSelection`
+- `CheckStatusDetails`
+- `CheckEnglish`
+- `CheckPdfRecovery`

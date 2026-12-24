@@ -7,6 +7,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../shared/FictionalChangeWorkbook.cs" Link="FictionalChangeWorkbook.cs" />
+    <Compile Include="../shared/FictionalTimetablePdf.cs" Link="FictionalTimetablePdf.cs" />
+    <Compile Include="../shared/FictionalPdfPages.cs" Link="FictionalPdfPages.cs" />
+    <None Include="../Takupoke.Integration.Tests/fixtures/fictional-noto-special.*" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Takupoke.Core.Tests/fixtures/ios-parity.json" Link="fixtures/ios-parity.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../src/Takupoke.Win/Platform/WindowsFileIdentity.cs" Link="WindowsFileIdentity.cs" />
     <ProjectReference Include="../../src/Takupoke.Infrastructure/Takupoke.Infrastructure.csproj" />
   </ItemGroup>

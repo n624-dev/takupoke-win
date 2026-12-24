@@ -1,7 +1,7 @@
 # Strict PDF・文字・罫線・試験・返却
 
 対応関係・宣言名・実行方法のSHA-256：
-`edef376b592d267d06e566db32b524b9906d2d10f052e0178a8b2c60ee75002b`
+`b5a4ebba6b9a61b3542cff8b949cca0d66541869d559d9f8c901cfd80dff2cb0`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -25,6 +25,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - [tests/shared/FictionalTimetablePdf.cs](../../tests/shared/FictionalTimetablePdf.cs)
 - [tests/Takupoke.Integration.Tests/fixtures/fictional-noto.json](../../tests/Takupoke.Integration.Tests/fixtures/fictional-noto.json)
 - [tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json](../../tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json)
+- [tests/shared/FictionalPdfPages.cs](../../tests/shared/FictionalPdfPages.cs)
 
 ## [tests/Takupoke.Integration.Tests/PdfParsingTests.cs](../../tests/Takupoke.Integration.Tests/PdfParsingTests.cs)
 

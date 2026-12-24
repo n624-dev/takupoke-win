@@ -15,7 +15,7 @@ namespace Takupoke.Integration.Tests;
 [CollectionDefinition("Application lifecycle", DisableParallelization = true)]
 public sealed class AppLifecycleCollection { }
 
-[Collection("Application lifecycle")]
+[Collection("Application lifecycle"), UiThread]
 public sealed partial class AppLifecycleTests
 {
     private sealed class Protector : IKeyProtector, IDisposable
@@ -132,7 +132,7 @@ public sealed partial class AppLifecycleTests
         public AppViewModel Create(PublicEventsStore? events = null, HttpClient? network = null,
             Uri? apiBaseUri = null, TimeProvider? clock = null, Func<TimeSpan, CancellationToken, Task>? sourceDelay = null)
         { var model = new AppViewModel(Dispatcher, Protector, Identity, events, network, apiBaseUri, clock, sourceDelay); _models.Add(model); return model; }
-        public async Task Close(AppViewModel model) { await model.DisposeAsync(); _models.Remove(model); }
+        public async Task Close(AppViewModel model) { _models.Remove(model); await model.DisposeAsync(); }
         public async Task Preferences(bool tray = false) => await new PreferencesStore(Root).SaveAsync(new()
         { SelectedClasses = ["3_IT"], DefaultSchoolYear = "2032", NotifySpecials = true, KeepInTray = tray });
         public async Task SeedExam(bool accepted)

@@ -18,7 +18,7 @@ public sealed partial class MainWindow
 
     private Border PdfRecoverySetting()
     {
-        var toggle = PreferenceControl(new ToggleSwitch { Header = Tr("PDFの復旧を使用する"), IsOn = _model.Preferences.RecoverPdfs });
+        var toggle = PreferenceControl(Switch(Tr("PDFの復旧を使用する"), _model.Preferences.RecoverPdfs));
         AutomationProperties.SetAutomationId(toggle, "use-pdf-recovery");
         BindPreferenceToggle(toggle, current => current.RecoverPdfs, (current, enabled) => current with { RecoverPdfs = enabled });
         return Card(Panel(toggle, SettingsDescription(Tr("通常の解析で読み取れなかったPDFを、別の方法で読み直せるようにします。結果は内容を確認して採用するまで使いません。")), SettingsDescription(PdfRecoveryNote)));

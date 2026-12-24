@@ -57,7 +57,7 @@ public sealed partial class AppViewModel
         catch (Exception error) when (error is PreferencesStore.ReadException or IOException or UnauthorizedAccessException)
         { Status = Tr("個人設定を初期化できませんでした。元のファイルを保持しています。"); }
         finally { _preferenceOperations.Release(); SnapshotChanged?.Invoke(); }
-        if (PreferencesReady && !Locked) await RunAsync(ReloadAsync, automatic: true);
+        if (PreferencesReady && !Locked) await RunAsync(token => ReloadAsync(token), automatic: true);
     }
 
     public Task RecoverStorageAsync() => RunAsync(async token =>
@@ -72,22 +72,23 @@ public sealed partial class AppViewModel
         else { await ReloadAsync(token); Status = Tr("保存した学校データを読み込めました。"); }
     });
 
-    private async Task ReloadAsync(CancellationToken token)
+    /// <param name="updatedYear">School events that were just downloaded and are compared with the original PDF again, once.</param>
+    private async Task ReloadAsync(CancellationToken token, int? updatedYear = null)
     {
         try
         {
-            await ReloadSchoolAsync(token);
+            await ReloadSchoolAsync(token, updatedYear);
             _schoolReadFailed = _publicEventsOnly = false;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             _schoolReadFailed = true;
-            await ReloadPublicAsync();
+            await ReloadPublicAsync(updatedYear);
             throw;
         }
     }
     /// <summary>Shows the public events and countdowns while the school data cannot be used.</summary>
-    private async Task ReloadPublicAsync()
+    private async Task ReloadPublicAsync(int? updatedYear = null)
     {
         var (records, events) = await LoadPublicEventsAsync(CancellationToken.None);
         await LoadCountdownEventsAsync(records, CancellationToken.None);
@@ -95,7 +96,7 @@ public sealed partial class AppViewModel
         Data = Data with { Events = events };
         _publicEventsOnly = true;
         RefreshCountdown(); SnapshotChanged?.Invoke();
-        if (!_session.IsCancellationRequested) foreach (var year in records.Keys) _ = CheckEventSourceAsync(year);
+        if (!_session.IsCancellationRequested) foreach (var year in records.Keys) _ = CheckEventSourceAsync(year, force: year == updatedYear);
     }
     private async Task<(Dictionary<int, SavedEvents> Records, List<SchoolEvent> Events)> LoadPublicEventsAsync(CancellationToken token)
     {

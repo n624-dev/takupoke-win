@@ -154,13 +154,15 @@ internal static partial class Program
                 var bounds = current.Current.BoundingRectangle;
                 // Raw view includes native scroll peers omitted from the control view.
                 var walker = TreeWalker.RawViewWalker;
-                scroller = walker.GetParent(current);
-                while (scroller is not null)
+                scroller = null; AutomationElement? resting = null;
+                for (var parent = walker.GetParent(current); parent is not null; parent = walker.GetParent(parent))
                 {
-                    if (scroller.TryGetCurrentPattern(ScrollPattern.Pattern, out var candidate)
-                        && ((ScrollPattern)candidate).Current.VerticallyScrollable) break;
-                    scroller = walker.GetParent(scroller);
+                    if (!parent.TryGetCurrentPattern(ScrollPattern.Pattern, out var candidate)) continue;
+                    if (((ScrollPattern)candidate).Current.VerticallyScrollable) { scroller = parent; break; }
+                    resting ??= parent;
                 }
+                // Contents that fit leave nothing to scroll; the control must then already be inside the resting view.
+                if (scroller is null) return !bounds.IsEmpty && !current.Current.IsOffscreen && MeasuredDialogViewport(resting).Contains(bounds);
                 var viewport = MeasuredDialogViewport(scroller);
                 if (!bounds.IsEmpty && !viewport.IsEmpty && viewport.Contains(bounds)
                     && !current.Current.IsOffscreen) return true;

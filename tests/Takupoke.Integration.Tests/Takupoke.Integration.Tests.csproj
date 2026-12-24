@@ -24,6 +24,7 @@
     <Compile Remove="WindowsSourceRefreshTests.cs" Condition="!$([MSBuild]::IsOSPlatform('Windows'))" />
     <Compile Include="../shared/FictionalChangeWorkbook.cs" Link="FictionalChangeWorkbook.cs" />
     <Compile Include="../shared/FictionalTimetablePdf.cs" Link="FictionalTimetablePdf.cs" />
+    <Compile Include="../shared/FictionalPdfPages.cs" Link="FictionalPdfPages.cs" />
     <None Update="fixtures/fictional-noto*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Takupoke.Core.Tests/fixtures/ios-parity.json" Link="fixtures/ios-parity.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />

@@ -425,8 +425,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             SetEventUpdateFailure(year, false);
         }
         catch (ApiException) { SetEventUpdateFailure(year, true); _ = CheckEventSourceAsync(year, force: true); throw; }
-        await ReloadAsync(token);
-        _ = CheckEventSourceAsync(year, force: true);
+        await ReloadAsync(token, updatedYear: year);
         Status = Tr("学校行事を保存しました。");
     });
     public string? PlatformPreferenceMessage { get => Shown(field); private set; }
@@ -533,7 +532,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         if (read.Failed) _eventReadFailures.Add(year); else _eventReadFailures.Remove(year);
         return read.Events;
     }
-    private async Task ReloadSchoolAsync(CancellationToken token)
+    private async Task ReloadSchoolAsync(CancellationToken token, int? updatedYear)
     {
         var lease = await _school.BeginAsync(token);
         // An empty in-memory snapshot also occurs on same-period startup and
@@ -572,7 +571,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         try { await CheckNotificationsAsync(token); }
         catch (Exception error) when (error is not OperationCanceledException) { /* NotificationStatus tells it. The data itself is ready. */ }
         SnapshotChanged?.Invoke();
-        if (!_session.IsCancellationRequested) foreach (var year in EventRecords.Keys) _ = CheckEventSourceAsync(year);
+        if (!_session.IsCancellationRequested) foreach (var year in EventRecords.Keys) _ = CheckEventSourceAsync(year, force: year == updatedYear);
     }
     private async Task CheckNotificationsAsync(CancellationToken token)
     {

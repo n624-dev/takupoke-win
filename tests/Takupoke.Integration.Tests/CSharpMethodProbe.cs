@@ -7,6 +7,8 @@ namespace Takupoke.Integration.Tests;
 // The probe has no NuGet packages, network feeds, or application data directory.
 internal static class CSharpMethodProbe
 {
+    // The first compilation on a busy two-core Windows machine alone takes close to a minute.
+    private static readonly TimeSpan Limit = TimeSpan.FromMinutes(3);
     internal static async Task AssertRunAsync(string program)
     {
         var root = Path.Combine(Path.GetTempPath(), "takupoke-ui-method-" + Guid.NewGuid().ToString("N"));
@@ -22,7 +24,17 @@ internal static class CSharpMethodProbe
             var run = await Run(root, Path.Combine(root, "bin", "Release", "net10.0", "Probe.dll"));
             Assert.True(run.Code == 0, run.Output);
         }
-        finally { Directory.Delete(root, true); }
+        finally { await DeleteAsync(root); }
+    }
+    /// <summary>Windows releases the files of a stopped process a moment later, and that must not replace the result of the test.</summary>
+    private static async Task DeleteAsync(string root)
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            try { Directory.Delete(root, true); return; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { await Task.Delay(250); }
+        }
+        Console.Error.WriteLine("A temporary probe directory is still in use and was left behind.");
     }
     private static async Task<(int Code, string Output)> Run(string root, params string[] args)
     {
@@ -30,7 +42,7 @@ internal static class CSharpMethodProbe
         foreach (var value in args) start.ArgumentList.Add(value);
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync(); var error = process.StandardError.ReadToEndAsync();
-        try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60)); }
+        try { await process.WaitForExitAsync().WaitAsync(Limit); }
         finally { if (!process.HasExited) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); } }
         return (process.ExitCode, await output + await error);
     }
