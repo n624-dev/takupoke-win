@@ -18,7 +18,7 @@ internal static partial class Program
 {
     private static void CheckApplication(string[] args)
     {
-        SeedAsync(args[1]).GetAwaiter().GetResult();
+        SeedAsync(args[1]).GetAwaiter().GetResult(); SeedSyllabusAsync(args[1]).GetAwaiter().GetResult();
         Start(args[0]);
         Wait(() => Find("page-home") is not null, "home heading");
         Navigate("links");

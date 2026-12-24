@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 BASE = Path(__file__).resolve().parent.parent
@@ -31,8 +33,15 @@ def source(reference, relative):
         return subprocess.run(['git', '-C', str(args.ios_root), 'show', f"{reference['commit']}:{relative}"],
                               check=True, capture_output=True).stdout
     url = f"https://raw.githubusercontent.com/{manifest['repository']}/{reference['commit']}/{relative}"
-    with urllib.request.urlopen(url, timeout=60) as response:
-        return response.read(2 * 1024 * 1024)
+    for wait in (2, 5, 15, 30, None):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read(2 * 1024 * 1024)
+        except urllib.error.HTTPError as error:
+            # Only a busy server is asked again. The pinned hash still decides whether the file is right.
+            if error.code not in (429, 500, 502, 503, 504) or wait is None:
+                raise
+            time.sleep(wait)
 
 
 def export(reference, task):

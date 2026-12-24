@@ -16,6 +16,16 @@ namespace Takupoke.Win.UITests;
 
 internal static partial class Program
 {
+    /// <summary>
+    /// An old syllabus, so that a run on kept data downloads it again like the other data sets.
+    /// Screens that start without a syllabus use the plain seed.
+    /// </summary>
+    private static async Task SeedSyllabusAsync(string root)
+    {
+        await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
+        var data = new SyllabusData(1, 39, [new("37", 2032, [new("fake-1", "subject_code", "架空科目A", "専門", "必修", [3], ["1Q"], 2030)])]);
+        await store.WriteAsync(await store.BeginAsync(), "api.syllabus", new SavedSyllabus(new string('A', 43), DateTimeOffset.UtcNow, data));
+    }
     private static async Task SeedAsync(string root)
     {
         if (Path.GetFullPath(root) != Path.GetFullPath(Environment.GetEnvironmentVariable("TAKUPOKE_DATA_ROOT") ?? ""))
