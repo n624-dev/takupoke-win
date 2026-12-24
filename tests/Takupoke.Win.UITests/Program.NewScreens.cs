@@ -46,7 +46,7 @@ internal static partial class Program
     /// <summary>The controls follow each other on the page as they do on iOS; the accessibility tree has them in reading order.</summary>
     private static void RequireOrder(string page, params string[] prefixes)
     {
-        var ids = Identified("").Select(element => element.Current.AutomationId).ToArray();
+        var ids = Read(() => Identified("").Select(element => element.Current.AutomationId).ToArray(), "read the order of " + page);
         var places = prefixes.Select(prefix => Array.FindIndex(ids, id => id.StartsWith(prefix, StringComparison.Ordinal))).ToArray();
         Require(!places.Contains(-1) && places.SequenceEqual(places.Order()), page + " has the display order of iOS: " + string.Join(", ", prefixes.Zip(places)));
     }
@@ -75,6 +75,22 @@ internal static partial class Program
     private static bool Shows(string text) => _window!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, text)) is not null;
     private static AutomationElement[] Identified(string prefix) => _window?.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsControlElementProperty, true))
         .Cast<AutomationElement>().Where(element => element.Current.AutomationId.StartsWith(prefix, StringComparison.Ordinal)).ToArray() ?? [];
+    /// <summary>
+    /// Finds and reads inside one wait: saved data or the clock can replace every control of a page just after it opens.
+    /// Only reading is waited for; the caller judges the value once.
+    /// </summary>
+    private static T Read<T>(Func<T?> read, string label) where T : class
+    {
+        T? value = null; Wait(() => (value = read()) is not null, label); return value!;
+    }
+    private static void InvokeFirst(Func<AutomationElement[]> find, string label) => Invoke(Read(() => find().FirstOrDefault()?.Current.AutomationId, label));
+    private static bool IsChecked(string id) => (bool)Read<object>(() => Find(id) is { } control ? Checked(control) : null, "read " + id);
+    private static bool IsEnabled(string id) => (bool)Read<object>(() => Find(id)?.Current.IsEnabled, "read " + id);
+    private static void Toggle(string id) => Wait(() =>
+    {
+        if (Find(id) is not { Current.IsEnabled: true } control) return false;
+        Toggle(control); return true;
+    }, "toggle " + id);
     private static void Choose(string id, string name)
     {
         Wait(() => Find(id)?.Current.IsEnabled == true, id + " is enabled");
@@ -98,7 +114,7 @@ internal static partial class Program
         OpenSetting("countdown"); Capture("New-countdown-empty");
         Invoke("countdown-add-manual");
         Wait(() => Find("page-countdown-edit") is not null, "the countdown editor opens");
-        Require(!WaitElement("countdown-save").Current.IsEnabled, "A countdown without a name cannot be saved.");
+        Require(!IsEnabled("countdown-save"), "A countdown without a name cannot be saved.");
         Enter("countdown-name", name);
         Wait(() => WaitElement("countdown-save").Current.IsEnabled, "naming the countdown allows saving");
         Capture("New-countdown-edit");
@@ -124,12 +140,12 @@ internal static partial class Program
             "RRULE:FREQ=DAILY", "SUMMARY:架空の面談", "LOCATION:架空の部屋", "END:VEVENT", "END:VCALENDAR", ""));
         OpenSetting("personal");
         Require(Find("personal-add-file") is null, "Personal events are off at first.");
-        Toggle(WaitElement("personal-enabled"));
+        Toggle("personal-enabled");
         Wait(() => Find("personal-add-file")?.Current.IsEnabled == true, "turning personal events on offers to add a calendar");
         PickFile("personal-add-file", path);
         Wait(() => Identified("personal-calendar-").Any(row => row.Current.Name.Contains("架空カレンダー", StringComparison.Ordinal)), "the picked calendar file is registered");
-        Require(!Checked(WaitElement("personal-home")), "Home does not show personal events unless the user wants it.");
-        Toggle(WaitElement("personal-home")); Wait(() => Find("personal-home")?.Current.IsEnabled == true && Checked(WaitElement("personal-home")), "Home may show personal events");
+        Require(!IsChecked("personal-home"), "Home does not show personal events unless the user wants it.");
+        Toggle("personal-home"); Wait(() => Find("personal-home")?.Current.IsEnabled == true && Checked(WaitElement("personal-home")), "Home may show personal events");
         Capture("New-personal");
         Invoke("personal-add-address"); Wait(() => Find("page-personal-add") is not null, "a calendar can be added by address");
         Enter("personal-address", "http://calendar.invalid/fictional.ics"); Invoke("personal-add");
@@ -138,14 +154,14 @@ internal static partial class Program
         Navigate("timetable");
         Wait(() => Identified("personal-event-box-").Length > 0 && Identified("personal-events-").Length > 0, "the timetable shows timed boxes and the events of the day");
         Capture("New-timetable-personal");
-        var lesson = FindLessons("架空科目甲").First();
-        Require(lesson.Current.Name.Contains("重なる個人予定、架空の面談", StringComparison.Ordinal), "A lesson names the personal event over it.");
-        Invoke(Identified("personal-events-").First());
+        var lesson = Read(() => FindLessons("架空科目甲").FirstOrDefault()?.Current.Name, "a lesson of the week");
+        Require(lesson.Contains("重なる個人予定、架空の面談", StringComparison.Ordinal), "A lesson names the personal event over it.");
+        InvokeFirst(() => Identified("personal-events-"), "the events of a day");
         Wait(() => Shows("架空の終日予定") && Shows("架空の部屋"), "the day's list tells every personal event"); Capture("New-personal-day");
         Invoke(ByName("閉じる"));
         Stop(); Start(executable);
         Wait(() => Shows("今日の個人予定") && Shows("架空の面談"), "Home shows today's personal events after a restart");
-        OpenSetting("personal"); Invoke(Identified("personal-calendar-").First());
+        OpenSetting("personal"); InvokeFirst(() => Identified("personal-calendar-"), "the registered calendar");
         Wait(() => Find("page-personal-item") is not null, "the calendar's settings open"); Capture("New-personal-item");
         Invoke("personal-remove"); Confirm();
         Wait(() => Find("page-personal") is not null && Identified("personal-calendar-").Length == 0, "removing the calendar leaves no registration");
@@ -155,21 +171,21 @@ internal static partial class Program
 
     private static void CheckSyllabusAndDataSelection()
     {
-        Navigate("timetable"); Invoke(FindLessons("架空科目甲").First());
+        Navigate("timetable"); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
         Wait(() => Find("syllabus-needs-department") is not null, "the lesson's details ask for the syllabus department"); Capture("New-syllabus-department");
         Invoke("syllabus-settings"); Wait(() => Find("page-settings") is not null, "the details lead to the settings");
         Choose("syllabus-department", SyllabusLookup.DepartmentName("37"));
-        Navigate("timetable"); Invoke(FindLessons("架空科目甲").First());
+        Navigate("timetable"); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
         Wait(() => Find("syllabus-needs-data") is not null && Find("syllabus-open") is not null, "without data the details offer the download and the subject list");
         Capture("New-syllabus-data"); Invoke("syllabus-account");
         Wait(() => Find("page-account") is not null, "the details lead to the data page");
 
         var kinds = Enum.GetValues<Takupoke.Infrastructure.Api.DataSet>();
         Wait(() => Find("update-account")?.Current.IsEnabled == true, "the data page is ready");
-        Require(kinds.All(kind => Checked(WaitElement("select-data-" + kind))), "All data is selected at first.");
-        foreach (var kind in kinds) Toggle(WaitElement("select-data-" + kind));
+        Require(kinds.All(kind => IsChecked("select-data-" + kind)), "All data is selected at first.");
+        foreach (var kind in kinds) Toggle("select-data-" + kind);
         Wait(() => Find("update-account")?.Current.IsEnabled == false, "nothing selected leaves nothing to download");
-        Toggle(WaitElement("select-data-" + Takupoke.Infrastructure.Api.DataSet.Syllabus));
+        Toggle("select-data-" + Takupoke.Infrastructure.Api.DataSet.Syllabus);
         Wait(() => Find("update-account")?.Current.IsEnabled == true, "one kind can be downloaded alone");
         if (WaitElement("update-account").TryGetCurrentPattern(ScrollItemPattern.Pattern, out var scroll)) ((ScrollItemPattern)scroll).ScrollIntoView();
         Capture("New-data-selection");
@@ -211,8 +227,8 @@ internal static partial class Program
         Start(executable);
         void Details() { Navigate("settings"); Invoke("settings-materials"); Invoke("material-details-ExamReturn"); WaitElement("page-material-ExamReturn"); }
         Details();
-        Require(!WaitElement("recover-pdf-ExamReturn").Current.IsEnabled, "Recovery stays unavailable until the user allows it.");
-        Navigate("settings"); Toggle(WaitElement("use-pdf-recovery"));
+        Require(!IsEnabled("recover-pdf-ExamReturn"), "Recovery stays unavailable until the user allows it.");
+        Navigate("settings"); Toggle("use-pdf-recovery");
         Details();
         Wait(() => Find("recover-pdf-ExamReturn")?.Current.IsEnabled == true, "the refused PDF offers recovery"); Capture("New-recovery-entry");
         Invoke("recover-pdf-ExamReturn"); Wait(() => Find("start-pdf-recovery")?.Current.IsEnabled == true, "the recovery page opens");
