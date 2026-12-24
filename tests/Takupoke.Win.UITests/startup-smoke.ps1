@@ -6,6 +6,11 @@ $env:TAKUPOKE_DATA_ROOT = Join-Path $env:TAKUPOKE_CI_TEMP 'test-app-data'
 $testStarted = Get-Date
 dotnet run --project (Join-Path $PSScriptRoot 'Takupoke.Win.UITests.csproj') --configuration Release -- $executable $env:TAKUPOKE_DATA_ROOT
 $navigationPassed = $LASTEXITCODE -eq 0
+if ($navigationPassed) {
+    # The installer checks run on the data of an earlier run; find what only fails there before a release.
+    dotnet run --project (Join-Path $PSScriptRoot 'Takupoke.Win.UITests.csproj') --configuration Release --no-build -- $executable $env:TAKUPOKE_DATA_ROOT
+    $navigationPassed = $LASTEXITCODE -eq 0
+}
 if (!$navigationPassed) {
     # Only this app runs with an isolated synthetic offline data root.
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $testStarted } -ErrorAction SilentlyContinue |
