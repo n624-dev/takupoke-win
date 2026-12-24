@@ -52,7 +52,8 @@ internal static partial class Program
     {
         var preferences = new PreferencesStore(root);
         await preferences.SaveAsync((await preferences.LoadAsync()) with { DefaultSchoolYear = "2032" });
-        var path = Path.Combine(root, "fictional-change-rows.xlsx");
+        // Corrections follow the path of a file. A run on kept data starts without them only with another file.
+        var path = Path.Combine(root, "fictional-change-rows-" + Guid.NewGuid().ToString("N") + ".xlsx");
         await File.WriteAllBytesAsync(path, FictionalChangeWorkbook.Valid());
         await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
         var coordinator = new MaterialCoordinator(store, new(new WindowsFileIdentity()));
