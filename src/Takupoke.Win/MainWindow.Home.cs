@@ -138,27 +138,29 @@ public sealed partial class MainWindow
     private void BuildHome()
     {
         TitleText(Tr("ホーム"), "page-home");
-        Add(Text(DateText.FullWithWeekday(_model.Today), 18));
         Add(OperationControl(IconButton(Tr("更新を確認"), "refresh", _model.RefreshAsync, "refresh-home")));
         var updates = _model.Revisions.Where(p => p.Value.Changed && (p.Key == DataSet.Times || _model.HasData(p.Key))).Select(p => AppViewModel.DataSetTitle(p.Key)).ToArray();
         if (updates.Length > 0) Add(ScheduleNotice(Tr("新しいデータがあります"), Trf($"{string.Join(Tr("・"), updates)}を取得できます。"), Tr("データを取得"), "download", () => OpenPage("account")));
         if (_model.RevisionFailures.Count > 0) Add(ScheduleNotice(Tr("更新を確認できませんでした"), Tr("通信状況を確認して、もう一度お試しください。保存済みのデータはそのまま使えます。"), Tr("もう一度確認"), "refresh", _model.RefreshAsync));
-        AddMaterialWarnings();
         var classes = _model.Preferences.SelectedClasses;
+        var engine = _model.HomeEngine; var day = _model.Today; var plan = engine.Plan(day);
+        var activity = new List<HomeActivityInterval>();
+        var midnight = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(9));
+        Add(TimetableControlRow(ScheduleHeading(Tr("今日の予定"), "calendar"),
+            IconButton(Tr("時間割を見る"), "chevron-right", () => { _model.OpenTodayWeek(); Navigation.SelectedItem = Navigation.MenuItems[2]; return Task.CompletedTask; }, "home-timetable")));
+        var date = Panel(Text(DateText.FullWithWeekday(day), 18)); date.Spacing = 6;
+        if (plan.Events.Count > 0) date.Children.Add(Identified(SettingsDescription(DisplayText.FullWidthKana(string.Join(Tr("・"), plan.Events.Select(item => item.Title)))), "home-school-events"));
+        Add(date);
+        AddMaterialWarnings();
         if (_model.EventsWarning is { } eventWarning) Add(Card(Text(eventWarning)));
         if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
         if (_model.EventStorageMessage is { } storageFailure) Add(Card(Text(storageFailure)));
+        if (plan.WeekdayOverrideWarning is { } overrideWarning) Add(Card(Text(overrideWarning)));
+        if (!_model.SavedEventYears.Contains(day.SchoolYear())) Add(ScheduleNotice(Tr("学校行事は未取得です"), "", Tr("学校行事を取得"), "calendar", () => OpenPage("events")));
         if (classes.Length == 0) Add(ScheduleNotice(Tr("クラスを選んでください"), "", Tr("クラスを選択"), "people", ChooseClasses));
-        var engine = _model.HomeEngine; var day = _model.Today;
-        var activity = new List<HomeActivityInterval>();
-        var midnight = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(9));
-        if (engine.Plan(day).WeekdayOverrideWarning is { } overrideWarning) Add(Card(Text(overrideWarning)));
-        var eventTitles = engine.Plan(day).Events.Select(e => e.Title).ToArray();
-        if (eventTitles.Length > 0) Add(Card(Panel(ScheduleHeading(Tr("今日の学校行事"), "calendar"), Text(DisplayText.FullWidthKana(string.Join(Tr("・"), eventTitles))))));
-        AddCountdownHome();
-        if (classes.Length > 0)
+        else
         {
-            Add(ScheduleHeading(Tr("今日の授業"), "calendar"));
+            if (_model.Data.Changes is null) Add(ScheduleNotice(Tr("時間割変更を表示できません"), Tr("時間割変更ファイルを選択して、状況を確認してください。"), Tr("時間割ファイルを開く"), "document", () => OpenPage("materials")));
             var sharedRows = new HashSet<(int, ChangeEditionProvenance?, int, int)>();
             foreach (var cls in classes)
             {
@@ -184,12 +186,10 @@ public sealed partial class MainWindow
                 }
                 Add(Card(group));
             }
-            if (_model.Data.Changes is null) Add(ScheduleNotice(Tr("時間割変更を表示できません"), Tr("時間割変更ファイルを選択して、状況を確認してください。"), Tr("時間割ファイルを開く"), "document", () => OpenPage("materials")));
-            if (!_model.SavedEventYears.Contains(day.SchoolYear())) Add(ScheduleNotice(Tr("学校行事は未取得です"), "", Tr("学校行事を取得"), "calendar", () => OpenPage("events")));
         }
         AddPersonalHome(day);
         _model.ConfigureHomeClock(activity);
-        Add(IconButton(Tr("時間割を見る"), "calendar", () => { _model.OpenTodayWeek(); Navigation.SelectedItem = Navigation.MenuItems[2]; return Task.CompletedTask; }, "home-timetable"));
+        AddCountdownHome();
         var favorites = _model.Links?.Items.Where(i => i.Visible && _model.Preferences.FavoriteIds.Contains(i.Id) && !_model.Preferences.HiddenIds.Contains(i.Id)).ToArray() ?? [];
         if (favorites.Length > 0) { Add(ScheduleHeading(Tr("お気に入り"), "star")); foreach (var item in favorites) Add(LinkButton(item)); }
         var recommended = _model.Links?.Recommendations(_model.Preferences.HiddenIds).ToArray() ?? [];

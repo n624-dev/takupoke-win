@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json.Nodes;
+using Takupoke.Core;
 using Takupoke.Infrastructure.Parsing;
 
 namespace Takupoke.Integration.Tests;
@@ -11,6 +12,19 @@ public static class FictionalPdfPages
     public static PdfPageLayout[] Load(string fixtures, string id, string set = "recovery") =>
         [.. JsonNode.Parse(File.ReadAllText(Path.Combine(fixtures, "ios-parity.json")))![set]!.AsArray()
             .Single(item => item!["id"]!.GetValue<string>() == id)!["pages"]!.AsArray().Select(page => Page(page!))];
+
+    /// <summary>The refused exam return pages, dated in the given half year. The app only reads a file of the half it is in.</summary>
+    public static PdfPageLayout[] RefusedReturn(string fixtures, SchoolDataPeriod period)
+    {
+        var pages = JsonNode.Parse(File.ReadAllText(Path.Combine(fixtures, "ios-parity.json")))!["recovery"]!.AsArray()
+            .Single(item => item!["id"]!.GetValue<string>() == "return-western")!["pages"]!.AsArray();
+        var month = period.Half == 1 ? 4 : 10;
+        foreach (var page in pages)
+            // The dates stand in the day headings (4/1) and in the two notes (4月1日).
+            page!["draw"] = page["draw"]!.GetValue<string>().Replace("W\t2026年度", $"W\t{period.SchoolYear}年度", StringComparison.Ordinal)
+                .Replace("W\t4/", $"W\t{month}/", StringComparison.Ordinal).Replace("W\t4月", $"W\t{month}月", StringComparison.Ordinal);
+        return [.. pages.Select(page => Page(page!))];
+    }
 
     /// <summary>Replays the exporter's drawing commands: W writes one glyph per character, L draws one rule.</summary>
     public static PdfPageLayout Page(JsonNode page)

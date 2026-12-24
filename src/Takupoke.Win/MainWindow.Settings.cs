@@ -22,7 +22,6 @@ public sealed partial class MainWindow
             SettingsRow(Tr("学校行事"), () => OpenPage("events"), "settings-events"),
             SettingsRow(Tr("リンク・名称・授業時刻"), () => OpenPage("account"), "settings-account",
                 _model.RevisionFailures.Count > 0 ? Tr("要確認") : _model.Revisions.Values.Any(value => value.Changed) ? Tr("更新あり") : null)));
-        Add(SettingsSectionTitle(Tr("表示と操作")));
         var initialMainColor = _model.Preferences.MainColor;
         var mainColor = PreferenceControl(new ComboBox { MinWidth = 155 });
         foreach (var key in UserPreferences.MainColors) mainColor.Items.Add(new ComboBoxItem { Content = UserPreferences.MainColorLabel(key), Tag = key });
@@ -49,11 +48,11 @@ public sealed partial class MainWindow
         BindPreferenceSelection(language, _model.Preferences.Language,
             () => language.SelectedItem is ComboBoxItem { Tag: string value } ? (true, value) : (false, ""),
             (current, value) => current with { Language = value });
-        var opening = PreferenceControl(new ComboBox { MinWidth = 155, ItemsSource = new[] { Tr("アプリ内で開く"), Tr("既定のブラウザ") }, SelectedIndex = (int)_model.Preferences.OpeningMode });
+        var opening = PreferenceControl(new ComboBox { MinWidth = 155, ItemsSource = new[] { Tr("既定のブラウザ"), Tr("アプリ内で開く") }, SelectedIndex = _model.Preferences.OpeningMode == LinkOpeningMode.External ? 0 : 1 });
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(opening, "link-opening-mode");
         BindPreferenceSelection(opening, opening.SelectedIndex,
             () => (opening.SelectedIndex is >= 0 and <= 1, opening.SelectedIndex),
-            (current, value) => current with { OpeningMode = (LinkOpeningMode)value });
+            (current, value) => current with { OpeningMode = value == 0 ? LinkOpeningMode.External : LinkOpeningMode.InApp });
         var department = PreferenceControl(new ComboBox { MinWidth = 155 });
         department.Items.Add(new ComboBoxItem { Content = Tr("学科を選択しない"), Tag = "" });
         foreach (var (id, name) in SyllabusLookup.Departments) department.Items.Add(new ComboBoxItem { Content = name, Tag = id });
@@ -62,13 +61,17 @@ public sealed partial class MainWindow
         BindPreferenceSelection(department, _model.Preferences.SyllabusDepartment,
             () => department.SelectedItem is ComboBoxItem { Tag: string id } ? (true, id) : (false, ""),
             (current, value) => current with { SyllabusDepartment = value });
+        Add(SettingsSectionTitle(Tr("時間割・学習")));
         Add(SettingsGroup(
             SettingsRow(Tr("クラス"), ChooseClasses, "settings-class", _model.Preferences.SelectedClasses.Length == 0 ? Tr("未選択") : string.Join(Tr("・"), _model.Preferences.SelectedClasses.Select(ClassSelection.Display))),
             SettingsRow(Tr("カウントダウン"), OpenCountdownList, "settings-countdown", icon: "clock"),
             SettingsRow(Tr("個人予定"), () => { _personalError = null; return OpenPage("personal"); }, "settings-personal", PersonalSummary, icon: "person"),
-            SettingsRow(Tr("通知・バックグラウンド"), () => OpenPage("notifications"), "settings-notifications"), SettingField(Tr("シラバスの学科"), department),
-            SettingField(Tr("表示言語"), language), SettingField(Tr("メインカラー"), mainColor), SettingField(Tr("リンクの開き方"), opening)));
+            SettingField(Tr("シラバスの学科"), department)));
         Add(SettingsSectionTitle(Tr("PDFの復旧"))); Add(PdfRecoverySetting());
+        Add(SettingsSectionTitle(Tr("アプリ設定")));
+        Add(SettingsGroup(
+            SettingsRow(Tr("通知・バックグラウンド"), () => OpenPage("notifications"), "settings-notifications"),
+            SettingField(Tr("メインカラー"), mainColor), SettingField(Tr("リンクの開き方"), opening), SettingField(Tr("表示言語"), language)));
         Add(SettingsSectionTitle(Tr("サポート")));
         Add(SettingsGroup(SettingsRow(Tr("初期設定"), InitialSetup, "settings-setup"),
             SettingsRow(Tr("使い方"), () => OpenPage("help"), "settings-help"),
@@ -148,17 +151,6 @@ public sealed partial class MainWindow
     private void BuildMaterials()
     {
         TitleText(Tr("時間割ファイル"), "page-materials"); BackToSettings();
-        foreach (var kind in Enum.GetValues<MaterialKind>()) Add(MaterialCard(kind));
-        var year = PreferenceControl(new TextBox { Header = Tr("学校年度"), Text = _schoolYearDraft ?? _model.Preferences.DefaultSchoolYear ?? "", PlaceholderText = Trf($"{_model.Today.SchoolYear()}（自動）"), MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Stretch });
-        AutomationProperties.SetAutomationId(year, "materials-school-year");
-        year.TextChanged += (_, _) => SetSchoolYearDraft(year.Text);
-        var saveYear = Button(Tr("年度を保存"), async () =>
-        {
-            if (year.Text.Trim().Length > 0 && (!int.TryParse(year.Text, out var value) || value is < 1900 or > 9998)) { await Message(Tr("年度を確認してください"), Tr("1900〜9998の学校年度を入力してください。")); return; }
-            var selectedYear = year.Text.Trim();
-            await SaveSchoolYearAsync(selectedYear);
-        });
-        Add(Card(Panel(SettingsSectionTitle(Tr("年のない変更日を補完")), SettingsDescription(Tr("空欄は現在の年度。1〜3月は翌年扱い。変更後は再解析してください。")), SettingInput(year), saveYear)));
         var stop = Button(Tr("自動確認を中止"), () => { _model.SuspendAutomaticRefresh(); Render(); return Task.CompletedTask; }, "suspend-automatic-refresh");
         stop.IsEnabled = !_model.AutomaticRefreshPaused;
         var updates = Panel(SettingsSectionTitle(Tr("資料の更新確認")),
@@ -171,13 +163,21 @@ public sealed partial class MainWindow
             AutomationProperties.SetAutomationId(paused, "automatic-refresh-paused"); updates.Children.Add(paused);
         }
         Add(Card(updates));
+        foreach (var kind in Enum.GetValues<MaterialKind>()) Add(MaterialCard(kind));
+        var year = PreferenceControl(new TextBox { Header = Tr("学校年度"), Text = _schoolYearDraft ?? _model.Preferences.DefaultSchoolYear ?? "", PlaceholderText = Trf($"{_model.Today.SchoolYear()}（自動）"), MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Stretch });
+        AutomationProperties.SetAutomationId(year, "materials-school-year");
+        year.TextChanged += (_, _) => SetSchoolYearDraft(year.Text);
+        var saveYear = Button(Tr("年度を保存"), async () =>
+        {
+            if (year.Text.Trim().Length > 0 && (!int.TryParse(year.Text, out var value) || value is < 1900 or > 9998)) { await Message(Tr("年度を確認してください"), Tr("1900〜9998の学校年度を入力してください。")); return; }
+            var selectedYear = year.Text.Trim();
+            await SaveSchoolYearAsync(selectedYear);
+        });
+        Add(Card(Panel(SettingsSectionTitle(Tr("年のない変更日を補完")), SettingsDescription(Tr("空欄は現在の年度。1〜3月は翌年扱い。変更後は再解析してください。")), SettingInput(year), saveYear)));
     }
     private void BuildEventsSettings()
     {
         TitleText(Tr("学校行事"), "page-events"); BackToSettings();
-        if (_model.EventsWarning is { } eventWarning) Add(Card(Text(eventWarning)));
-        if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
-        if (_model.EventStorageMessage is { } storageFailure) Add(Card(Text(storageFailure)));
         var eventsYear = OperationControl(new NumberBox { Header = Tr("学校年度"), Minimum = 1900, Maximum = 9998, Value = _eventsYearDraft ?? _model.Today.SchoolYear(), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Stretch });
         if (_eventsYearTextDraft is { } yearText) eventsYear.Text = yearText;
         eventsYear.RegisterPropertyChangedCallback(NumberBox.TextProperty, (_, _) => _eventsYearTextDraft = eventsYear.Text);
@@ -185,6 +185,9 @@ public sealed partial class MainWindow
         eventsYear.ValueChanged += (_, _) => _eventsYearDraft = eventsYear.Value;
         Add(Card(Panel(SettingsSectionTitle(Tr("行事データを取得")), SettingInput(eventsYear),
             OperationButton(Tr("選んだ年度の行事を取得"), () => _model.FetchEventsAsync(double.IsNaN(eventsYear.Value) ? _model.Today.SchoolYear() : (int)eventsYear.Value), "fetch-events"))));
+        if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
+        if (_model.EventsWarning is { } eventWarning) Add(Card(Text(eventWarning)));
+        if (_model.EventStorageMessage is { } storageFailure) Add(Card(Text(storageFailure)));
         Add(SettingsSectionTitle(Tr("保存済みの年度")));
         if (_model.SavedEventYears.Count == 0) Add(Card(SettingsDescription(Tr("行事データをまだ取得していません。上で学校年度を選んで取得してください。"))));
         else
@@ -202,14 +205,14 @@ public sealed partial class MainWindow
     private void BuildNotificationSettings()
     {
         TitleText(Tr("通知・バックグラウンド"), "page-notifications"); BackToSettings();
-        Add(Card(Panel(SettingsSectionTitle(Tr("通知の状態")), SettingsDescription(_model.NotificationStatus))));
-        if (_model.PlatformPreferenceMessage is { } platformWarning) Add(Card(SettingsDescription(platformWarning)));
         var changes = PreferenceControl(Switch(Tr("時間割変更"), _model.Preferences.NotifyChanges));
         BindPreferenceToggle(changes, current => current.NotifyChanges, (current, enabled) => current with { NotifyChanges = enabled, NotificationsSetupCompleted = true });
         var special = PreferenceControl(Switch(Tr("試験・返却"), _model.Preferences.NotifySpecials));
         BindPreferenceToggle(special, current => current.NotifySpecials, (current, enabled) => current with { NotifySpecials = enabled, NotificationsSetupCompleted = true });
         Add(Card(Panel(SettingsSectionTitle(Tr("通知する更新")), changes, special,
             SettingsDescription(Tr("時間割に表示していない変更は通知しません。「時間割変更を反映」がオフの間は、時間割変更の通知も届きません。")))));
+        Add(Card(Panel(SettingsSectionTitle(Tr("通知の状態")), SettingsDescription(_model.NotificationStatus))));
+        if (_model.PlatformPreferenceMessage is { } platformWarning) Add(Card(SettingsDescription(platformWarning)));
         Add(SettingsSectionTitle(Tr("バックグラウンド")));
         var tray = Switch(Tr("通知領域に常駐"), _model.Preferences.KeepInTray, _desktop is not null);
         BindPreferenceToggle(tray, current => current.KeepInTray, (current, enabled) => current with { KeepInTray = enabled },
@@ -227,14 +230,15 @@ public sealed partial class MainWindow
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? Tr("開発版");
         Add(Card(Panel(SettingsSectionTitle(Tr("たくポケ")), Text(Tr("香川高専詫間キャンパスの学生向けに個人が開発・運営する非公式アプリです。")),
             SettingsDescription(Trf($"バージョン：{version}\nビルド：{System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "—"}")))));
-        Add(SettingsSectionTitle(Tr("規約とライセンス")));
+        Add(SettingsSectionTitle(Tr("規約・プライバシー")));
         Add(SettingsGroup(
             SettingsRow(Tr("利用規約"), () => ShowProductDocument(Tr("利用規約"), Path.Combine("Legal", "terms.txt")), "about-terms"),
             SettingsRow(Tr("プライバシーポリシー"), () => ShowProductDocument(Tr("プライバシーポリシー"), Path.Combine("Legal", "privacy.txt")), "about-privacy"),
             SettingsRow(Tr("たくにん利用規約"), () => OpenBrowser(new("https://takuma-gakunin.n624.jp/terms"), Tr("たくにん利用規約")), "about-takunin-terms"),
-            SettingsRow(Tr("たくにんプライバシーポリシー"), () => OpenBrowser(new("https://takuma-gakunin.n624.jp/privacy"), Tr("たくにんプライバシーポリシー")), "about-takunin-privacy"),
-            SettingsRow(Tr("依存ライブラリのライセンス"), () => OpenPage("licenses"), "about-licenses")));
-        Add(SettingsSectionTitle(Tr("開発とサポート")));
+            SettingsRow(Tr("たくにんプライバシーポリシー"), () => OpenBrowser(new("https://takuma-gakunin.n624.jp/privacy"), Tr("たくにんプライバシーポリシー")), "about-takunin-privacy")));
+        Add(SettingsSectionTitle(Tr("ライセンス")));
+        Add(SettingsGroup(SettingsRow(Tr("依存ライブラリのライセンス"), () => OpenPage("licenses"), "about-licenses")));
+        Add(SettingsSectionTitle(Tr("問い合わせ・配布")));
         Add(SettingsGroup(
             SettingsRow(Tr("ソースコード"), () => OpenBrowser(new("https://github.com/n624-dev/takupoke-win"), Tr("ソースコード")), "about-source"),
             SettingsRow(Tr("問い合わせ"), async () => { if (!await Windows.System.Launcher.LaunchUriAsync(new("mailto:takupoke@n624.jp"))) await Message(Tr("メールアプリを開けませんでした"), Tr("メールアプリから takupoke@n624.jp へお問い合わせください。")); }, "about-contact"),

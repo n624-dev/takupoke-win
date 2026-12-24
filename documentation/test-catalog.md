@@ -39,8 +39,8 @@ CIはpushのbefore、PRのbase、手動実行ではHEADの親を比較する。
 | [日本語・英語の表示・日時の表記・訳の不足](test-catalog/localization.md) | 16 | Linux／Windows .NET・Python（画面の表示はWindows限定） |
 | [時間割・授業名・時刻・日付](test-catalog/timetable.md) | 52 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [Strict PDF・文字・罫線・試験・返却](test-catalog/pdf.md) | 54 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [PDFの復旧・原文検証・採用](test-catalog/pdf-recovery.md) | 13 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [PDFの復旧・原文検証・採用](test-catalog/pdf-recovery.md) | 14 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [固定iOS参照・独立期待値](test-catalog/parity.md) | 36 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [WinUI画面・行選択・表示領域・実操作・再起動](test-catalog/app-ui.md) | 52 | Windows WinUI x64。Linuxクロスビルドは操作成功に数えない |
+| [WinUI画面・行選択・表示領域・実操作・再起動](test-catalog/app-ui.md) | 53 | Windows WinUI x64。Linuxクロスビルドは操作成功に数えない |
 | [配布パッケージ・ライセンス・公開情報](test-catalog/release.md) | 22 | Linux Python／Windows包装・導入検証 |
 | [テスト一覧・対象検索・宣言整合性・CI接続](test-catalog/test-catalog.md) | 14 | Linux Python（隔離Gitリポジトリ） |

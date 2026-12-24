@@ -1,7 +1,7 @@
 # PDFの復旧・原文検証・採用
 
 対応関係・宣言名・実行方法のSHA-256：
-`fd6e60fd731af538f9e44fc769fa08ad6ba1f1e852884f0e606144a0c775422f`
+`437b7334b9c72e5931b03771a05a57c4353ec6ddf2518eca15856ed82ba7334e`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -36,6 +36,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/RecoveryAdoptionTests.cs](../../tests/Takupoke.Integration.Tests/RecoveryAdoptionTests.cs)
 
+- `PagesDatedInTheCurrentHalfAreRecoveredAndOthersAreNot`
 - `AdoptedResultIsUsedAndKeptWhileTheSameFileIsSelected`
 - `AlteredAdoptionIsNotUsedAgain`
 - `RefusesWithoutConsentOutsideThePeriodOrAfterAnyChange`

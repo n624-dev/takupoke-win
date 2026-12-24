@@ -32,7 +32,7 @@ public sealed partial class MainWindow
         TitleText(AppViewModel.MaterialLabel(kind), "page-material-" + kind);
         Add(IconButton(Tr("時間割ファイルに戻る"), "back", () => OpenPage("materials"), "back-materials"));
         var snapshot = _model.Materials.GetValueOrDefault(kind); var source = snapshot?.Source; var analysis = snapshot?.Analysis;
-        var attempts = Panel(SettingsSectionTitle(Tr("取得と解析の状況")));
+        var attempts = Panel(SettingsSectionTitle(Tr("取得と解析の状況"))); var actions = Panel(SettingsSectionTitle(Tr("操作")));
         if (snapshot?.AcquisitionAttempt is { } acquisition)
             attempts.Children.Add(DataField(Tr("直近の確認"), Trf($"{DisplayDateTime(acquisition.At)}・{(acquisition.Failure is { } reason ? Trf($"失敗しました。{Tr(reason)}") : Tr("確認しました"))}")));
         if (snapshot?.ParseAttempt is { } attempt)
@@ -41,23 +41,24 @@ public sealed partial class MainWindow
                 ? failure.StartsWith('P') ? Tr(new PdfParseException(failure, attempt.Page, attempt.Cell).Message) : Tr(failure) : Tr("解析済み")));
         }
         if (source is null) attempts.Children.Add(SettingsDescription(Tr("未選択")));
-        attempts.Children.Add(OperationButton(source is null ? Tr("資料を選択") : Tr("資料を選び直す"), () => SelectMaterial(kind), "select-material-" + kind));
-        if (source is not null)
-        {
-            attempts.Children.Add(OperationButton(Tr("このファイルの更新を確認"), () => _model.CheckFileAsync(kind), "check-file-" + kind));
-            if (_model.SingleFileCheck(kind) is { } check) AddFileCheck(attempts, check, "single-file-check");
-            attempts.Children.Add(OperationButton(Tr("保存した原本を再解析"), () => _model.ReparseAsync(kind), "reparse-" + kind));
-            if (kind == MaterialKind.Changes) attempts.Children.Add(OperationButton(Tr("内容を確認・修正"), EditChanges, "edit-changes"));
-            else attempts.Children.Add(Button(Tr("保存済みのPDFを見る"), () => ShowPdf(kind, false), "view-pdf-" + kind));
-        }
-        if ((kind is MaterialKind.Exam or MaterialKind.ExamReturn) && (source is not null || snapshot?.Damaged == true))
-            attempts.Children.Add(OperationButton(Tr("選択を解除"), () => RemoveMaterial(kind), "remove-material-" + kind));
         Add(Card(attempts));
         if (kind != MaterialKind.Changes && source is not null) AddPdfRecoveryEntry(kind, snapshot?.ParseAttempt?.Failure);
         if (source is not null)
             Add(Card(Panel(SettingsSectionTitle(Tr("ファイル情報")), DataField(Tr("ファイル名"), source.OriginalName), DataField(Tr("サイズ"), Trf($"{source.ByteCount:N0}バイト")),
                 DataField(Tr("最終取得"), DisplayDateTime(source.AcquiredAt)), DataField(Tr("最終確認成功"), DisplayDateTime(source.LastCheckedAt)),
                 DataField(Tr("元ファイルの更新"), source.SourceModifiedAt is { } modified ? DisplayDateTime(modified) : Tr("未確認")))));
+        if (source is not null)
+        {
+            actions.Children.Add(OperationButton(Tr("このファイルの更新を確認"), () => _model.CheckFileAsync(kind), "check-file-" + kind));
+            if (_model.SingleFileCheck(kind) is { } check) AddFileCheck(actions, check, "single-file-check");
+            if (kind == MaterialKind.Changes) actions.Children.Add(OperationButton(Tr("内容を確認・修正"), EditChanges, "edit-changes"));
+            actions.Children.Add(OperationButton(Tr("保存した原本を再解析"), () => _model.ReparseAsync(kind), "reparse-" + kind));
+            if (kind != MaterialKind.Changes) actions.Children.Add(Button(Tr("保存済みのPDFを見る"), () => ShowPdf(kind, false), "view-pdf-" + kind));
+        }
+        actions.Children.Add(OperationButton(source is null ? Tr("資料を選択") : Tr("資料を選び直す"), () => SelectMaterial(kind), "select-material-" + kind));
+        if ((kind is MaterialKind.Exam or MaterialKind.ExamReturn) && (source is not null || snapshot?.Damaged == true))
+            actions.Children.Add(OperationButton(Tr("選択を解除"), () => RemoveMaterial(kind), "remove-material-" + kind));
+        Add(Card(actions));
         var results = Panel(SettingsSectionTitle(Tr("保存済みの解析結果")));
         if (analysis is null)
         {
@@ -100,19 +101,6 @@ public sealed partial class MainWindow
     {
         TitleText(Tr("リンク・名称・授業時刻"), "page-account"); BackToSettings();
         if (_model.PlatformMessage is { } platformMessage) Add(Card(Panel(SettingsSectionTitle(Tr("認証の準備を確認してください")), Text(platformMessage))));
-        foreach (var kind in Enum.GetValues<DataSet>())
-        {
-            var failure = _model.SharedUpdateResults.FirstOrDefault(result => result.Kind == kind)?.Failure ?? (_model.RevisionFailures.TryGetValue(kind, out var revisionFailure) ? revisionFailure : (ApiFailure?)null);
-            var state = _model.SharedStatus(kind); var status = Text(state.Title); status.Foreground = ToneBrush(state.Tone);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(status, "shared-status-" + kind);
-            var panel = Panel(SettingsSectionTitle(AppViewModel.DataSetTitle(kind)), status,
-                Button(Tr("詳細を見る"), () => SharedDetails(kind), "shared-details-" + kind));
-            if (_model.RevisionCheckedAt(kind) is { } confirmed) panel.Children.Add(DataField(Tr("最終確認成功"), DisplayDateTime(confirmed)));
-            if (_model.DamagedData.Contains(kind) && state.Detail is { } damaged) panel.Children.Add(Text(damaged));
-            if (failure is { } value) panel.Children.Add(Text(Tr(new ApiException(value).Message)));
-            Add(Card(panel));
-        }
-        if (_model.SharedUpdateMessage is { } message) { var error = Text(message); error.Foreground = WarningBrush; Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(error, "account-update-error"); Add(error); }
         var note = SettingsDescription("");
         var update = OperationButton(Tr("更新を確認・取得"), () => _model.UpdateSharedAsync(_selectedData.ToArray()), "update-account");
         void Selected()
@@ -130,6 +118,20 @@ public sealed partial class MainWindow
             choice.Children.Add(check);
         }
         Selected(); choice.Children.Add(note); choice.Children.Add(update); Add(Card(choice));
+        Add(SettingsSectionTitle(Tr("データ")));
+        foreach (var kind in Enum.GetValues<DataSet>())
+        {
+            var failure = _model.SharedUpdateResults.FirstOrDefault(result => result.Kind == kind)?.Failure ?? (_model.RevisionFailures.TryGetValue(kind, out var revisionFailure) ? revisionFailure : (ApiFailure?)null);
+            var state = _model.SharedStatus(kind); var status = Text(state.Title); status.Foreground = ToneBrush(state.Tone);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(status, "shared-status-" + kind);
+            var panel = Panel(SettingsSectionTitle(AppViewModel.DataSetTitle(kind)), status,
+                Button(Tr("詳細を見る"), () => SharedDetails(kind), "shared-details-" + kind));
+            if (_model.RevisionCheckedAt(kind) is { } confirmed) panel.Children.Add(DataField(Tr("最終確認成功"), DisplayDateTime(confirmed)));
+            if (_model.DamagedData.Contains(kind) && state.Detail is { } damaged) panel.Children.Add(Text(damaged));
+            if (failure is { } value) panel.Children.Add(Text(Tr(new ApiException(value).Message)));
+            Add(Card(panel));
+        }
+        if (_model.SharedUpdateMessage is { } message) { var error = Text(message); error.Foreground = WarningBrush; Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(error, "account-update-error"); Add(error); }
     }
     private Task SharedDetails(DataSet kind)
     {

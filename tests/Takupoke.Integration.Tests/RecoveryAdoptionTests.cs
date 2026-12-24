@@ -53,6 +53,25 @@ public sealed class RecoveryAdoptionTests : IDisposable
         db.Open(); using var run = db.CreateCommand(); run.CommandText = command; run.ExecuteNonQuery();
     }
 
+    [Theory]
+    [InlineData("2026-04-06", 2026, "2026-04-01")]
+    [InlineData("2026-12-24", 2026, "2026-10-01")]
+    [InlineData("2027-02-01", 2026, "2026-10-01")]
+    [InlineData("2027-05-01", 2027, "2027-04-01")]
+    public async Task PagesDatedInTheCurrentHalfAreRecoveredAndOthersAreNot(string today, int year, string first)
+    {
+        _clock.Now = DateTimeOffset.Parse(today + "T12:00:00+09:00"); var period = SchoolDataPeriod.FromInstant(_clock.Now);
+        await using var store = Store(); var coordinator = Coordinator(store);
+        await File.WriteAllBytesAsync(_file, FictionalTimetablePdf.MakeSpecial(Fixtures, FictionalPdfPages.RefusedReturn(Fixtures, period)));
+        Assert.False((await coordinator.SelectAsync(Kind, _file, year)).Parsed);
+        Assert.Equal(first, (await coordinator.RecoverAsync(Kind, () => true)).Document.Days[0]);
+
+        var other = SchoolDataPeriod.FromInstant(_clock.Now.AddMonths(6));
+        await File.WriteAllBytesAsync(_file, FictionalTimetablePdf.MakeSpecial(Fixtures, FictionalPdfPages.RefusedReturn(Fixtures, other)));
+        Assert.False((await coordinator.SelectAsync(Kind, _file, year)).Parsed);
+        Assert.Equal(RecoveryCode.DifferentPeriod, await Refusal(() => coordinator.RecoverAsync(Kind, () => true)));
+    }
+
     [Fact]
     public async Task AdoptedResultIsUsedAndKeptWhileTheSameFileIsSelected()
     {

@@ -1,7 +1,7 @@
 # WinUI画面・行選択・表示領域・実操作・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`9eeaa75195659c4bd56adbd125cdbe1a2df088d7b7700c446cd9940c984e2859`
+`121d90da9804c2820a2627ee13e78440620d5fbbe3f3d08def71326881f0c2e3`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -135,6 +135,7 @@
 ## [tests/Takupoke.Win.UITests/Program.NewScreens.cs](../../tests/Takupoke.Win.UITests/Program.NewScreens.cs)
 
 - `CheckNewScreens`
+- `CheckDisplayOrder`
 - `CheckCountdown`
 - `CheckPersonalCalendar`
 - `CheckSyllabusAndDataSelection`

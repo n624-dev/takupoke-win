@@ -21,6 +21,7 @@ internal static partial class Program
             SeedAsync(root).GetAwaiter().GetResult();
             new PreferencesStore(root).SaveAsync(new() { SelectedClasses = ["3_IT"], SetupCompleted = true }).GetAwaiter().GetResult();
             Start(executable);
+            CheckDisplayOrder();
             CheckCountdown(executable);
             CheckPersonalCalendar(executable, root);
             CheckSyllabusAndDataSelection();
@@ -40,6 +41,24 @@ internal static partial class Program
             Stop(); Environment.SetEnvironmentVariable("TAKUPOKE_DATA_ROOT", originalRoot);
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    /// <summary>The controls follow each other on the page as they do on iOS; the accessibility tree has them in reading order.</summary>
+    private static void RequireOrder(string page, params string[] prefixes)
+    {
+        var ids = Identified("").Select(element => element.Current.AutomationId).ToArray();
+        var places = prefixes.Select(prefix => Array.FindIndex(ids, id => id.StartsWith(prefix, StringComparison.Ordinal))).ToArray();
+        Require(!places.Contains(-1) && places.SequenceEqual(places.Order()), page + " has the display order of iOS: " + string.Join(", ", prefixes.Zip(places)));
+    }
+    private static void CheckDisplayOrder()
+    {
+        Navigate("home"); RequireOrder("Home", "refresh-home", "home-timetable", "lesson-home-");
+        Navigate("timetable"); RequireOrder("Timetable", "timetable-classes", "timetable-week-picker", "timetable-display-options", "timetable-grid-scroller", "timetable-change-list");
+        Navigate("settings"); Capture("New-settings");
+        RequireOrder("Settings", "settings-status", "settings-materials", "settings-events", "settings-account", "settings-class", "settings-countdown", "settings-personal",
+            "syllabus-department", "use-pdf-recovery", "settings-notifications", "main-color", "link-opening-mode", "settings-setup", "settings-help", "settings-about");
+        OpenSetting("materials"); RequireOrder("Timetable files", "refresh-materials", "select-material-Timetable", "select-material-Changes", "select-material-Exam", "select-material-ExamReturn");
+        OpenSetting("account"); RequireOrder("Data", "select-data-Links", "update-account", "shared-details-Links", "shared-details-Mapping", "shared-details-Times", "shared-details-Syllabus");
     }
 
     private static void OpenSetting(string name)
@@ -88,7 +107,7 @@ internal static partial class Program
         Capture("New-countdown-list");
         Stop(); Start(executable);
         Wait(() => Find("countdown-home-card-0")?.Current.Name.Contains(name, StringComparison.Ordinal) == true, "Home shows the countdown after a restart");
-        Capture("New-home-countdown");
+        Capture("New-home-countdown"); RequireOrder("Home", "home-timetable", "lesson-home-", "countdown-all");
         Invoke("countdown-home-card-0");
         Wait(() => Find("page-countdown-item") is not null, "the countdown's details open from Home"); Capture("New-countdown-item");
         Invoke("countdown-delete"); Confirm();
@@ -208,11 +227,11 @@ internal static partial class Program
     }
     private static async Task PrepareRefusedPdfAsync(string root)
     {
-        var preferences = new PreferencesStore(root);
-        await preferences.SaveAsync((await preferences.LoadAsync()) with { DefaultSchoolYear = "2026" });
+        var period = SchoolDataPeriod.FromInstant(DateTimeOffset.UtcNow); var preferences = new PreferencesStore(root);
+        await preferences.SaveAsync((await preferences.LoadAsync()) with { DefaultSchoolYear = null });
         var path = Path.Combine(root, "fictional-return.pdf"); var fixtures = Path.Combine(AppContext.BaseDirectory, "fixtures");
-        await File.WriteAllBytesAsync(path, FictionalTimetablePdf.MakeSpecial(fixtures, FictionalPdfPages.Load(fixtures, "return-western")));
+        await File.WriteAllBytesAsync(path, FictionalTimetablePdf.MakeSpecial(fixtures, FictionalPdfPages.RefusedReturn(fixtures, period)));
         await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
-        Require(!(await new MaterialCoordinator(store, new(new WindowsFileIdentity())).SelectAsync(MaterialKind.ExamReturn, path, 2026)).Parsed, "The ordinary parser refuses the fictional PDF.");
+        Require(!(await new MaterialCoordinator(store, new(new WindowsFileIdentity())).SelectAsync(MaterialKind.ExamReturn, path, period.SchoolYear)).Parsed, "The ordinary parser refuses the fictional PDF.");
     }
 }

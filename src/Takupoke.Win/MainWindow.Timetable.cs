@@ -46,14 +46,6 @@ public sealed partial class MainWindow
     private void BuildTimetable()
     {
         TitleText(Tr("時間割"), "page-timetable");
-        AddMaterialWarnings();
-        if (_model.EventsWarning is { } eventWarning) Add(Card(Text(eventWarning)));
-        if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
-        if (_model.EventStorageMessage is { } storageFailure) Add(Card(Text(storageFailure)));
-        if (_model.NoticeMessage is { } notice)
-        {
-            var explanation = Text(notice); AutomationProperties.SetAutomationId(explanation, "timetable-notice-message"); Add(Card(explanation));
-        }
         var bounds = _model.Engine.ReachableWeeks(_model.NavigationAnchor, _model.Preferences.SelectedClasses);
         var start = _model.WeekStart;
         if (start < bounds.Lower) start = bounds.Lower; if (start > bounds.Upper) start = bounds.Upper; _model.WeekStart = start;
@@ -92,7 +84,17 @@ public sealed partial class MainWindow
         var displayLabel = Text(Tr("表示設定"), 15); displayLabel.IsTextSelectionEnabled = false;
         var displayOptions = new DropDownButton { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { FluentIcon("settings"), displayLabel } }, Flyout = displayMenu, MinHeight = 44, Padding = new Thickness(16, 10, 16, 10) };
         AutomationProperties.SetAutomationId(displayOptions, "timetable-display-options"); AutomationProperties.SetName(displayOptions, Tr("時間割の表示設定"));
-        var selectionRow = TimetableControlRow(classes, displayOptions); Add(Panel(weekRow, selectionRow));
+        displayOptions.HorizontalAlignment = HorizontalAlignment.Left; Add(Panel(classes, weekRow, displayOptions));
+        AddMaterialWarnings();
+        if (_model.EventsWarning is { } eventWarning) Add(Card(Text(eventWarning)));
+        if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
+        if (_model.EventStorageMessage is { } storageFailure) Add(Card(Text(storageFailure)));
+        if (_model.NoticeMessage is { } notice)
+        {
+            var explanation = Text(notice); AutomationProperties.SetAutomationId(explanation, "timetable-notice-message"); Add(Card(explanation));
+        }
+        if (_model.Data.Changes is null) Add(ScheduleNotice(Tr("時間割変更を表示できません"), Tr("時間割変更ファイルを選択して、状況を確認してください。"), Tr("時間割ファイルを開く"), "document", () => OpenPage("materials")));
+        if (Enumerable.Range(0, 7).Any(offset => !_model.SavedEventYears.Contains(start.AddDays(offset).SchoolYear()))) Add(ScheduleNotice(Tr("学校行事は未取得です"), "", Tr("学校行事を取得"), "calendar", () => OpenPage("events")));
         if (_model.Preferences.SelectedClasses.Length == 0) Add(ScheduleNotice(Tr("クラスが未選択です"), "", Tr("クラスを選択"), "people", ChooseClasses));
         else
         {
@@ -107,15 +109,13 @@ public sealed partial class MainWindow
             foreach (var item in weeklyEvents) events.Children.Add(ScheduleDetailRow(DateText.NumericWithWeekday(item.Day), DisplayText.FullWidthKana(string.Join(Tr("・"), item.Events.Select(e => e.Title)))));
             Add(Card(events));
         }
-        if (_model.Data.Changes is null) Add(ScheduleNotice(Tr("時間割変更を表示できません"), Tr("時間割変更ファイルを選択して、状況を確認してください。"), Tr("時間割ファイルを開く"), "document", () => OpenPage("materials")));
-        if (Enumerable.Range(0, 7).Any(offset => !_model.SavedEventYears.Contains(start.AddDays(offset).SchoolYear()))) Add(ScheduleNotice(Tr("学校行事は未取得です"), "", Tr("学校行事を取得"), "calendar", () => OpenPage("events")));
         var list = new StackPanel { Spacing = 16, Padding = new Thickness(16) };
         void AddChange(UIElement element) => list.Children.Add(element);
-        AddChange(IconButton(Tr("一覧のクラスを選択"), "people", () => ChooseClasses(changes: true), "timetable-change-classes"));
         var range = new ComboBox { Header = Tr("表示する期間"), ItemsSource = new[] { Tr("今日以降"), Tr("この週"), Tr("全件") }, SelectedIndex = (int)_model.Preferences.ChangeRange, HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(range, "timetable-change-range");
         BindPreferenceSelection(range, (int)_model.Preferences.ChangeRange, () => (range.SelectedIndex is >= 0 and <= 2, range.SelectedIndex),
             (current, value) => current with { ChangeRange = (ChangeRange)value }); AddChange(range);
+        AddChange(IconButton(Tr("一覧のクラスを選択"), "people", () => ChooseClasses(changes: true), "timetable-change-classes"));
         var selected = (_model.Preferences.ChangeClasses.Length > 0 ? _model.Preferences.ChangeClasses : _model.Preferences.SelectedClasses).ToHashSet();
         var parsedClasses = (_model.Data.Timetable?.Lessons.Select(l => l.ClassName) ?? []).Concat(ChangeClassNames()).ToHashSet();
         if (_model.Preferences.ChangeClasses.Any(cls => !parsedClasses.Contains(cls))) AddChange(Text(Tr("保存した対象クラスの一部は現在の資料にありません。選択は保持しています。")));
