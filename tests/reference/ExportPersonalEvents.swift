@@ -8,6 +8,7 @@ private struct SeededNumbers {
         return Int((state >> 33) % UInt64(limit))
     }
 }
+private func bounds(_ range: Range<Int>?) -> [Int] { range.map { [$0.lowerBound, $0.upperBound] } ?? [] }
 private func round6(_ value: CGFloat) -> Double { (Double(value) * 1_000_000).rounded() / 1_000_000 }
 
 func exportPersonalEventCases() -> [String: Any] {
@@ -87,8 +88,8 @@ func exportPersonalEventCases() -> [String: Any] {
                 PersonalEventDay.Item(event: event("e\(number)", "予定", .allDay(first: day, last: day)), minutes: numbers.next(20) == 0 ? nil : range)
             }
             days.append(.init(items: day, periods: periods, lessons: lessons))
-            dayValues.append(["items": day.map { $0.minutes.map { [$0.lowerBound, $0.upperBound] } ?? [] }, "periods": periods.map { $0.map { [$0.lowerBound, $0.upperBound] } ?? [] },
-                "lessons": lessons.map { [$0.rows.lowerBound, $0.rows.upperBound] + ($0.minutes.map { [$0.lowerBound, $0.upperBound] } ?? []) }])
+            dayValues.append(["items": day.map { bounds($0.minutes) }, "periods": periods.map { bounds($0) },
+                "lessons": lessons.map { [$0.rows.lowerBound, $0.rows.upperBound] as [Int] + bounds($0.minutes) }])
         }
         func boxes(_ value: [[PersonalEventGrid.Box]]) -> [[[Any]]] {
             value.map { $0.map { box in
@@ -108,5 +109,5 @@ func exportPersonalEventCases() -> [String: Any] {
                 "outlines": boxes(PersonalEventGrid.outlines(days: days, rowHeights: heights, spacing: spacing, scale: scale, style: style))])
         }
     }
-    return ["day": day.iso8601, "events": dayInputs, "items": dayExpected, "lesson": lesson.map { [$0.lowerBound, $0.upperBound] }, "grids": cases]
+    return ["day": day.iso8601, "events": dayInputs, "items": dayExpected, "lesson": lesson.map { [$0.lowerBound, $0.upperBound] as [Int] }, "grids": cases]
 }

@@ -19,3 +19,16 @@ final class MaterialLibrary {
         state.changeAnalysis = accepted
     }
 }
+
+/// Stops at a value the JSON writer refuses and tells where it is. Where any value is allowed, Swift for Apple systems
+/// has read a list of integers as an index path, so such lists state their type.
+func portable(_ value: Any, at path: String = "") -> Any {
+    switch value {
+    case is IndexPath, is IndexSet, is Date, is Data, is URL, is UUID: fatalError("Not a JSON value at \(path): \(type(of: value))")
+    case let object as [String: Any]: for (key, item) in object { _ = portable(item, at: path + "/" + key) }
+    case let list as [Any]: for (index, item) in list.enumerated() { _ = portable(item, at: path + "/\(index)") }
+    case is String, is NSNull, is Bool, is Int, is Double, is NSNumber: break
+    default: fatalError("Not a JSON value at \(path): \(type(of: value))")
+    }
+    return value
+}

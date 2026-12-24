@@ -117,7 +117,7 @@ func exportCountdownCases() -> [String: Any] {
             let reference: CountdownEventReference? = seed % 2 == 0 ? .init(year: 2032, eventID: "event-\(index)") : nil
             let fresh: Int? = reference == nil || seed % 5 == 0 ? nil : [-1, 0, 1][seed % 3]
             inputs.append(["id": id.uuidString, "state": name, "dates": null(item.map(json)), "home": preferences.showsOnHome, "lookahead": preferences.lookahead.rawValue,
-                "notifications": preferences.notifications, "reminders": preferences.reminders.map { [$0.daysBefore, $0.hour, $0.minute] },
+                "notifications": preferences.notifications, "reminders": preferences.reminders.map { [$0.daysBefore, $0.hour, $0.minute] as [Int] },
                 "event": null(reference?.eventID), "freshSeconds": null(fresh)])
             return CountdownCard(id: id, title: "架空予定\(index)", dates: item, preferences: preferences, availability: state, reference: reference,
                 publicSourceFreshUntil: fresh.map { now.addingTimeInterval(Double($0)) })

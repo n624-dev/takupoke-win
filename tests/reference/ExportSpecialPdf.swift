@@ -105,7 +105,7 @@ func exportSpecialPdfCases() throws -> [[String: Any]] {
                     for block in schedule.blocks(on: day, className: name, international: true) {
                         cards.append(["date": date, "className": name, "start": block.startPeriod, "end": block.endPeriod,
                                       "time": range(schedule.cardTime(block, on: day, className: name)),
-                                      "active": schedule.activityMinuteRanges(block, on: day, className: name).map { [$0.lowerBound, $0.upperBound] }.sorted { $0[0] < $1[0] }])
+                                      "active": schedule.activityMinuteRanges(block, on: day, className: name).map { [$0.lowerBound, $0.upperBound] as [Int] }.sorted { $0[0] < $1[0] }])
                     }
                 }
             }
