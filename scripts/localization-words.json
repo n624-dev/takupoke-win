@@ -1,0 +1,228 @@
+{
+ "src/Takupoke.Core/ChangeEditTable.Review.cs": [
+  "学 年",
+  "学年",
+  "学科・クラス",
+  "月日"
+ ],
+ "src/Takupoke.Core/ChangeEditorDraft.cs": [
+  "月日"
+ ],
+ "src/Takupoke.Core/ChangeEdits.cs": [
+  "^列[0-9]+\\z",
+  "曜",
+  "月日"
+ ],
+ "src/Takupoke.Core/ChangeNormalizer.cs": [
+  "(時限|限目|限)$",
+  "[,，、・･•·]",
+  "^([0-9]+)\\s*[～〜~-]\\s*([0-9]+)$",
+  "^\\s*(変更理由|理由)\\s*[:：]\\s*(?=\\S)",
+  "{0}行目：",
+  "メモ",
+  "全",
+  "場所",
+  "変更元",
+  "変更先",
+  "変更前科目",
+  "変更後科目",
+  "変更種別",
+  "学 年",
+  "学科・クラス",
+  "年",
+  "担任",
+  "担当",
+  "担当教員",
+  "教官",
+  "新科目",
+  "日",
+  "日月火水木金土",
+  "旧科目",
+  "時間",
+  "曜",
+  "更新日時",
+  "最終更新日時",
+  "月",
+  "月日",
+  "校時",
+  "理由",
+  "科目(担当教員)",
+  "科目・担当教員",
+  "種別",
+  "連絡",
+  "限"
+ ],
+ "src/Takupoke.Core/ChangeNoticeEvidence.cs": [
+  "学 年",
+  "学科・クラス"
+ ],
+ "src/Takupoke.Core/ChangeTargets.cs": [
+  "学 年",
+  "学科・クラス"
+ ],
+ "src/Takupoke.Core/ChangeTimestamp.cs": [
+  "^[0-9]{4}(?:[/-][0-9]{1,2}[/-][0-9]{1,2}|年[0-9]{1,2}月[0-9]{1,2}日)"
+ ],
+ "src/Takupoke.Core/DisplayText.cs": [
+  "[()（）]",
+  "{0}\n～\n{1}",
+  "゠",
+  "ヿ",
+  "留",
+  "ﾞ",
+  "ﾟ"
+ ],
+ "src/Takupoke.Core/LinkModels.cs": [
+  "日本語"
+ ],
+ "src/Takupoke.Core/MappingRules.cs": [
+  "留 ",
+  "（",
+  "）",
+  "，",
+  "："
+ ],
+ "src/Takupoke.Core/PersonalEvents.cs": [
+  "～"
+ ],
+ "src/Takupoke.Core/ScheduleModels.cs": [
+  "(時限|限目|限)$",
+  "〜",
+  "ー",
+  "限",
+  "－"
+ ],
+ "src/Takupoke.Core/ScheduleTimes.cs": [
+  "〜",
+  "～"
+ ],
+ "src/Takupoke.Core/StatusPresentation.cs": [
+  "0秒",
+  "分",
+  "日",
+  "時間",
+  "秒"
+ ],
+ "src/Takupoke.Infrastructure/Api/ApiPayloads.cs": [
+  "留 "
+ ],
+ "src/Takupoke.Infrastructure/Parsing/PdfLayout.cs": [
+  "PDFの{0}を確認できませんでした（{1}",
+  "、{0}ページ",
+  "、クラス位置{0}・曜日{1}・{2}限",
+  "・{0}行",
+  "）。正常な解析結果は保持しています。"
+ ],
+ "src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Special.cs": [
+  "\\A[1-8]コマ(?:目)?(?:\\([^\\r\\n]*\\))?\\z",
+  "^(?:[12]年|[1-5]-(?:[1-3]|[A-Z]{2}))$",
+  "{0}月{1}日~{2}日は通常の授業日どおりの授業時間",
+  "{0}月{1}日の時間割は以下のとおり",
+  "〜",
+  "全([0-9]{1,2})ページ",
+  "年",
+  "試験",
+  "返却",
+  "～"
+ ],
+ "src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.cs": [
+  "([1-8])[・･]([1-8])時限連続([0-9]{1,2}:[0-9]{2})[~〜]([0-9]{1,2}:[0-9]{2})",
+  "([1-8])時限目([0-9]{1,2}:[0-9]{2})[~〜]([0-9]{1,2}:[0-9]{2})",
+  "\\A([0-9]{1,2})月([0-9]{1,2})日(?:\\((?<weekday>[月火水木金土日])(?:曜日?)?\\)|(?<weekday>[月火水木金土日])(?:曜日?)?)?\\z",
+  "令和([0-9]{1,2})年度",
+  "月火水木金土日",
+  "･"
+ ],
+ "src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.cs": [
+  "月日"
+ ],
+ "src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Cells.cs": [
+  "／",
+  "：",
+  "･"
+ ],
+ "src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Clocks.cs": [
+  "([1-8](?:[・･][1-8]時限連続|時限目))([0-9]{1,2}:[0-9]{2})[~〜～]([0-9]{1,2}:[0-9]{2})",
+  "{0}月{1}日の時間割は以下のとおりです。",
+  "〜",
+  "通常の授業日どおりの授業時間",
+  "連続"
+ ],
+ "src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.cs": [
+  "\\A(?:[1-5][_-](?:[1-3]|CN|ES|IT)|[12]年)\\z",
+  "全([0-9]{1,2})ページ",
+  "年",
+  "曜",
+  "月",
+  "木",
+  "水",
+  "火",
+  "金"
+ ],
+ "src/Takupoke.Infrastructure/Recovery/RecoveryText.cs": [
+  "(?<!\\p{N})(?:令和[^年]*?|\\p{N}+)年度",
+  "令和",
+  "会場",
+  "場所",
+  "担当",
+  "担当教員",
+  "担当者",
+  "授業",
+  "授業名",
+  "授業教室",
+  "授業科目",
+  "教員名",
+  "教室名",
+  "教師",
+  "教師名",
+  "月火水木金土日",
+  "科目名",
+  "：",
+  "･"
+ ],
+ "src/Takupoke.Infrastructure/Recovery/RecoveryValidator.cs": [
+  "\\A(?:[01][0-9]|2[0-3]):[0-5][0-9]〜(?:[01][0-9]|2[0-3]):[0-5][0-9]\\z",
+  "\\A([0-9]{1,2}):([0-9]{1,2})〜([0-9]{1,2}):([0-9]{1,2})\\z",
+  "{0:00}:{1:00}〜{2:00}:{3:00}",
+  "{0}-{1}限",
+  "{0}〜{1}時限連続",
+  "{0}・{1}時限連続",
+  "{0}時限",
+  "{0}時限目",
+  "{0}月{1}日",
+  "{0}月{1}日の時間割は以下のとおり",
+  "{0}月{1}日の時間割は以下のとおり{2}月{3}日〜{4}日は通常の授業日どおりの授業時間",
+  "{0}月{1}日の時間割は以下のとおりです。",
+  "。",
+  "〜",
+  "です。",
+  "令和{0}年度",
+  "年",
+  "曜",
+  "月火水木金",
+  "第{0}時限",
+  "試験時刻",
+  "試験時間",
+  "／",
+  "･"
+ ],
+ "src/Takupoke.Win/MainWindow.Home.cs": [
+  "国"
+ ],
+ "src/Takupoke.Win/MainWindow.PersonalEvents.cs": [
+  "～"
+ ],
+ "src/Takupoke.Win/Platform/OfflineTestNetwork.cs": [
+  "別リンク",
+  "専門",
+  "必修",
+  "架空の別リンク",
+  "架空カテゴリ",
+  "架空学習リンク",
+  "架空学習リンク|かくうがくしゅうりんく|kakuugakushuurinku",
+  "架空科目A"
+ ],
+ "src/Takupoke.Win/ViewModels/AppViewModel.PersonalEvents.cs": [
+  "登録は変更していません。"
+ ]
+}

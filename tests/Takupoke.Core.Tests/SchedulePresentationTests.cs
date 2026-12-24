@@ -37,7 +37,7 @@ public sealed class SchedulePresentationTests
     }
 
     [Fact]
-    public void DisjointChangeDetailsFindOnlyRequestedOriginalsWithoutChangingGrid()
+    public void DisjointChangeAppliesToItsOwnPeriodsAndFindsTheirOriginals()
     {
         var change = Change() with { Period = "1,3" };
         var normal = new[] { Normal, Normal with { Period = 2 }, Normal with { Period = 3, Names = new("架空科目C") } };
@@ -45,8 +45,8 @@ public sealed class SchedulePresentationTests
         var presentation = new SchedulePresentation(data, Mapping);
         Assert.Equal([1, 3], presentation.NormalOriginals(change).Select(l => l.Period));
         Assert.Equal("架空科目A・架空科目C", presentation.BeforeSubject(change, detail: true));
-        Assert.Null(change.GridPeriods);
-        Assert.All(new[] { 1, 3 }, period => Assert.Empty(presentation.Engine(new()).Slot(Day, period, "1_CN").Changes));
+        Assert.All(new[] { 1, 3 }, period => Assert.Equal(change, Assert.Single(presentation.Engine(new()).Slot(Day, period, "1_CN").Changes)));
+        Assert.Empty(presentation.Engine(new()).Slot(Day, 2, "1_CN").Changes);
         foreach (var kind in new[] { MaterialKind.Exam, MaterialKind.ExamReturn })
         {
             var special = new SpecialAnalysis(kind, 2032, [Day.Iso()], ["1_CN"], new Dictionary<int, TimeRange>(),

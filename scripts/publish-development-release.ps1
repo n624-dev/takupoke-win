@@ -8,36 +8,49 @@ $tag = "v$Version"
 $runUrl = "https://github.com/$repo/actions/runs/$env:GITHUB_RUN_ID"
 $notes = Join-Path $env:TAKUPOKE_CI_TEMP 'release-notes.txt'
 @"
-Windowsでビルドせずに導入できる開発確認版です。初回正式版ではありません。
+## 新しくなったこと
 
-通常のIntel/AMD PCは takupoke-$Version-x64-Setup.exe、Windows on Armは takupoke-$Version-arm64-Setup.exe を実行してください。
-スタートメニューの「たくポケ」から起動できます。.NET・Windows App SDK・VCランタイムを同梱しています。
-WebView2 Runtimeが未導入の場合はセットアップがMicrosoftの公式インストーラーを実行します（通信が必要です）。
+- カウントダウンを追加しました。予定までの日数を表示し、通知もできます。
+- 個人予定を時間割とホームに表示できます。カレンダーの共有URLか.icsファイルを登録します。
+- 授業の詳細からシラバスを開けます。
+- 時間割変更の表示を見直し、読み取った内容をアプリで修正できるようにしました。
+- 読み取れなかった試験・返却PDFを復旧できる場合があります。結果を確認してから使えます。
+- サービスとデータの状況を確認する画面を追加し、取得するデータを選べるようにしました。
+- 英語表示に対応しました。
+- ホーム・時間割・設定などの並び順をiOS版に合わせました。
 
-今回の更新
-- 試験時間割PDFのページ数・掲載クラス数・日数が異なる場合の解析に対応しました。
-- ページの順番に頼らず見出しと罫線から対象を確認し、記載のないクラスや日付を空欄と区別して保存します。
-- 文字や罫線を切らない矩形クリップと、塗り罫線・背景の検査を修正しました。
-- 輪郭だけで描かれた文字や、塗りと輪郭の色が異なる文字への上塗りを正しく拒否します。
-- 解析に失敗した場合は前回の正常な結果を保持します。
+## 入れ方・更新のしかた
 
-未署名のためWindowsの警告や組織のポリシーで起動が制限される場合があります。
-学校アカウントでのログイン完了、実資料の解析、OneDrive同期、通知、ロック・復帰、アクセシビリティの実機確認は継続中です。
-自動更新は未実装です。更新時はアプリを完全に終了し、新しいSetup.exeを実行してください。
+1. 下のAssetsから、お使いのPCに合うファイルをダウンロードします。
+   - 通常のPC（Intel・AMD）：takupoke-$Version-x64-Setup.exe
+   - Windows on Arm：takupoke-$Version-arm64-Setup.exe
+2. すでに使っている場合は、アプリを「完全に終了」します。
+3. ダウンロードしたファイルを実行し、スタートメニューの「たくポケ」から起動します。
 
-ZIPは同梱ファイルを全て展開して takupoke.exe を起動します。Setup.exeを使う方法を推奨します。
-SHA256SUMS.txtで配布ファイルのハッシュを確認できます。
+自動では更新されません。新しい版が出たら、同じ手順で更新してください。
 
-ビルド元コミット: $env:GITHUB_SHA
-導入・フォルダー移行・再インストール・アンインストールと画面操作の自動確認: $runUrl
-ARM64はビルドと実行形式の確認を行い、ARM64実機での起動は未確認です。
+## 使う前に
+
+- 署名をしていないため、Windowsの警告が出たり、学校や会社のPCでは起動できなかったりする場合があります。
+- 次の動作は、実際の環境での確認が終わっていません：学校アカウントでのログイン、学校の資料の読み取りと復旧、Google・Outlookなどの個人予定、OneDriveとの同期、通知、ロックからの復帰、読み上げなどの補助機能。
+- Windows on Arm版は、実機での起動を確認していません。
+- 重要な予定は、学校の公式案内や元の資料で確認してください。
+- プライバシーポリシーを更新しました。設定の「このアプリについて」から確認できます。
+
+## 補足
+
+- WebView2 Runtimeがない場合は、セットアップがMicrosoftの公式インストーラーを実行します（通信が必要です）。ほかに必要なものは同梱しています。
+- ZIP版は、すべて展開してから takupoke.exe を起動します。通常はSetup.exeを使ってください。
+- 配布ファイルのハッシュ：SHA256SUMS.txt
+- ビルド元コミット：$env:GITHUB_SHA
+- 自動確認の記録：$runUrl
 "@ | Set-Content -LiteralPath $notes -Encoding utf8
 $assets = @(Get-ChildItem -LiteralPath (Join-Path $env:TAKUPOKE_CI_TEMP 'release-assets') -File | Select-Object -ExpandProperty FullName)
 if ($assets.Count -ne 6) { throw 'Unexpected release asset count.' }
 gh release view $tag --repo $repo *> $null
 if ($LASTEXITCODE -eq 0) { throw 'This release version already exists; published assets will not be replaced.' }
 try {
-    gh release create $tag @assets --repo $repo --target $env:GITHUB_SHA --draft --prerelease=false --title "たくポケ $Version（開発確認版）" --notes-file $notes
+    gh release create $tag @assets --repo $repo --target $env:GITHUB_SHA --draft --prerelease=false --title "たくポケ $Version" --notes-file $notes
     if ($LASTEXITCODE -ne 0) { throw 'Creating the development release failed.' }
     gh release edit $tag --repo $repo --draft=false --prerelease=false --latest
     if ($LASTEXITCODE -ne 0) { throw 'Publishing the development release failed.' }

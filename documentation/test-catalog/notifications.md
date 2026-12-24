@@ -1,7 +1,7 @@
 # 通知・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`0da381a00c0698e9713dbcaf5fb8b462c8ecfb022dae76393f10e967d7338329`
+`370350713c8d41eebb43876abbbab9df041c9f5a1d06345345935c267cf0e58a`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -18,10 +18,21 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - [tests/Takupoke.Platform.Tests/Takupoke.Platform.Tests.csproj](../../tests/Takupoke.Platform.Tests/Takupoke.Platform.Tests.csproj)
 - [tests/Takupoke.Platform.Tests/NotificationApiFakes.cs](../../tests/Takupoke.Platform.Tests/NotificationApiFakes.cs)
 - [src/Takupoke.Win/Platform/WindowsNotifications.cs](../../src/Takupoke.Win/Platform/WindowsNotifications.cs)
+- [src/Takupoke.Core/ScheduleNotice.cs](../../src/Takupoke.Core/ScheduleNotice.cs)
+- [src/Takupoke.Win/ViewModels/AppViewModel.Notice.cs](../../src/Takupoke.Win/ViewModels/AppViewModel.Notice.cs)
+- [src/Takupoke.Core/ChangeNoticeEvidence.cs](../../src/Takupoke.Core/ChangeNoticeEvidence.cs)
 
 ## [tests/Takupoke.Core.Tests/NotificationDiffTests.cs](../../tests/Takupoke.Core.Tests/NotificationDiffTests.cs)
 
 - `InitialImportSavesBaselineWithoutNotification`
+- `SavingACorrectionIsNoNewsAndDropsOnlyTheUnsentNoticeAboutTheReplacedRow`
+- `ANewFileAnnouncesOnlyWhatTheSchoolChanged`
+- `ARowTheUserTookBackIsNotAnnouncedAsRemoved`
+- `ChangesHiddenFromTheTimetableAreNotAnnouncedAndSettingsAloneNeverAnnounceThem`
+- `NewNameRulesNeitherAnnounceUnchangedRowsNorTrustVisibilityJudgedByTheOldOnes`
+- `AnUnsentNoticeIsJudgedAgainByWhatIsShownNow`
+- `ABaselineSavedBeforeVisibilityWasRecordedStillAnnouncesWithdrawals`
+- `AWholeSemesterOfConnectedRowsIsCountedQuickly`
 - `ReorderingDuplicatesAndClassSelectionAloneDoNotNotify`
 - `ChangedSameSlotCountsOnceAndIgnoresPastOrOtherClasses`
 - `OnlySuccessfulSpecialAnalysisDigestsAreComparedAndDisabledKindsClearPending`
@@ -29,6 +40,9 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `LegacyChangeNoticeIsDiscardedButComparisonBaselineRemainsUsable`
 - `UnsentSlotsAccumulateWithoutCountingRepeatedUpdatesToTheSameSlotTwice`
 - `PartialStartupPreservesPersistedPendingButConfirmedAbsenceInvalidatesIt`
+- `OneWorkbookRowForSeveralClassesCountsAsOneChange`
+- `UnconfirmedPlacesAndRowsKeptFromAnEarlierFileDoNotNotify`
+- `AnAppUpdateThatReadsTheSameFileDifferentlyDoesNotNotify`
 
 ## [tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs](../../tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs)
 
@@ -39,6 +53,8 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `OsPermissionDisabledUpdatesBaselineAndClearsPendingAndDelivered`
 - `CancellationAfterOsAcceptsDoesNotLeaveNoticePending`
 - `FailedChangeSendIsDiscardedAfterClassSwitchOrTheTargetDayPasses`
+- `AVisibleChangeIsSentWithItsDaysAndAHiddenOneIsNot`
+- `RemovingASpecialMaterialWithdrawsItsDeliveredNotice`
 - `RetryRecountsOnlyRemainingSelectedSlotsAndUsesTheOriginalOsTag`
 - `LegacyChangeNoticeWithoutTargetsIsDiscardedAndDoesNotBreakNewNotifications`
 - `FailedSpecialPdfNoticeRemainsEligibleAfterClassAndDayChanges`
@@ -75,7 +91,21 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 
 ## [tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs](../../tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs)
 
+- `ADeliveredNoticeCarriesItsTargetBackWhenItIsOpened`
 - `RealDeliverySuccessRemainsInStatusWhileTheOsSettingIsReadAgain`
 - `DeliveryRejectionOrExceptionIsDisplayedAndSuccessReplacesIt`
 - `UnsupportedAndFailedRegistrationStayVisibleAndCannotDeliver`
 - `SettingReadFailureAndCancellationKeepTheirOwnFailureBehavior`
+
+## [tests/Takupoke.Core.Tests/ScheduleNoticeTests.cs](../../tests/Takupoke.Core.Tests/ScheduleNoticeTests.cs)
+
+- `TheAnnouncedDayIsUsedOnlyForTheSameFileAndSettings`
+- `SelectionDependsOnEverySettingButNotOnTheOrderOfClasses`
+- `ArgumentsReturnUnchangedAndStayWellInsideTheWindowsLimit`
+- `OldAndDamagedArgumentsNeverInventATarget`
+
+## [tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs)
+
+- `ANoticeThatStartsTheAppOpensItsWeekOnceTheSavedDataIsLoaded`
+- `RemovingAnOptionalMaterialDeletesItsSavedDataAndNoticeButNotTheFile`
+- `APastSchoolYearIsCheckedOnlyOnRequest`

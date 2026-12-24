@@ -13,12 +13,12 @@ public sealed partial class MainWindow
     private StackPanel? _linkResults;
     private void BuildLinks()
     {
-        TitleText("一覧", "page-links");
-        var search = new AutoSuggestBox { PlaceholderText = "リンク名を検索", Text = _linkQuery };
+        TitleText(Tr("一覧"), "page-links");
+        var search = new AutoSuggestBox { PlaceholderText = Tr("リンク名を検索"), Text = _linkQuery };
         AutomationProperties.SetAutomationId(search, "link-search");
-        AutomationProperties.SetName(search, "リンクを検索");
+        AutomationProperties.SetName(search, Tr("リンクを検索"));
         search.TextChanged += (_, _) => { _linkQuery = search.Text; PopulateLinks(); }; Add(search);
-        Add(IconButton("非表示のリンクを管理", "settings", RestoreHiddenLinks));
+        Add(IconButton(Tr("非表示のリンクを管理"), "settings", RestoreHiddenLinks));
         _linkResults = new StackPanel { Spacing = 24 }; Add(_linkResults); PopulateLinks();
     }
     private void PopulateLinks()
@@ -26,11 +26,11 @@ public sealed partial class MainWindow
         if (_linkResults is null || DeferRenderForPopups()) return;
         _linkResults.Children.Clear();
         if (_model.Links is not { } links)
-        { _linkResults.Children.Add(Card(Panel(Text("リンクはまだ取得していません。", 18), IconButton("データを取得", "download", () => OpenPage("account"))))); return; }
+        { _linkResults.Children.Add(Card(Panel(Text(_model.DamagedData.Contains(Infrastructure.Api.DataSet.Links) ? Tr("保存したリンクを読み込めません。取得し直してください。") : Tr("リンクはまだ取得していません。"), 18), IconButton(Tr("データを取得"), "download", () => OpenPage("account"))))); return; }
         if (LinkSearch.Normalize(_linkQuery).Length > 0)
         {
             var results = links.Search(_linkQuery, _model.Preferences.HiddenIds).ToArray();
-            if (results.Length == 0) _linkResults.Children.Add(Text("該当するリンクはありません。"));
+            if (results.Length == 0) _linkResults.Children.Add(Text(Tr("該当するリンクはありません。")));
             var group = new StackPanel { Spacing = 8 };
             foreach (var link in results) group.Children.Add(LinkButton(link, links.Categories.FirstOrDefault(category => category.Id == link.CategoryId)?.Label));
             if (results.Length > 0) _linkResults.Children.Add(Card(group));
@@ -45,7 +45,7 @@ public sealed partial class MainWindow
                 foreach (var link in items) group.Children.Add(LinkButton(link));
                 _linkResults.Children.Add(Card(group));
             }
-        if (_linkResults.Children.Count == 0) _linkResults.Children.Add(Card(Text("表示するリンクがありません。非表示のリンクの設定を確認してください。")));
+        if (_linkResults.Children.Count == 0) _linkResults.Children.Add(Card(Text(Tr("表示するリンクがありません。非表示のリンクの設定を確認してください。"))));
     }
     private FrameworkElement LinkButton(LinkItem link, string? subtitle = null)
     {
@@ -55,7 +55,7 @@ public sealed partial class MainWindow
         button.BorderThickness = new Thickness(0);
         button.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         button.Padding = new Thickness(12); button.MinHeight = 64;
-        var color = _model.Preferences.LinkColors.GetValueOrDefault(link.Id) ?? link.Color;
+        var color = _model.Preferences.LinkColor(link);
         var icon = FluentIcon("link", 20); icon.Foreground = new SolidColorBrush(TextOnTint(LinkColor(color)));
         var badge = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Child = icon,
             Background = _accessibility.HighContrast ? (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] : new SolidColorBrush(LinkColor(color)) };
@@ -68,32 +68,32 @@ public sealed partial class MainWindow
         Grid.SetColumn(labels, 1); row.Children.Add(labels);
         if (favorite) { var star = FluentIcon("star-filled", 18); star.VerticalAlignment = VerticalAlignment.Center; if (!_accessibility.HighContrast) star.Foreground = new SolidColorBrush(LinkColor("yellow")); Grid.SetColumn(star, 2); row.Children.Add(star); }
         button.Content = row; button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        AutomationProperties.SetName(button, link.Label + (subtitle is null ? "" : "、" + subtitle) + (favorite ? "、お気に入り" : ""));
+        AutomationProperties.SetName(button, link.Label + (subtitle is null ? "" : Trf($"、{subtitle}")) + (favorite ? Tr("、お気に入り") : ""));
         var menu = new MenuFlyout();
         void Item(string label, string iconName, Func<Task> action) { var item = new MenuFlyoutItem { Text = label, Icon = FluentIcon(iconName) }; item.Click += async (_, _) => await action(); menu.Items.Add(item); }
-        Item("開く", "open", () => OpenLink(link));
-        if (Uri.TryCreate(link.Href, UriKind.Absolute, out var address) && address.Scheme == "https") Item(_model.Preferences.OpeningMode == LinkOpeningMode.External ? "今回だけアプリ内で開く" : "今回だけ既定のブラウザで開く", "globe", () => OpenLink(link, true));
-        Item(favorite ? "お気に入りから外す" : "お気に入りに追加", "star", async () =>
+        Item(Tr("開く"), "open", () => OpenLink(link));
+        if (Uri.TryCreate(link.Href, UriKind.Absolute, out var address) && address.Scheme == "https") Item(_model.Preferences.OpeningMode == LinkOpeningMode.External ? Tr("今回だけアプリ内で開く") : Tr("今回だけ既定のブラウザで開く"), "globe", () => OpenLink(link, true));
+        Item(favorite ? Tr("お気に入りから外す") : Tr("お気に入りに追加"), "star", async () =>
         { await _model.SavePreferencesAsync(current => { var ids = current.FavoriteIds.ToHashSet(); if (favorite) ids.Remove(link.Id); else ids.Add(link.Id); return current with { FavoriteIds = ids }; }); });
-        Item("アイコンの色を変更", "palette", async () =>
+        Item(Tr("アイコンの色を変更"), "palette", async () =>
         {
-            var choice = new ComboBox { Header = "リンクの色" };
+            var choice = new ComboBox { Header = Tr("リンクの色") };
             foreach (var entry in LinkPalette) choice.Items.Add(new ComboBoxItem { Content = entry.Label, Tag = entry.Id });
             choice.SelectedItem = choice.Items.Cast<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == color);
-            if (await Dialog("色を変更", choice, "保存", "キャンセル") == ContentDialogResult.Primary && choice.SelectedItem is ComboBoxItem { Tag: string value })
+            if (await Dialog(Tr("色を変更"), choice, Tr("保存"), Tr("キャンセル")) == ContentDialogResult.Primary && choice.SelectedItem is ComboBoxItem { Tag: string value })
                 await _model.SavePreferencesAsync(current => current with { LinkColors = new Dictionary<string, string>(current.LinkColors) { [link.Id] = value } });
         });
-        if (_model.Preferences.LinkColors.ContainsKey(link.Id)) Item("既定の色に戻す", "palette", async () =>
+        if (_model.Preferences.LinkColors.ContainsKey(link.Id)) Item(Tr("既定の色に戻す"), "palette", async () =>
         { await _model.SavePreferencesAsync(current => { var map = new Dictionary<string, string>(current.LinkColors); map.Remove(link.Id); return current with { LinkColors = map }; }); });
-        Item("非表示にする", "dismiss", async () => { await _model.SavePreferencesAsync(current => { var hidden = current.HiddenIds.ToHashSet(); hidden.Add(link.Id); return current with { HiddenIds = hidden }; }); });
+        Item(Tr("非表示にする"), "dismiss", async () => { await _model.SavePreferencesAsync(current => { var hidden = current.HiddenIds.ToHashSet(); hidden.Add(link.Id); return current with { HiddenIds = hidden }; }); });
         button.ContextFlyout = menu;
         // Keyboard users can open the same context menu with the application key or Shift+F10.
-        var more = Button(link.Label + "の編集", () => Task.CompletedTask, "link-menu-" + link.Id);
+        var more = Button(Trf($"{link.Label}の編集"), () => Task.CompletedTask, "link-menu-" + link.Id);
         more.Content = FluentIcon("more"); more.Flyout = menu; more.MinHeight = more.MinWidth = 40;
         more.Padding = new Thickness(10); more.BorderThickness = new Thickness(0);
         more.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         more.VerticalAlignment = VerticalAlignment.Center;
-        ToolTipService.SetToolTip(more, "お気に入り・色・表示を変更");
+        ToolTipService.SetToolTip(more, Tr("お気に入り・色・表示を変更"));
         var container = new Grid { ColumnSpacing = 8 };
         container.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         container.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -103,10 +103,10 @@ public sealed partial class MainWindow
     }
     private static readonly (string Id, string Label)[] LinkPalette =
     [
-        ("sky", "スカイ"), ("blue", "ブルー"), ("emerald", "エメラルド"), ("green", "グリーン"),
-        ("amber", "アンバー"), ("yellow", "イエロー"), ("orange", "オレンジ"), ("rose", "ローズ"),
-        ("red", "レッド"), ("indigo", "インディゴ"), ("purple", "パープル"), ("pink", "ピンク"),
-        ("teal", "ティール"), ("slate", "スレート"), ("gray", "グレー")
+        ("sky", Tr("スカイ")), ("blue", Tr("ブルー")), ("emerald", Tr("エメラルド")), ("green", Tr("グリーン")),
+        ("amber", Tr("アンバー")), ("yellow", Tr("イエロー")), ("orange", Tr("オレンジ")), ("rose", Tr("ローズ")),
+        ("red", Tr("レッド")), ("indigo", Tr("インディゴ")), ("purple", Tr("パープル")), ("pink", Tr("ピンク")),
+        ("teal", Tr("ティール")), ("slate", Tr("スレート")), ("gray", Tr("グレー"))
     ];
     private static Windows.UI.Color LinkColor(string color)
     {
@@ -118,21 +118,21 @@ public sealed partial class MainWindow
     }
     private async Task RestoreHiddenLinks()
     {
-        var original = _model.Preferences.HiddenIds.ToHashSet(); var hidden = original.ToHashSet(); var panel = Panel(Text("再表示するリンクにチェックを付けて「保存」を押してください。"));
+        var original = _model.Preferences.HiddenIds.ToHashSet(); var hidden = original.ToHashSet(); var panel = Panel(Text(Tr("再表示するリンクにチェックを付けて「保存」を押してください。")));
         foreach (var link in _model.Links?.Items.Where(i => i.Visible && hidden.Contains(i.Id)) ?? [])
         { var checkbox = new CheckBox { Content = link.Label, IsChecked = false }; checkbox.Checked += (_, _) => hidden.Remove(link.Id); checkbox.Unchecked += (_, _) => hidden.Add(link.Id); panel.Children.Add(checkbox); }
-        if (panel.Children.Count == 1) { await Message("非表示のリンク", "非表示にしたリンクはありません。"); return; }
-        if (await Dialog("非表示のリンク", panel, "保存", "キャンセル") == ContentDialogResult.Primary)
+        if (panel.Children.Count == 1) { await Message(Tr("非表示のリンク"), Tr("非表示にしたリンクはありません。")); return; }
+        if (await Dialog(Tr("非表示のリンク"), panel, Tr("保存"), Tr("キャンセル")) == ContentDialogResult.Primary)
             await _model.SavePreferencesAsync(current => { var next = current.HiddenIds.ToHashSet(); next.ExceptWith(original.Except(hidden)); return current with { HiddenIds = next }; });
     }
     private async Task OpenLink(LinkItem link, bool opposite = false)
     {
-        if (!LinksPayload.ValidUrl(link.Href)) { await Message("リンクを開けません", "リンクの形式を確認できませんでした。"); return; }
-        var uri = new Uri(link.Href);
+        if (!LinksPayload.ValidUrl(link.Href)) { await Message(Tr("リンクを開けません"), Tr("リンクの形式を確認できませんでした。")); return; }
+        var uri = new Uri(SyllabusLookup.LinkAddress(link, _model.Preferences.SyllabusDepartment, _model.Today.Year));
         var external = _model.Preferences.OpeningMode == LinkOpeningMode.External;
         if (opposite) external = !external;
         if (uri.Scheme != "https" || external)
-        { if (!await Launcher.LaunchUriAsync(uri)) await Message("リンクを開けません", "このリンクに対応するWindowsアプリが見つかりませんでした。"); }
+        { if (!await Launcher.LaunchUriAsync(uri)) await Message(Tr("リンクを開けません"), Tr("このリンクに対応するWindowsアプリが見つかりませんでした。")); }
         else await OpenBrowser(uri, link.Label);
     }
 }

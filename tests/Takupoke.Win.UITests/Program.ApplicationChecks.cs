@@ -41,6 +41,11 @@ internal static partial class Program
         Wait(() => Find("link-fake-study") is not null && Find("link-fake-second") is not null, "A query empty after normalization shows the complete category list");
         Navigate("timetable"); Navigate("settings");
         Require(Find("material-summary-Exam") is null && Find("fetch-events") is null, "Root settings contains destinations rather than file and event details.");
+        Invoke("settings-status");
+        Wait(() => Find("page-status") is not null && Find("status-events") is not null, "status opens from settings");
+        Require(Find("status-check") is not null, "status check is present in the offline fixture");
+        Invoke("back-settings");
+        Wait(() => Find("page-settings") is not null, "status returns to settings");
         var preferences = Path.Combine(args[1], "preferences.json");
         Wait(() => !Visible("status-bar"), "idle footer is hidden");
         var bodyColor = TextColor("page-settings");
@@ -117,6 +122,7 @@ internal static partial class Program
         Wait(() => _window!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "クラス：3-IT")) is not null, "selected class appears on timetable");
         Wait(() => !Visible("status-bar") && !Visible("dismiss-status") && !Visible("cancel-operation"),
             "The class-save footer disappears before measuring the timetable");
+        RevealTimetable();
         var pageBounds = VisiblePageBounds();
         var tableBounds = WaitElement("timetable-grid-scroller").Current.BoundingRectangle;
         Require(tableBounds.Width >= pageBounds.Width - 64, "The desktop table uses the available content width.");
@@ -165,7 +171,7 @@ internal static partial class Program
         ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 0);
         Wait(() => !WaitElement("timetable-display-options").Current.IsOffscreen, "Display options are visible after scrolling the page to the top");
         CheckTimetableMenuAcrossClock(args[1], preferences);
-        ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 0);
+        RevealTimetable();
         AutomationElement? lesson = null;
         Wait(() => (lesson = FindLessons("架空科目甲").FirstOrDefault()) is not null && !lesson.Current.IsOffscreen && lesson.Current.IsEnabled, "lesson is visible after navigation");
         var periodBounds = WaitElement("timetable-period-label-1").Current.BoundingRectangle;
@@ -189,8 +195,9 @@ internal static partial class Program
         Require(TextColor("page-settings") == bodyColor, "Restart retains theme text color.");
         Invoke("settings-materials");
         Wait(() => Find("material-summary-Exam")?.Current.Name.Contains("fictional-selection.pdf", StringComparison.Ordinal) == true, "file selected through the native picker survives restart");
-        CheckChangeRowSkips(args[0], args[1]);
+        CheckChangeCorrections(args[0], args[1]);
         CheckSinglePeriodCancellationClock(args[0], args[1]);
         CheckRetentionRecovery(args[0], args[1]);
+        CheckNewScreens(args[0], args[1]);
     }
 }

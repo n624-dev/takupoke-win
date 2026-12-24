@@ -1,7 +1,7 @@
 # 時間割・授業名・時刻・日付
 
 対応関係・宣言名・実行方法のSHA-256：
-`64dce3bb26113283b4c997f7082b60d9b63dfbaf7568abce41d0cf834a323b43`
+`c5437551715781cd78f3a7818bf9e80d8fa787f74db450744930b73c922435d7`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -12,18 +12,43 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## 変更時に確認するソース
 
+- [src/Takupoke.Core/ChangeComparison.cs](../../src/Takupoke.Core/ChangeComparison.cs)
 - [src/Takupoke.Core/ClassSelection.cs](../../src/Takupoke.Core/ClassSelection.cs)
+- [src/Takupoke.Core/HomeActivityClock.cs](../../src/Takupoke.Core/HomeActivityClock.cs)
 - [src/Takupoke.Core/ScheduleModels.cs](../../src/Takupoke.Core/ScheduleModels.cs)
 - [src/Takupoke.Core/SchedulePresentation.cs](../../src/Takupoke.Core/SchedulePresentation.cs)
 - [src/Takupoke.Core/ScheduleTimes.cs](../../src/Takupoke.Core/ScheduleTimes.cs)
 - [src/Takupoke.Core/SchoolDate.cs](../../src/Takupoke.Core/SchoolDate.cs)
 - [src/Takupoke.Core/TimetableEngine.cs](../../src/Takupoke.Core/TimetableEngine.cs)
-- [src/Takupoke.Core/HomeActivityClock.cs](../../src/Takupoke.Core/HomeActivityClock.cs)
+- [src/Takupoke.Core/TimetablePeriods.cs](../../src/Takupoke.Core/TimetablePeriods.cs)
+- [src/Takupoke.Core/TimetableEngine.Cards.cs](../../src/Takupoke.Core/TimetableEngine.Cards.cs)
+
+## [tests/Takupoke.Core.Tests/ChangeTargetsTests.cs](../../tests/Takupoke.Core.Tests/ChangeTargetsTests.cs)
+
+- `OnlyThePeriodsStillWaitingForClassesKeepEarlierRows`
+- `NewerEvidenceWinsAndNothingIsKeptAfterEveryTargetIsConfirmed`
+- `ARowTheUserExcludedFromTheSameFileDoesNotComeBack`
+- `AnUnreadablePeriodKeepsTheWholeGradeOfTheDayPending`
+- `PendingDaysAreShownAndReachableOnlyWhileChangesAreIncluded`
+- `AConfirmedChangeWinsOverAnEarlierResultInTheSamePeriod`
+
+## [tests/Takupoke.Core.Tests/ClockEvidenceTests.cs](../../tests/Takupoke.Core.Tests/ClockEvidenceTests.cs)
+
+- `WholeReplacementKeepsRecordedContinuousClockWhilePartialChangesUsePeriodClocks`
+- `WholeReplacementRequiresEveryApplicableDocumentToProvideTheSameRange`
+- `NormalVisualMergesKeepBreaksAndLunchWithDefaultAndDateSpecificClocks`
+
+## [tests/Takupoke.Core.Tests/HomeActivityClockTests.cs](../../tests/Takupoke.Core.Tests/HomeActivityClockTests.cs)
+
+- `OnlyCardSetChangesTriggerRedrawIncludingSimultaneousEdges`
+- `JapaneseMidnightAndNewlyConfiguredDayScheduleDoNotUseOldIntervals`
+- `ClockRollbackForwardJumpReconfigureAndClearReevaluateActualActivity`
+- `SameCardKeepsItsNormalBreakAndLunchInActivityRanges`
 
 ## [tests/Takupoke.Core.Tests/SchedulePresentationTests.cs](../../tests/Takupoke.Core.Tests/SchedulePresentationTests.cs)
 
 - `ContextualInternationalChangesUseClassAndSchoolYearBeforeReplacingOrdinaryLessons`
-- `DisjointChangeDetailsFindOnlyRequestedOriginalsWithoutChangingGrid`
+- `DisjointChangeAppliesToItsOwnPeriodsAndFindsTheirOriginals`
 - `HomeAlwaysIncludesChangesWhenWeekViewIsSetToNormal`
 - `EmptyBeforeSubjectUsesOnlyNormalSourceNamesAndNeverSpecialsOrFullNames`
 - `SpecialNamesUseMappingOnlyOnHomeWhileWeekAndDetailRetainPdfSpelling`
@@ -40,12 +65,15 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `HiddenSpecialDoesNotRemoveTheVisibleCommonClock`
 - `ChangeClockIsUnknownWhenOneRequiredSpecialKindIsMissing`
 - `OverlappingSpecialCardsKeepIndividualTimesAndProgressWhileCommonAndChangeRemainAmbiguous`
+- `AChangeTakesNoTimeFromOneOfTwoMaterialsThatDisagree`
 - `MergedSpecialCardsUseOnlyTheirOwnSourceAndNeverBorrowMissingTimes`
 - `AdjacentIdenticalLessonsMergeWithoutChangingInput`
 - `ParallelLessonsRemainInSeparateLanes`
 - `LastMakeupWinsAndAllOriginalsRemainInDetails`
-- `OnlyConfirmedConsecutiveNotationAffectsGrid`
-- `DisjointChangeRemainsInListWithSeparateClockRanges`
+- `ReadablePeriodsUpToTwelveApplyToTheirSlots`
+- `LaterPeriodsExtendTheGridWithoutInventingAClock`
+- `ChangesAreListedByDateThenPeriodNumber`
+- `DisjointChangeFormsOneCardPerRangeWithSeparateClocks`
 - `ApiNoClassSuppressesNormalLessonsButKeepsMakeup`
 - `MissingExamNeverBorrowsNormalLessonOrClock`
 - `ExamAndReturnOverlapWithoutLosingEitherLesson`
@@ -61,16 +89,3 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ReplacedMergedSpecialUsesVerifiedClocksForRemainingFragments`
 - `ConflictingOverridesWarnAndUseRealWeekdayWithoutLosingOtherTags`
 - `LegacyReturnRangeRemainsVerbatimButUnknownColumnDateCannotSupplyPeriodClocks`
-
-## [tests/Takupoke.Core.Tests/ClockEvidenceTests.cs](../../tests/Takupoke.Core.Tests/ClockEvidenceTests.cs)
-
-- `WholeReplacementKeepsRecordedContinuousClockWhilePartialChangesUsePeriodClocks`
-- `WholeReplacementRequiresEveryApplicableDocumentToProvideTheSameRange`
-- `NormalVisualMergesKeepBreaksAndLunchWithDefaultAndDateSpecificClocks`
-
-## [tests/Takupoke.Core.Tests/HomeActivityClockTests.cs](../../tests/Takupoke.Core.Tests/HomeActivityClockTests.cs)
-
-- `OnlyCardSetChangesTriggerRedrawIncludingSimultaneousEdges`
-- `JapaneseMidnightAndNewlyConfiguredDayScheduleDoNotUseOldIntervals`
-- `ClockRollbackForwardJumpReconfigureAndClearReevaluateActualActivity`
-- `SameCardKeepsItsNormalBreakAndLunchInActivityRanges`

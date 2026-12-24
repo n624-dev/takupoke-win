@@ -1,0 +1,79 @@
+using Xunit;
+
+namespace Takupoke.Core.Tests;
+
+public sealed class ChangeTargetsTests
+{
+    private static readonly DateOnly Day = new(2027, 4, 6);
+    private static readonly DateTimeOffset At = new(2027, 4, 1, 0, 0, 0, TimeSpan.Zero);
+    private static ScheduleChange Change(string cls, string period, string after = "架空科目B", int row = 2) =>
+        new(Day.Iso(), cls, period, "架空科目A", after, "", "", "変更", "架空原文", "架空正規化", "変更") { SourceRow = row };
+    private static ChangeUnresolvedTargets Pending(string period, params string[] grades) =>
+        new(9, Day.Iso(), period, new(2027, grades, PendingScopeReason.UndefinedSchoolYear), [], null, "架空原文", "架空原文");
+    private static RetainedChangeEdition Edition(string digest, params ScheduleChange[] rows) => new(new(digest, digest + ".xlsx", ClassCatalog.Version, 2026, At, At), rows);
+    private static IReadOnlyList<RetainedChangeEdition> Retain(ChangeResolution current, RetainedChangeEdition? previous,
+        IReadOnlyList<RetainedChangeEdition>? older = null, string digest = "new", params int[] excluded) =>
+        ChangeRetention.Retain(current, digest, "fictional-source", false, previous, older, ChangeWithdrawals.None with { ExcludedRows = excluded.ToHashSet() }).Editions;
+
+    [Fact]
+    public void OnlyThePeriodsStillWaitingForClassesKeepEarlierRows()
+    {
+        var current = new ChangeResolution([Change("2_ES", "1")], [Pending("1,2", "2")]);
+        var kept = Assert.Single(Retain(current, Edition("old", Change("2_CN", "1~3"), Change("2_CN", "4"), Change("3_CN", "1"), Change("2_ES", "1"))));
+        var row = Assert.Single(kept.Records);
+        Assert.Equal(("2_CN", "1~3"), (row.ClassName, row.Period)); Assert.Equal([1, 2], row.RetainedPeriods!);
+
+        var shown = ChangeRetention.ScheduleRecords(current.Records, current.Unresolved, [kept]);
+        Assert.Equal(["2_CN", "2_ES"], shown.Select(change => change.ClassName));
+        Assert.Equal("old", shown[0].RetainedFrom!.SourceDigest); Assert.Equal("1・2限", shown[0].DisplayPeriod);
+        Assert.Null(shown[1].RetainedFrom);
+    }
+    [Fact]
+    public void NewerEvidenceWinsAndNothingIsKeptAfterEveryTargetIsConfirmed()
+    {
+        var current = new ChangeResolution([], [Pending("1~3", "2")]);
+        var older = Edition("older", Change("2_CN", "1~3"));
+        var result = Retain(current, Edition("old", Change("2_CN", "1~3", row: 5)), [older]);
+        Assert.Equal("old", Assert.Single(result).Provenance.SourceDigest);
+        Assert.Empty(Retain(new([Change("2_CN", "1")], []), Edition("old", Change("2_CN", "2"))));
+        Assert.Empty(Retain(current, null, [older]));
+    }
+    [Fact]
+    public void ARowTheUserExcludedFromTheSameFileDoesNotComeBack()
+    {
+        var current = new ChangeResolution([], [Pending("1", "2")]);
+        Assert.Empty(Retain(current, Edition("same", Change("2_CN", "1", row: 4)), digest: "same", excluded: 4));
+        Assert.Single(Retain(current, Edition("same", Change("2_CN", "1", row: 4)), digest: "other", excluded: 4));
+    }
+    [Fact]
+    public void AnUnreadablePeriodKeepsTheWholeGradeOfTheDayPending()
+    {
+        var coverage = new PendingChangeCoverage([Pending("放課後", "2")]);
+        Assert.True(coverage.Includes(Day.Iso(), "2_CN", "7")); Assert.False(coverage.Includes(Day.Iso(), "3_CN", "7"));
+        Assert.False(coverage.Includes(Day.AddDays(1).Iso(), "2_CN", "7"));
+        Assert.Equal([1, 3], coverage.AffectedPeriods(Change("2_CN", "1,3"))!);
+        Assert.Null(coverage.AffectedPeriods(Change("2_CN", "未定")));
+    }
+    [Fact]
+    public void PendingDaysAreShownAndReachableOnlyWhileChangesAreIncluded()
+    {
+        var saturday = new DateOnly(2027, 10, 9); var target = Pending("1", "2") with { Date = saturday.Iso() };
+        var data = new ScheduleData(Changes: [], PendingChanges: [target]);
+        var engine = new TimetableEngine(data);
+        Assert.Contains(saturday, engine.DisplayedDays(saturday.Monday(), ["2_CN"]));
+        Assert.DoesNotContain(saturday, engine.DisplayedDays(saturday.Monday(), ["3_CN"]));
+        Assert.DoesNotContain(saturday, new TimetableEngine(data, false).DisplayedDays(saturday.Monday(), ["2_CN"]));
+        var next = Pending("1", "2") with { Date = "2027-10-05" };
+        Assert.Equal(new DateOnly(2027, 10, 4), new TimetableEngine(new(Changes: [], PendingChanges: [next])).ReachableWeeks(new(2027, 9, 1), ["2_CN"]).Upper);
+        Assert.Equal([target], engine.PendingTargets(["2_CN"], saturday)); Assert.Empty(engine.PendingTargets(["1_CN"], saturday));
+        Assert.Empty(engine.PendingTargets(["2_CN"], ChangeRange.Today, saturday.AddDays(1), saturday.Monday()));
+        Assert.Single(engine.PendingTargets(["2_CN"], ChangeRange.Week, saturday, saturday.Monday()));
+    }
+    [Fact]
+    public void AConfirmedChangeWinsOverAnEarlierResultInTheSamePeriod()
+    {
+        var retained = Change("2_CN", "1", "架空科目C") with { RetainedFrom = Edition("old").Provenance };
+        Assert.Equal("架空科目B", TimetableEngine.EffectiveChange([retained, Change("2_CN", "1")])!.AfterSubject);
+        Assert.Equal("架空科目C", TimetableEngine.EffectiveChange([retained])!.AfterSubject);
+    }
+}

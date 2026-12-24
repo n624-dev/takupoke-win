@@ -25,4 +25,26 @@ public sealed class PreferencesStoreTests
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
+
+    [Fact]
+    public async Task TheDisplayLanguageIsSavedOnlyWhenChosenAndReadBeforeTheFirstScreen()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "takupoke-language-" + Guid.NewGuid().ToString("N"));
+        var file = Path.Combine(root, "preferences.json");
+        try
+        {
+            Assert.Equal("system", PreferencesStore.SavedLanguage(root));
+            var store = new PreferencesStore(root);
+            await store.SaveAsync(new() { Language = "en" });
+            Assert.Equal("en", PreferencesStore.SavedLanguage(root)); Assert.Equal("en", (await store.LoadAsync()).Language);
+            await store.SaveAsync(new());
+            using (var saved = JsonDocument.Parse(await File.ReadAllBytesAsync(file))) Assert.False(saved.RootElement.TryGetProperty("language", out _));
+            Assert.Equal("system", PreferencesStore.SavedLanguage(root));
+            await Assert.ThrowsAsync<InvalidDataException>(() => store.SaveAsync(new() { Language = "fr" }));
+            await File.WriteAllTextAsync(file, "{\"language\":\"fr\"}");
+            Assert.Equal("system", PreferencesStore.SavedLanguage(root));
+            Assert.True((await Assert.ThrowsAsync<PreferencesStore.ReadException>(() => store.LoadAsync())).Damaged);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
 }

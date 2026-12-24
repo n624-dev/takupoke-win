@@ -15,15 +15,32 @@ public sealed class SchedulePresentation(ScheduleData data, MappingRules? mappin
     };
 
     public ChangePresentation ChangeNames(ScheduleChange change) => mappings?.Present(change)
-        ?? new(new(change.BeforeSubject), new(change.AfterSubject, change.Teacher, change.Room));
+        ?? ChangePresentation.Source(change);
+
+    private readonly TimetableEngine _original = new(data, false, true);
+    /// <summary>The change next to the lesson it replaces, one group per different comparison.</summary>
+    public ChangeComparison Comparison(ScheduleChange change)
+    {
+        var candidates = new Dictionary<int, IReadOnlyList<ChangeBaseCandidate>>();
+        if (SchoolDate.TryParse(change.ChangeDate, out var day))
+            foreach (var period in change.DetailPeriods ?? [])
+            {
+                var slot = _original.Slot(day, period, change.DisplayClassName);
+                LessonNames Mapped(LessonNames names) => mappings?.Apply(names, change.DisplayClassName) ?? names;
+                candidates[period] = slot.BaseLessons.Select(lesson => new ChangeBaseCandidate(Mapped(lesson.Names), Tr("通常時間割")))
+                    .Concat(slot.SpecialLessons.Select(item => new ChangeBaseCandidate(Mapped(item.Names),
+                        item.Kind == MaterialKind.Exam ? Tr("試験時間割") : Tr("試験返却時間割")))).ToArray();
+            }
+        return ChangeComparison.Create(change, ChangeNames(change), candidates);
+    }
+    public IReadOnlyList<ChangeListRow> ChangeRows(IEnumerable<ScheduleChange> changes) => ChangeListRow.Create(changes, Comparison);
 
     public IReadOnlyList<NormalLesson> NormalOriginals(ScheduleChange change) => OriginalSlots(change).SelectMany(s => s.BaseLessons).ToArray();
     public IReadOnlyList<SpecialContent> SpecialOriginals(ScheduleChange change) => OriginalSlots(change).SelectMany(s => s.SpecialLessons).ToArray();
     private IEnumerable<ScheduleSlot> OriginalSlots(ScheduleChange change)
     {
         if (!SchoolDate.TryParse(change.ChangeDate, out var day)) return [];
-        var original = new TimetableEngine(data, false, true);
-        return (change.DetailPeriods ?? []).Select(p => original.Slot(day, p, change.DisplayClassName));
+        return (change.DetailPeriods ?? []).Select(p => _original.Slot(day, p, change.DisplayClassName));
     }
     public string BeforeSubject(ScheduleChange change, bool detail = false)
     {
@@ -33,6 +50,6 @@ public sealed class SchedulePresentation(ScheduleData data, MappingRules? mappin
             return detail ? names.DetailSubject : names.Subject.Trim();
         }
         var namesFromNormal = NormalOriginals(change).Select(l => l.Names.Subject.Trim()).Where(n => n.Length > 0).Distinct().ToArray();
-        return namesFromNormal.Length == 0 ? "記載なし" : string.Join("・", namesFromNormal);
+        return namesFromNormal.Length == 0 ? Tr("記載なし") : string.Join(Tr("・"), namesFromNormal);
     }
 }

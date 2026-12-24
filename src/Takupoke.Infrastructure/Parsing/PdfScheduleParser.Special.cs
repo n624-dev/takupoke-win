@@ -43,11 +43,12 @@ public static partial class PdfScheduleParser
         }
         if (year is null || expectedDates is null || expectedTimes is null || classes.Count == 0 || kind == MaterialKind.ExamReturn && classes.Count != 17 || lessons.Count == 0) throw new PdfParseException("P04");
         var analysis = new SpecialAnalysis(kind, year.Value, expectedDates, classes.Order(StringComparer.Ordinal).ToArray(), expectedTimes.Single,
-            lessons.OrderBy(l => l.Date, StringComparer.Ordinal).ThenBy(l => l.ClassName, StringComparer.Ordinal).ThenBy(l => l.Period).ThenBy(l => l.Page).ToArray(), dedicatedTimeDate, scopes);
+            lessons.OrderBy(l => l.Date, StringComparer.Ordinal).ThenBy(l => l.ClassName, StringComparer.Ordinal).ThenBy(l => l.Period).ThenBy(l => l.Page)
+                .Select(ClassAssignment.Assign).ToArray(), dedicatedTimeDate, scopes, expectedTimes.Consecutive);
         if (!analysis.ValidScopes()) throw new PdfParseException("P16");
         return analysis;
     }
-    private static double? ExamBodyTop(PdfPageLayout page,IReadOnlyList<PdfGlyph> periods)
+    internal static double? ExamBodyTop(PdfPageLayout page,IReadOnlyList<PdfGlyph> periods)
     {
         var rules=page.Lines.Where(l=>l.Horizontal && l.Y1>periods[0].Cy).OrderBy(l=>l.Y1).ToArray();
         for(var start=0;start<rules.Length;) {
@@ -87,6 +88,9 @@ public static partial class PdfScheduleParser
         if (dates.Length is < 1 or > 31 || dates.Select(p => p.Day).Distinct().Count() != dates.Length) throw new PdfParseException("P10", number);
         var grid = new PdfGrid(page); var lessons = new List<SpecialLesson>();
         var rows = dates.Select(pair => grid.Box(pair.Run.Cx,pair.Run.Cy)).ToArray();
+        // A note, range or second date elsewhere in the date cell must not disappear.
+        foreach (var (pair, row) in dates.Zip(rows))
+            if (Date(PdfGrid.Key(string.Concat(grid.TimetableText(row))), year, false) != pair.Day) throw new PdfParseException("P10", number);
         var tableBottom=rows[0].Top;
         foreach(var rule in page.Lines.Where(l=>l.Vertical && Math.Abs(l.X1-rows[0].Right)<0.8).OrderBy(l=>l.Y1))
             if(rule.Y1<=tableBottom+0.8 && rule.Y2>tableBottom)tableBottom=rule.Y2;
@@ -121,9 +125,66 @@ public static partial class PdfScheduleParser
         }
         return new(dates.Select(p => p.Day!.Value.Iso()).ToArray(), names, lessons);
     }
+    /// <summary>The grade of every class row, from the ruled grade bands and never from the nearest label.</summary>
+    private static IReadOnlyList<Run>? ReturnGrades(IEnumerable<Run> grades, IReadOnlyList<Run> classes, PdfPageLayout page)
+    {
+        var owners = new List<Run>();
+        foreach (var grade in grades.OrderBy(run => run.Cy))
+        {
+            var rules = page.Lines.Where(l => l.Horizontal && l.X1 - 0.8 <= grade.Cx && grade.Cx <= l.X2 + 0.8).Select(l => l.Y1).Order().ToArray();
+            int[] Members(double y)
+            {
+                var top = rules.Where(rule => rule < y - 0.5).DefaultIfEmpty(double.NaN).Last();
+                var bottom = rules.Where(rule => rule > y + 0.5).DefaultIfEmpty(double.NaN).First();
+                return Enumerable.Range(0, classes.Count).Where(index => top < classes[index].Cy && classes[index].Cy < bottom).ToArray();
+            }
+            var band = Members(grade.Cy);
+            if (band.Length > 1)
+            {
+                if (!band.SequenceEqual(Enumerable.Range(owners.Count, band.Length))) return null;
+                owners.AddRange(Enumerable.Repeat(grade, band.Length));
+                continue;
+            }
+            // Unmerged printouts label just one row of each three-row grade (two for
+            // the advanced course), so a rule must be confirmed around every row.
+            var count = grade.Text == "AI" ? 2 : 3;
+            var group = Enumerable.Range(owners.Count, count).ToArray();
+            if (group[^1] >= classes.Count || band.Length != 1 || !group.Contains(band[0])
+                || group.Any(index => !Members(classes[index].Cy).SequenceEqual([index]))) return null;
+            owners.AddRange(Enumerable.Repeat(grade, count));
+        }
+        return owners.Count == classes.Count ? owners : null;
+    }
+    /// <summary>
+    /// The first class cell can reach up through a second header band. Its lower rule is used only when it crosses
+    /// every period column and the band prints 「Nコマ目」 for several days. Cell and span geometry stays as printed.
+    /// </summary>
+    private static double ReturnContentTop(PdfPageLayout page, Run firstClass, PdfBox classCell, IReadOnlyList<PdfGlyph> periods, CancellationToken token)
+    {
+        (double Left, double Right)? Column(double x)
+        {
+            var rules = page.Lines.Where(l => l.Vertical && l.Y1 - 0.8 <= firstClass.Cy && firstClass.Cy <= l.Y2 + 0.8).Select(l => l.X1).ToArray();
+            var left = rules.Where(rule => rule < x - 0.5).DefaultIfEmpty(double.NaN).Max();
+            var right = rules.Where(rule => rule > x + 0.5).DefaultIfEmpty(double.NaN).Min();
+            return double.IsFinite(left) && double.IsFinite(right) ? (left, right) : null;
+        }
+        if (Column(periods[0].Cx) is not { } first || Column(periods[^1].Cx) is not { } last) return classCell.Top;
+        var grid = new PdfGrid(page);
+        foreach (var bottom in page.Lines.Where(l => l.Horizontal && l.X1 - 0.8 <= first.Left && last.Right <= l.X2 + 0.8
+            && classCell.Top + 0.3 < l.Y1 && l.Y1 < firstClass.Box.Top).Select(l => l.Y1).Distinct().Order())
+        {
+            token.ThrowIfCancellationRequested();
+            var days = Runs(grid.Glyphs(new(first.Left, classCell.Top, last.Right, bottom)))
+                .Where(run => Regex.IsMatch(run.Text, @"\A[1-8]コマ(?:目)?(?:\([^\r\n]*\))?\z"))
+                .Select(run => Enumerable.Range(0, periods.Count).MinBy(index => Math.Abs(periods[index].Cx - run.Cx)) / 8).Distinct().Count();
+            if (days > 1) return bottom;
+        }
+        return classCell.Top;
+    }
+
     private static ParsedSpecialPage ReturnPage(PdfPageLayout page, int year, PdfTimes times, CancellationToken token)
     {
-        var periods = PeriodHeader(page, "12345678", 5, 0.25); var headerY = periods[0].Cy; var step = periods[1].Cx - periods[0].Cx;
+        var periods = PeriodHeader(page, "12345678", 5, 1); var headerY = periods[0].Cy; var step = periods[1].Cx - periods[0].Cx;
         if (step <= 5) throw new PdfParseException("P05", 1);
         var dates = Runs(page.Glyphs.Where(g => g.Cy < headerY && g.Cy > headerY - page.Height / 20))
             .Select(run => (Run: run, Day: Date(run.Text, year, true))).Where(p => p.Day is not null).OrderBy(p => p.Run.Cx).ToArray();
@@ -139,10 +200,10 @@ public static partial class PdfScheduleParser
         var classRuns = left.Where(run => run.Cx >= gradeMax && Regex.IsMatch(run.Text, "^(?:[1-3]|CN|ES|IT)$")).OrderBy(run => run.Cy).ToArray();
         if (grades.Length != 6 || classRuns.Length != 17) throw new PdfParseException("P14", 1);
         var classes = new HashSet<string>(); var lessons = new List<SpecialLesson>(); var grid = new PdfGrid(page);
-        foreach (var run in classRuns)
+        var contentTop = ReturnContentTop(page, classRuns[0], grid.Box(classRuns[0].Cx, classRuns[0].Cy), periods, token);
+        var owners = ReturnGrades(grades, classRuns, page) ?? throw new PdfParseException("P15", 1);
+        foreach (var (run, grade) in classRuns.Zip(owners))
         {
-            var grade = grades.MinBy(g => Math.Abs(g.Cy - run.Cy))!;
-            if (Math.Abs(grade.Cy - run.Cy) >= step * 2.5) throw new PdfParseException("P15", 1);
             var name = grade.Text == "AI" ? "AI_" + run.Text : grade.Text + "_" + run.Text;
             if (!classes.Add(name)) throw new PdfParseException("P16", 1);
             var row = grid.Box(run.Cx, run.Cy);
@@ -154,7 +215,7 @@ public static partial class PdfScheduleParser
                     foreach (var box in grid.Slices(row, xs[period - 1]))
                     {
                         token.ThrowIfCancellationRequested();
-                        if (SpecialCell(grid, box, day, name, period, xs, dayTimes, 1) is { } lesson) lessons.Add(lesson);
+                        if (SpecialCell(grid, box, day, name, period, xs, dayTimes, 1, contentTop) is { } lesson) lessons.Add(lesson);
                     }
             }
         }

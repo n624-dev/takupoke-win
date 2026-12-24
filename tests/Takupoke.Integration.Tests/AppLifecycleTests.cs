@@ -15,7 +15,7 @@ namespace Takupoke.Integration.Tests;
 [CollectionDefinition("Application lifecycle", DisableParallelization = true)]
 public sealed class AppLifecycleCollection { }
 
-[Collection("Application lifecycle")]
+[Collection("Application lifecycle"), UiThread]
 public sealed partial class AppLifecycleTests
 {
     private sealed class Protector : IKeyProtector, IDisposable
@@ -46,16 +46,22 @@ public sealed partial class AppLifecycleTests
         public bool Checking, MetadataFails, WrongVersion;
         public int EventCalls;
         public TimeProvider? MetadataClock;
-        public string EventBody(int year) => Body(year);
-        private string Body(int year) => System.Text.Json.JsonSerializer.Serialize(new {
+        /// <summary>Published with event IDs. Null keeps the single fictional event.</summary>
+        public IReadOnlyList<Takupoke.Infrastructure.Api.IdentifiedEvent>? Identified;
+        public string EventBody(int year, bool identified = false) => Body(year, identified);
+        private string Body(int year, bool identified) => identified ? System.Text.Encoding.UTF8.GetString(DataCodec.Encode(
+            Takupoke.Infrastructure.Api.EventsPayload.WithIds(year, new('a',64), "\"fictional-new-source\"", Identified ??
+                [new("fictional-event", Updated ? "架空更新行事" : "架空年度別行事", "行事メモ", [new($"{year}-04-01", $"{year}-04-01")])]))) : System.Text.Json.JsonSerializer.Serialize(new {
             version = "v1", schoolYear = year, sourcePdfSha256 = new string('a',64), sourcePdfETag = "\"fictional-new-source\"",
             events = new[] { new { startDate = $"{year}-04-01", endDate = $"{year}-04-01", title = Updated ? "架空更新行事" : "架空年度別行事", tag = "行事メモ" } } });
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             token.ThrowIfCancellationRequested(); Assert.Equal("example.invalid", request.RequestUri!.Host);
             Assert.Equal(HttpMethod.Get, request.Method);
-            var year = int.Parse(request.RequestUri.Query.Split('=').Last());
-            var body = Body(year);
+            var query = System.Text.RegularExpressions.Regex.Match(request.RequestUri.Query, @"^\?schoolYear=([0-9]{4})(&format=v2)?$");
+            Assert.True(query.Success, "Unexpected event query");
+            var year = int.Parse(query.Groups[1].Value);
+            var body = Body(year, query.Groups[2].Success);
             if (request.RequestUri.AbsolutePath == "/events/source-status")
             {
                 MetadataCalls++; if (year == 2026) Metadata2026++;
@@ -68,7 +74,7 @@ public sealed partial class AppLifecycleTests
                 return new(System.Net.HttpStatusCode.OK) { Content = new StringContent(
                     System.Text.Encoding.UTF8.GetString(DataCodec.Encode(status)), System.Text.Encoding.UTF8, "application/json") };
             }
-            Assert.Equal("/events", request.RequestUri.AbsolutePath);
+            Assert.Equal("/events", request.RequestUri.AbsolutePath); Assert.True(query.Groups[2].Success);
             EventCalls++;
             if (FailedYears.Contains(year)) return new(System.Net.HttpStatusCode.ServiceUnavailable);
             var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
@@ -126,7 +132,7 @@ public sealed partial class AppLifecycleTests
         public AppViewModel Create(PublicEventsStore? events = null, HttpClient? network = null,
             Uri? apiBaseUri = null, TimeProvider? clock = null, Func<TimeSpan, CancellationToken, Task>? sourceDelay = null)
         { var model = new AppViewModel(Dispatcher, Protector, Identity, events, network, apiBaseUri, clock, sourceDelay); _models.Add(model); return model; }
-        public async Task Close(AppViewModel model) { await model.DisposeAsync(); _models.Remove(model); }
+        public async Task Close(AppViewModel model) { _models.Remove(model); await model.DisposeAsync(); }
         public async Task Preferences(bool tray = false) => await new PreferencesStore(Root).SaveAsync(new()
         { SelectedClasses = ["3_IT"], DefaultSchoolYear = "2032", NotifySpecials = true, KeepInTray = tray });
         public async Task SeedExam(bool accepted)

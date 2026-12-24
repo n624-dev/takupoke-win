@@ -17,7 +17,7 @@ public sealed class XlsxChangeReaderTests
     [InlineData("1.0")]
     [InlineData("01.0")]
     [InlineData("０１．０")]
-    public void LeadingZeroGradesFromWorkbookRemainSelectableAndExpandAll(string grade)
+    public void LeadingZeroGradesFromWorkbookRemainSelectableAndLeaveAllUnconfirmed(string grade)
     {
         var bytes = Workbook(mutate: entries =>
         {
@@ -30,9 +30,12 @@ public sealed class XlsxChangeReaderTests
             all.Elements(ns + "c").Single(c => (string?)c.Attribute("r") == "B3").Descendants(ns + "t").Single().Value = "全";
             row.AddAfterSelf(all); entries["xl/worksheets/sheet1.xml"] = sheet.ToString();
         });
-        var rows = XlsxChangeReader.Parse(bytes, 2032);
-        Assert.Equal(new[]{"1_CN","1_CN"}, rows.Select(r=>r.ClassName));
-        Assert.All(rows, row=>Assert.Contains(row.ClassName, ClassSelection.Candidates));
+        // 2032 has no class definition, so 「全」 is never guessed from the other rows.
+        var result = XlsxChangeReader.Resolve(bytes, 2032);
+        var known = Assert.Single(result.Records);
+        Assert.Equal("1_CN", known.ClassName); Assert.Contains(known.ClassName, ClassSelection.Candidates);
+        var pending = Assert.Single(result.Unresolved);
+        Assert.Equal(3, pending.SourceRow); Assert.Equal(["1"], pending.Scope.Grades);
         Assert.Equal(new[]{"1","2","3"}, ChangeNormalizer.Years("01～03"));
         Assert.Equal(new[]{"3","2","1"}, ChangeNormalizer.Years("03～01"));
     }
@@ -80,7 +83,7 @@ public sealed class XlsxChangeReaderTests
     [InlineData("_x6708__x000D_", "月\r")]
     public void CachedStringWeekdaysDecodeSpreadsheetEscapesOnce(string cached, string expected)
     {
-        var table = XlsxChangeReader.ReadForPreview(Workbook(formula: true, cache: cached), 2032);
+        var table = XlsxChangeReader.ReadTable(Workbook(formula: true, cache: cached), 2032);
         Assert.Empty(table.Warnings);
         Assert.Single(XlsxChangeReader.Parse(Workbook(formula: true, cache: cached), 2032));
         Assert.Equal(expected, table.Rows[1][6]);
@@ -120,7 +123,7 @@ public sealed class XlsxChangeReaderTests
     public void FormulaWarningsAreAvailableForPreviewButCannotBeAccepted(string? cache, ChangeErrorCode expected)
     {
         var bytes = Workbook(formula: true, cache: cache);
-        Assert.Equal(expected, Assert.Single(XlsxChangeReader.ReadForPreview(bytes, 2032).Warnings).Code);
+        Assert.Equal(expected, Assert.Single(XlsxChangeReader.ReadTable(bytes, 2032).Warnings).Code);
         Assert.Equal(expected, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.Parse(bytes, 2032)).Code);
     }
     [Fact]
@@ -135,10 +138,51 @@ public sealed class XlsxChangeReaderTests
         });
         Assert.Equal(ChangeErrorCode.Formula, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.Parse(bytes, 2032)).Code);
     }
+    private static byte[] FormulaRange(string cell, string type, string? reference, string? header = null) => Workbook(formula: true, cache: "月", mutate: entries =>
+    {
+        var sheet = XDocument.Parse(entries["xl/worksheets/sheet1.xml"]); XNamespace ns = Ns;
+        XElement Find(string name) => sheet.Descendants(ns + "c").Single(c => (string?)c.Attribute("r") == name);
+        if (header is not null) Find("G1").Descendants(ns + "t").Single().Value = header;
+        var formula = new XElement(ns + "f", new XAttribute("t", type), "FICTIONAL()");
+        if (reference is not null) formula.SetAttributeValue("ref", reference);
+        Find(cell).Elements(ns + "f").Remove();
+        Find(cell).AddFirst(formula);
+        entries["xl/worksheets/sheet1.xml"] = sheet.ToString();
+    });
+
+    [Theory]
+    [InlineData("array")]
+    [InlineData("dataTable")]
+    public void ValuesFilledByAnotherCellsFormulaAreNotAcceptedAsWritten(string type)
+    {
+        // The formula itself sits in the weekday column, where a saved value may be read; its range covers row 3.
+        var bytes = FormulaRange("G2", type, "G2:G3");
+        Assert.Equal(3, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.Parse(bytes, 2032)).Row);
+        Assert.Equal(ChangeErrorCode.Formula, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.Parse(bytes, 2032)).Code);
+        Assert.Single(XlsxChangeReader.Parse(FormulaRange("G2", type, "G2"), 2032));
+        Assert.Equal(ChangeErrorCode.Headers, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.Parse(FormulaRange("A1", type, "A1:F1"), 2032)).Code);
+    }
+
+    [Theory]
+    [InlineData(null, ChangeErrorCode.InvalidXml)]
+    [InlineData("", ChangeErrorCode.InvalidXml)]
+    [InlineData("G2:G3:G4", ChangeErrorCode.InvalidXml)]
+    [InlineData("F2:G2", ChangeErrorCode.InvalidXml)]
+    [InlineData("G2:F2", ChangeErrorCode.InvalidXml)]
+    [InlineData("G2:Z9999", ChangeErrorCode.Limit)]
+    public void AFormulaRangeThatCannotBeConfirmedRejectsTheWorkbook(string? reference, ChangeErrorCode expected) =>
+        Assert.Equal(expected, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.Parse(FormulaRange("G2", "array", reference), 2032)).Code);
+
+    [Fact]
+    public void ACalculatedUpdateTimeIsLeftUnreadWithoutRejectingTheChange()
+    {
+        foreach (var reference in new[] { "G2", "G2:G9" })
+            Assert.Null(Assert.Single(XlsxChangeReader.Parse(FormulaRange("G2", "array", reference, "更新日時"), 2032)).Updated);
+    }
+
     [Theory]
     [InlineData("macro")]
     [InlineData("external")]
-    [InlineData("1904")]
     [InlineData("merged")]
     [InlineData("duplicateCell")]
     [InlineData("duplicateValue")]
@@ -155,7 +199,6 @@ public sealed class XlsxChangeReaderTests
             {
                 case "macro": entries["xl/vbaProject.bin"] = "fake-macro"; break;
                 case "external": workbook.Root!.Add(new XElement(ns + "externalReferences")); break;
-                case "1904": workbook.Root!.AddFirst(new XElement(ns + "workbookPr", new XAttribute("date1904", "1"))); break;
                 case "merged": sheet.Root!.Add(new XElement(ns + "mergeCells", new XElement(ns + "mergeCell", new XAttribute("ref", "A2:B2")))); break;
                 case "duplicateCell": sheet.Descendants(ns + "row").Last().Add(new XElement(sheet.Descendants(ns + "c").Last())); break;
                 case "duplicateValue": sheet.Descendants(ns + "c").First().Add(new XElement(ns + "v", "fake"), new XElement(ns + "v", "fake")); break;
@@ -166,6 +209,30 @@ public sealed class XlsxChangeReaderTests
             entries["xl/worksheets/sheet1.xml"] = sheet.ToString();
         });
         Assert.Throws<ChangeParseException>(() => XlsxChangeReader.Parse(bytes, 2032));
+    }
+    [Theory]
+    [InlineData("1", "2028-04-05")]
+    [InlineData("true", "2028-04-05")]
+    [InlineData("0", "2024-04-04")]
+    [InlineData("false", "2024-04-04")]
+    [InlineData("yes", null)]
+    public void DayNumbersFollowTheDateSystemOfTheWorkbook(string date1904, string? expected)
+    {
+        var bytes = Workbook(mutate: entries =>
+        {
+            XNamespace ns = Ns; var workbook = XDocument.Parse(entries["xl/workbook.xml"]); var sheet = XDocument.Parse(entries["xl/worksheets/sheet1.xml"]);
+            workbook.Root!.AddFirst(new XElement(ns + "workbookPr", new XAttribute("date1904", date1904)));
+            sheet.Descendants(ns + "c").Single(c => (string?)c.Attribute("r") == "C2").ReplaceWith(new XElement(ns + "c", new XAttribute("r", "C2"), new XElement(ns + "v", "45386")));
+            sheet.Descendants(ns + "c").Single(c => (string?)c.Attribute("r") == "G2").Descendants(ns + "t").Single().Value = "";
+            entries["xl/workbook.xml"] = workbook.ToString(); entries["xl/worksheets/sheet1.xml"] = sheet.ToString();
+        });
+        if (expected is null) Assert.Equal(ChangeErrorCode.DateSystem, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.Parse(bytes, 2032)).Code);
+        else
+        {
+            Assert.Equal(expected, Assert.Single(XlsxChangeReader.Parse(bytes, 2032)).ChangeDate);
+            var table = XlsxChangeReader.ReadEditable(bytes).Table;
+            Assert.Equal(expected, Assert.Single(table.Resolve(new Dictionary<int, ChangeRowEdit>(), 2032).Records).ChangeDate);
+        }
     }
     [Fact]
     public void CancellationStopsReading()

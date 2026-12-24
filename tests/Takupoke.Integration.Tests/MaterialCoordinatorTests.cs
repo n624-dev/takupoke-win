@@ -71,6 +71,48 @@ public sealed class MaterialCoordinatorTests
     }
 
     [Fact]
+    public async Task UnconfirmedAllKeepsTheEarlierRowsOfItsPlaceUntilTheFileConfirmsThem()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "takupoke-partial-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root); using var protector = new Protector();
+        try
+        {
+            var path = Path.Combine(root, "fictional.xlsx"); var data = Path.Combine(root, "data");
+            Task Write(string cls, string note) => File.WriteAllBytesAsync(path, XlsxChangeReaderTests.ContentWorkbook("変更", note, edit: sheet =>
+            {
+                System.Xml.Linq.XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+                sheet.Descendants(ns + "c").Single(cell => (string?)cell.Attribute("r") == "B2").Descendants(ns + "t").Single().Value = cls;
+            }));
+            async Task<Takupoke.Win.ViewModels.MaterialSnapshot> Refresh(SchoolDataStore store)
+            {
+                Assert.True((await new MaterialCoordinator(store, new(new FakeIdentity())).SelectAsync(MaterialKind.Changes, path, 2032)).Parsed);
+                var lease = await store.BeginAsync();
+                return new(await store.ReadAsync<SourceRecord>(lease, "selection.Changes"), await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes"),
+                    await store.ReadAsync<MaterialAttempt>(lease, "attempt.Changes"), await store.ReadAsync<MaterialAttempt>(lease, "acquisition.Changes"));
+            }
+            string first;
+            await using (var store = new SchoolDataStore(data, protector))
+            {
+                await Write("CN", "架空備考A"); var accepted = await Refresh(store);
+                Assert.False(accepted.Analysis!.IsPartial); first = accepted.Analysis.SourceDigest;
+                await Write("全", "架空備考B"); var partial = await Refresh(store);
+                Assert.Equal("一部確認待ち", partial.AnalysisStatus(MaterialKind.Changes, 2032));
+                Assert.Empty(partial.Analysis!.Changes!); Assert.Single(partial.Analysis.UnresolvedChanges!);
+            }
+            await using var reopened = new SchoolDataStore(data, protector);
+            var lease = await reopened.BeginAsync();
+            var saved = (await reopened.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes"))!;
+            var kept = Assert.Single(saved.ScheduleChanges!);
+            Assert.Equal((first, "架空備考A"), (kept.RetainedFrom!.SourceDigest, kept.Note));
+            await Write("CN", "架空備考C"); var confirmed = await Refresh(reopened);
+            Assert.Null(confirmed.Analysis!.RetainedChanges); Assert.False(confirmed.Analysis.IsPartial);
+            Assert.Equal("架空備考C", Assert.Single(confirmed.Analysis.ScheduleChanges!).Note);
+            Assert.Equal("解析済み", confirmed.AnalysisStatus(MaterialKind.Changes, 2032));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task DeletedOriginalReportsUnavailableAndKeepsAcceptedDataAndSavedCopy()
     {
         var root = Path.Combine(Path.GetTempPath(), "takupoke-material-tests-" + Guid.NewGuid().ToString("N"));
@@ -260,7 +302,7 @@ public sealed class MaterialCoordinatorTests
         finally { Directory.Delete(root, true); }
     }
     [Fact]
-    public async Task WeekdayPreviewIsReadOnlyAndRejectsDifferentYearOrSource()
+    public async Task OpeningTheEditorChangesNoSavedResult()
     {
         var root = Path.Combine(Path.GetTempPath(), "takupoke-material-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root); using var protector = new Protector();
@@ -274,14 +316,13 @@ public sealed class MaterialCoordinatorTests
             await File.WriteAllBytesAsync(path, XlsxChangeReaderTests.Workbook(formula: true, cache: "火"));
             Assert.False((await coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
             var failure = await store.ReadAsync<MaterialAttempt>(lease, "attempt.Changes");
-            var preview = await coordinator.PreviewChangesAsync(2032);
-            Assert.Single(preview.Changes); Assert.Single(preview.Warnings);
+            var session = await coordinator.OpenChangeEditorAsync(2032);
+            Assert.Equal(ChangeErrorCode.WeekdayMismatch, Assert.Single(session.Review.Table.Review(session.Review.Edits, 2032)[2]).Code);
             Assert.Equal(good!.OriginalId, (await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes"))!.OriginalId);
             Assert.Equal(failure, await store.ReadAsync<MaterialAttempt>(lease, "attempt.Changes"));
-            await Assert.ThrowsAsync<InvalidDataException>(() => coordinator.PreviewChangesAsync(2033));
-            await File.WriteAllBytesAsync(path, XlsxChangeReaderTests.Workbook());
-            await coordinator.RefreshAsync(MaterialKind.Changes, 2032);
-            await Assert.ThrowsAsync<InvalidDataException>(() => coordinator.PreviewChangesAsync(2032));
+            await Assert.ThrowsAsync<ChangeParseException>(() => coordinator.OpenChangeEditorAsync(1));
+            await store.RemoveMaterialAsync(lease, MaterialKind.Changes);
+            await Assert.ThrowsAsync<InvalidDataException>(() => coordinator.OpenChangeEditorAsync(2032));
         }
         finally { Directory.Delete(root, true); }
     }

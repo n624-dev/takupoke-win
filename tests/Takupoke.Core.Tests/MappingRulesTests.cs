@@ -6,6 +6,52 @@ namespace Takupoke.Core.Tests;
 public sealed class MappingRulesTests
 {
     [Fact]
+    public void PreparedLookupsChooseTheSameRulesAsReadingTheWholeList()
+    {
+        // The selection rules written out over the whole list, as they were before the lookups were prepared.
+        static MappingRule[] Candidates(IReadOnlyList<MappingRule> rules, string source, string cls)
+        {
+            var text = MappingRules.Comparable(source); if (text.Length == 0) return [];
+            bool Direct(MappingRule rule) => MappingRules.Comparable(rule.Alias) == text || MappingRules.Comparable(rule.FullName) == text;
+            var found = rules.Where(rule => (rule.Classes is null || rule.Classes.Contains(cls)) && (Direct(rule) || rule.InternationalStudent == true
+                && MappingRules.Comparable(rule.Alias).StartsWith("留 ", StringComparison.Ordinal) && MappingRules.Comparable(rule.Alias)[2..] == text)).ToArray();
+            var specific = found.Where(rule => rule.Classes is not null).ToArray(); var scoped = specific.Length == 0 ? found : specific;
+            var exact = scoped.Where(rule => rule.Alias == source || rule.FullName == source).ToArray(); if (exact.Length > 0) return exact;
+            var normalized = scoped.Where(Direct).ToArray(); return normalized.Length == 0 ? scoped : normalized;
+        }
+        static string? Unique(IEnumerable<string> names) => names.Distinct().ToArray() is [var only] ? only : null;
+        string[] names = ["架空A", "架空Ａ", " 架空A", "留 架空A", "留　架空Ａ", "架空B", "架空Ｂ", "留 架空B", "架空正式A", "架空正式Ａ", "架空正式B"]; string[] classes = ["2_IT", "3_IT", "2_CN"];
+        var random = new Random(20320405); var matched = 0;
+        for (var round = 0; round < 400; round++)
+        {
+            var list = Enumerable.Range(0, random.Next(1, 9)).Select(_ => new MappingRule(names[random.Next(names.Length)], names[random.Next(names.Length)],
+                random.Next(2) == 0 ? null : classes.Where(_ => random.Next(2) == 0).ToArray(), random.Next(3) switch { 0 => true, 1 => false, _ => null })).ToArray();
+            var rules = new MappingRules(list, list, []);
+            foreach (var source in names.Append("").Append("架空なし"))
+            {
+                foreach (var cls in classes)
+                {
+                    var expected = Candidates(list, source, cls); matched += expected.Length;
+                    Assert.Equal(Unique(expected.Select(rule => MappingRules.Comparable(rule.FullName))), rules.CanonicalSubject(source, cls));
+                    Assert.Equal(expected.Length > 0 && expected.All(rule => rule.InternationalStudent == true), rules.IsInternational(source, cls));
+                    var aliases = source.Length == 0 ? [] : list.Where(rule => (rule.Classes is null || rule.Classes.Contains(cls)) && MappingRules.Comparable(rule.Alias) == MappingRules.Comparable(source)).ToArray();
+                    if (aliases.Any(rule => rule.Classes is not null)) aliases = aliases.Where(rule => rule.Classes is not null).ToArray();
+                    if (aliases.Any(rule => rule.Alias == source)) aliases = aliases.Where(rule => rule.Alias == source).ToArray();
+                    Assert.Equal(Unique(aliases.Select(rule => rule.FullName)), rules.Apply(new(source), cls).SubjectFullName);
+                }
+            }
+        }
+        Assert.True(matched > 1000);
+    }
+    [Fact]
+    public void ManyRulesDoNotSlowDownEveryName()
+    {
+        var subjects = Enumerable.Range(0, 5000).Select(i => new MappingRule("架空科目" + i, "架空正式科目" + i)).ToArray();
+        var rules = new MappingRules(subjects, [], []); var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 5000; i++) Assert.Equal("架空正式科目" + i, rules.CanonicalSubject("架空科目" + i, "3_IT"));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), watch.Elapsed.ToString());
+    }
+    [Fact]
     public void ExactSubjectSpellingTakesPriorityWithinThePreferredClass()
     {
         var rules = new MappingRules([

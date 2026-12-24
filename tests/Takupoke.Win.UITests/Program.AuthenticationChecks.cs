@@ -79,7 +79,7 @@ internal static partial class Program
             Invoke("back-settings"); Invoke("settings-account");
             WriteProbe(mode, "success");
             Wait(() => Find("update-account")?.Current.IsEnabled == true && !Visible("cancel-operation"), "Validated fake authentication completes downloads and releases the UI");
-            Require(ReadProbe(privateRequests) == "3", "All three datasets require the verified token and download once.");
+            Require(ReadProbe(privateRequests) == "4", "All four datasets require the verified token and download once.");
             foreach (var kind in Enum.GetValues<DataSet>()) Require(Find("shared-status-" + kind)?.Current.Name == "取得済み", "Each independently saved dataset shows acquired status.");
             Wait(() => !Visible("status-bar"), "success footer automatically hides");
             WriteProbe(Path.Combine(root, "offline-auth-revision.txt"), new string('C', 43));
@@ -89,7 +89,7 @@ internal static partial class Program
             Wait(() => ReadProbe(tokenRequests) == "3", "cancellation test reaches token exchange");
             Invoke("cancel-operation");
             Wait(() => Find("update-account")?.Current.IsEnabled == true && !Visible("cancel-operation"), "canceling token exchange releases the UI");
-            Require(ReadProbe(privateRequests) == "3", "Cancellation preserves previous data and starts no private downloads.");
+            Require(ReadProbe(privateRequests) == "4", "Cancellation preserves previous data and starts no private downloads.");
             foreach (var kind in Enum.GetValues<DataSet>()) Require(Find("shared-status-" + kind)?.Current.Name == "取得済み", "Canceled authentication retains all prior datasets.");
             if (Visible("dismiss-status")) Invoke("dismiss-status");
             Require(!Visible("status-bar"), "The result footer can be dismissed immediately.");

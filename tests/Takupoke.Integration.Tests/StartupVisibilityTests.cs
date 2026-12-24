@@ -59,24 +59,25 @@ class Program
 }
 class Preferences { public bool KeepInTray; public bool SetupCompleted; public bool AutoStart; }
 class FakeTimer { public void Start() {} }
-class PreferenceBoundary(Model model) { public async Task<Preferences> LoadAsync(CancellationToken token) { model.LocalStarted.TrySetResult(); await model.LocalRelease.Task; return model.Preferences; } }
 class Model
 {
     public bool OfflineTest => false;
     public bool LocalReady, PreferencesReady;
     public bool Locked => false;
     public Preferences Preferences;
-    private PreferenceBoundary _preferences;
     private FakeTimer _timer = new();
     public TaskCompletionSource LocalStarted = new(TaskCreationOptions.RunContinuationsAsynchronously), LocalRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource NetworkStarted = new(TaskCreationOptions.RunContinuationsAsynchronously), NetworkRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _failure;
-    public Model(bool tray, bool setup, bool failure) { Preferences = new() { KeepInTray = tray, SetupCompleted = setup }; _preferences = new(this); _failure = failure; }
+    public Model(bool tray, bool setup, bool failure) { Preferences = new() { KeepInTray = tray, SetupCompleted = setup }; _failure = failure; }
     public Task SetLockedAsync(bool locked) => Task.CompletedTask;
     public Task ResumeAutomaticRefreshAsync(bool force) => Task.CompletedTask;
     public void Cancel() {}
     private async Task RunAsync(Func<CancellationToken,Task> action) { await action(default); }
     private void InitializePlatform() {}
+    private async Task LoadPreferencesAsync(CancellationToken token) { LocalStarted.TrySetResult(); await LocalRelease.Task; PreferencesReady = true; }
+    private Task LoadCountdownAsync(CancellationToken token) => Task.CompletedTask;
+    private Task LoadPersonalEventsAsync(CancellationToken token) => Task.CompletedTask;
     private Task ReloadAsync(CancellationToken token) { LocalReady = true; return Task.CompletedTask; }
     private async Task RefreshAutomaticallyAsync(bool force) { NetworkStarted.TrySetResult(); await NetworkRelease.Task; if (_failure) Cancel(); }
 MODEL_METHODS

@@ -168,7 +168,7 @@ public sealed class ApiClientTests
     [Fact]
     public async Task MatchingWeakEventsEtagReusesSavedPayload()
     {
-        var payload = new EventsPayload("v1", 2032, new string('a', 64), "\"fake-source\"", [new("2032-04-05", "2032-04-05", "架空行事", "行事")]);
+        var payload = EventsPayload.WithIds(2032, new string('a', 64), "\"fake-source\"", [new("fake-event", "架空行事", "行事", [new("2032-04-05", "2032-04-05")])]);
         var saved = new SavedEvents(DateTimeOffset.UtcNow, payload, "\"fake-events\"");
         using var http = new HttpClient(new Handler(_ => Response(HttpStatusCode.NotModified, headers: [("ETag", "W/\"fake-events\"")])));
         Assert.Same(payload, (await Client(http).DownloadEventsAsync(2032, saved)).Payload);
@@ -177,21 +177,22 @@ public sealed class ApiClientTests
     [Fact]
     public async Task EventsFirstDownloadThenRepeatedWeakEtagChecksReachTheServer()
     {
-        var payload = new EventsPayload("v1", 2032, new string('a', 64), "\"fake-source\"", [new("2032-04-05", "2032-04-05", "架空行事", "行事")]);
+        var payload = EventsPayload.WithIds(2032, new string('a', 64), "\"fake-source\"", [new("fake-event", "架空行事", "行事", [new("2032-04-05", "2032-04-05")])]);
+        var body = Encoding.UTF8.GetString(DataCodec.Encode(payload)); var etag = "\"" + NotificationDiff.Digest(Encoding.UTF8.GetBytes(body)) + "\"";
         var requests = 0;
         using var http = new HttpClient(new Handler(request =>
         {
-            Assert.Null(request.Headers.Authorization);
+            Assert.Null(request.Headers.Authorization); Assert.Equal("?schoolYear=2032&format=v2", request.RequestUri!.Query);
             requests++;
             if (requests == 1)
             {
                 Assert.Empty(request.Headers.IfNoneMatch);
-                return Response(HttpStatusCode.OK, Encoding.UTF8.GetString(DataCodec.Encode(payload)), headers: [("ETag", "W/\"fake-events\"")]);
+                return Response(HttpStatusCode.OK, body, headers: [("ETag", "W/" + etag)]);
             }
             var tag = Assert.Single(request.Headers.IfNoneMatch);
             Assert.True(tag.IsWeak);
-            Assert.Equal("\"fake-events\"", tag.Tag);
-            var response = Response(HttpStatusCode.NotModified, headers: [("ETag", "W/\"fake-events\"")]);
+            Assert.Equal(etag, tag.Tag);
+            var response = Response(HttpStatusCode.NotModified, headers: [("ETag", "W/" + etag)]);
             response.Content.Headers.ContentLength = 1234;
             return response;
         }));
@@ -205,12 +206,32 @@ public sealed class ApiClientTests
         }
         Assert.Equal(3, requests);
     }
+    [Fact]
+    public async Task SavedEventsWithoutIdsAreReplacedOnlyByACompleteIdentifiedResponse()
+    {
+        var legacy = new SavedEvents(DateTimeOffset.UtcNow, new("v1", 2032, new string('a', 64), null, [new("2032-04-05", "2032-04-05", "架空行事", "行事")]), "\"fake-events\"");
+        var body = Encoding.UTF8.GetString(DataCodec.Encode(EventsPayload.WithIds(2032, new string('a', 64), null,
+            [new("fake-event", "架空行事", "行事", [new("2032-04-05", "2032-04-05"), new("2032-04-07", "2032-04-08")])])));
+        var etag = "\"" + NotificationDiff.Digest(Encoding.UTF8.GetBytes(body)) + "\"";
+        var answer = Response(HttpStatusCode.OK, body, headers: [("ETag", etag)]);
+        using var http = new HttpClient(new Handler(request => { Assert.Empty(request.Headers.IfNoneMatch); return answer; }));
+        var saved = await Client(http).DownloadEventsAsync(2032, legacy);
+        Assert.Equal(2, Assert.Single(saved.Payload.IdentifiedEvents!).Ranges.Count); Assert.Equal(2, saved.Payload.Events.Count);
+        Assert.Equal(saved.Payload.Events, DataCodec.Decode<SavedEvents>(DataCodec.Encode(saved)).Payload.Events);
+        foreach (var bad in new[] { Response(HttpStatusCode.NotModified, headers: [("ETag", "\"fake-events\"")]), Response(HttpStatusCode.OK, body),
+            Response(HttpStatusCode.OK, body, headers: [("ETag", "\"other\"")]),
+            Response(HttpStatusCode.OK, Encoding.UTF8.GetString(DataCodec.Encode(legacy.Payload)), headers: [("ETag", etag)]) })
+        {
+            answer = bad;
+            Assert.Equal(ApiFailure.InvalidResponse, (await Assert.ThrowsAsync<ApiException>(() => Client(http).DownloadEventsAsync(2032, legacy))).Failure);
+        }
+    }
     [Theory]
     [InlineData("W/\"wrong-events\"", "")]
     [InlineData("W/\"fake-events\"", "unexpected body")]
     public async Task WeakEventsChecksRejectMismatchedValidatorsAndNonempty304Bodies(string etag, string body)
     {
-        var payload = new EventsPayload("v1", 2032, new string('a', 64), "\"fake-source\"", [new("2032-04-05", "2032-04-05", "架空行事", "行事")]);
+        var payload = EventsPayload.WithIds(2032, new string('a', 64), "\"fake-source\"", [new("fake-event", "架空行事", "行事", [new("2032-04-05", "2032-04-05")])]);
         var saved = new SavedEvents(DateTimeOffset.UtcNow, payload, "W/\"fake-events\"");
         using var http = new HttpClient(new Handler(request =>
         {

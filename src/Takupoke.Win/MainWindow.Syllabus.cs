@@ -1,0 +1,52 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Takupoke.Core;
+using Windows.System;
+
+namespace Takupoke.Win;
+
+public sealed partial class MainWindow
+{
+    /// <summary>The syllabus part of a lesson's details. The details stay open behind the browser window.</summary>
+    private void AddSyllabus(StackPanel details, string subject, string className, DateOnly day)
+    {
+        var panel = Panel(SettingsSectionTitle(Tr("シラバス"))); panel.Spacing = 8; details.Children.Add(panel);
+        var failure = Text(Tr("シラバスを開けませんでした。")); failure.Foreground = WarningBrush; failure.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetLiveSetting(failure, AutomationLiveSetting.Polite);
+        async Task Open(Uri url)
+        {
+            failure.Visibility = Visibility.Collapsed;
+            var opened = SyllabusLookup.Allowed(url.OriginalString);
+            if (opened && _model.Preferences.OpeningMode == LinkOpeningMode.External) opened = await Launcher.LaunchUriAsync(url);
+            else if (opened) await OpenBrowser(url, Tr("シラバス"));
+            if (!opened) failure.Visibility = Visibility.Visible;
+        }
+        Button OpenButton(string label, Func<Task> action) { var button = IconButton(label, "document", action, "syllabus-open"); panel.Children.Add(button); return button; }
+        void Note(string text, string id) { var note = SettingsDescription(text); AutomationProperties.SetAutomationId(note, id); panel.Children.Add(note); }
+        Func<Task> Leave(string page) => () => { _activeDialog?.Hide(); return OpenPage(page); };
+        switch (SyllabusLookup.Destination(subject, className, _model.Preferences.SyllabusDepartment, day.SchoolYear(), _model.SyllabusRecord?.Data))
+        {
+            case SyllabusDestination.NeedsDepartment:
+                Note(Tr("設定の「シラバスの学科」を選ぶと、この授業のシラバスを開けます。"), "syllabus-needs-department");
+                panel.Children.Add(IconButton(Tr("設定を開く"), "settings", Leave("settings"), "syllabus-settings")); break;
+            case SyllabusDestination.Subject found: OpenButton(Tr("シラバスを開く"), () => Open(found.Url)); break;
+            case SyllabusDestination.Candidates choices:
+                var menu = new MenuFlyout();
+                foreach (var choice in choices.Items)
+                { var item = new MenuFlyoutItem { Text = choice.Name }; item.Click += async (_, _) => await Open(choice.Url); menu.Items.Add(item); }
+                OpenButton(Tr("シラバスを開く"), () => Task.CompletedTask).Flyout = menu;
+                Note(Tr("複数の科目が当てはまります。開く科目を選んでください。"), "syllabus-choices"); break;
+            case SyllabusDestination.NeedsData missing:
+                Note(_model.DamagedData.Contains(Infrastructure.Api.DataSet.Syllabus) ? Tr("保存したシラバスの科目データを読み込めません。取得し直すと、この授業のシラバスを開けます。")
+                    : Tr("シラバスの科目データが未取得です。取得すると、この授業のシラバスを開けます。"), "syllabus-needs-data");
+                panel.Children.Add(IconButton(Tr("シラバスの科目データを取得"), "download", Leave("account"), "syllabus-account"));
+                OpenButton(Tr("科目一覧を開く"), () => Open(missing.List)); break;
+            case SyllabusDestination.SubjectList list:
+                OpenButton(Tr("科目一覧を開く"), () => Open(list.Url));
+                Note(Tr("この授業に当てはまる科目が見つからないため、学科の科目一覧を開きます。"), "syllabus-subject-list"); break;
+        }
+        panel.Children.Add(failure);
+    }
+}

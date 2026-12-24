@@ -21,7 +21,7 @@ public sealed record PdfFont(PdfUnicodeMap Map, IReadOnlyDictionary<int, double>
         return this;
     }
 }
-public sealed class PdfTextEngine(CancellationToken cancellationToken = default, Action<PdfGlyph>? painted = null)
+public sealed class PdfTextEngine(CancellationToken cancellationToken = default, Action<PdfGlyph>? painted = null, bool keepSpaces = false)
 {
     private sealed record State(PdfMatrix Ctm, PdfFont? Font = null, double Size = 0, double Spacing = 0, double WordSpacing = 0, double Scale = 1, double Leading = 0, double Rise = 0);
     private State _state = new(PdfMatrix.Identity);
@@ -82,6 +82,12 @@ public sealed class PdfTextEngine(CancellationToken cancellationToken = default,
                 if (width <= 0 || right <= x || upper <= y) throw new PdfParseException("P01");
                 var glyph = new PdfGlyph(text, x, y, right - x, upper - y, _line, _order);
                 _glyphs.Add(glyph); painted?.Invoke(glyph);
+            }
+            else if (keepSpaces)
+            {
+                // A drawn space separates words of one name. It paints nothing, so it cannot hide or be hidden.
+                var x = points.Min(p => p.X); var y = points.Min(p => p.Y); var right = points.Max(p => p.X); var upper = points.Max(p => p.Y);
+                if (right > x && upper > y) _glyphs.Add(new(text, x, y, right - x, upper - y, _line, _order));
             }
             _drawn.Append(text); _units += text.Length; _order++;
             var word = font.Map.CodeBytes == 1 && cid == 32 ? _state.WordSpacing : 0;

@@ -15,19 +15,10 @@ public sealed class IosParityTests
 
     [Theory]
     [MemberData(nameof(ScheduleCases))]
-    public void ScheduleMatchesOriginalSwiftWithReviewedClockCorrections(string id)
+    public void ScheduleMatchesOriginalSwift(string id)
     {
         var row = Reference["schedule"]!.AsArray().Single(value => value!["id"]!.GetValue<string>() == id)!;
         var data = row["input"]!.Deserialize<ScheduleData>(Options)!;
-        // ExportParity.swift constructs this fictional model with April 5 as
-        // its dedicated clock day; it is not a parsed, sorted legacy cache.
-        // Supply that original input contract explicitly after schema expansion.
-        data = data with { Specials = data.Specials!.Select(special =>
-        {
-            if (special.Kind != MaterialKind.ExamReturn) return special;
-            Assert.Equal(new[] { "2032-04-05", "2032-04-06" }, special.CoveredDates);
-            return special with { DedicatedTimeDate = "2032-04-05" };
-        }).ToArray() };
         Assert.True(SchoolDate.TryParse(row["day"]!.GetValue<string>(), out var day));
         var className = row["className"]!.GetValue<string>();
         var engine = new TimetableEngine(data, row["includesChanges"]!.GetValue<bool>());
@@ -45,67 +36,11 @@ public sealed class IosParityTests
             }),
             lower = bounds.Lower.Iso(), upper = bounds.Upper.Iso(), days = days.Select(value => value.Iso()),
             missingCount = engine.MissingMessages(day, className).Count,
-            commonTimes = Enumerable.Range(1, 8).Select(period => engine.CommonPeriodTime(period, days, classes)?.Display),
+            commonTimes = Enumerable.Range(1, TimetablePeriods.Limit).Select(period => engine.CommonPeriodTime(period, days, classes)?.Display),
             changeTimes = data.Changes!.Select(change => engine.ChangeTimes(change).Select(time => time?.Display))
         }, Options);
-        var expected = ScheduleExpectation(row);
+        var expected = row["expected"]!;
         Assert.True(JsonNode.DeepEquals(expected, actual), $"{id}\nExpected: {expected}\nC#: {actual}");
-    }
-
-    private static JsonNode ScheduleExpectation(JsonNode row)
-    {
-        var expected = row["expected"]!.DeepClone();
-        // The immutable Swift fixture deliberately retains the old bug from
-        // iOS #46. Only these reviewed cases have two corrected card clocks;
-        // every other field is compared with the original fixture, except for
-        // the four missing-source cases explicitly listed below. No production
-        // result constructs these independent expectations.
-        string[] corrected = ["tag-empty-changes-false-special-3", "tag-授業なし-changes-false-special-3",
-            "tag-補講日-changes-false-special-3", "tag-行事（授業なし）-changes-false-special-3",
-            "tag-行事（授業あり）-changes-false-special-3", "tag-行事-changes-false-special-3",
-            "tag-行事（時間割変更）-changes-false-special-3", "tag-テスト-changes-false-special-3",
-            "tag-テスト返却-changes-false-special-3", "tag-行事メモ-changes-false-special-3", "tag-曜日振替-changes-false-special-3"];
-        if (corrected.Contains(row["id"]!.GetValue<string>()))
-        {
-            var blocks = expected["blocks"]!.AsArray();
-            Assert.Equal(2, blocks.Count);
-            Assert.Equal("exam", blocks[0]!["kind"]!.GetValue<string>());
-            Assert.Equal("examReturn", blocks[1]!["kind"]!.GetValue<string>());
-            Assert.Null(blocks[0]!["time"]); Assert.Null(blocks[1]!["time"]);
-            blocks[0]!["time"] = "09:10～09:50";
-            blocks[1]!["time"] = "09:10～10:00";
-        }
-        // iOS #90 / Windows cross-check: the immutable old implementation
-        // confirmed a change clock even while its own event required a missing
-        // special PDF. Keep the original fixture unchanged and assert exactly
-        // which old values these independently tested cases correct.
-        string[] missingSources = ["tag-テスト返却-changes-true-special-1", "tag-テスト返却-changes-false-special-1",
-            "tag-テスト-changes-true-special-2", "tag-テスト-changes-false-special-2"];
-        if (missingSources.Contains(row["id"]!.GetValue<string>()))
-        {
-            var returnsMissing = row["id"]!.GetValue<string>().StartsWith("tag-テスト返却-", StringComparison.Ordinal);
-            var input = row["input"]!.Deserialize<ScheduleData>(Options)!;
-            var missingKind = returnsMissing ? MaterialKind.ExamReturn : MaterialKind.Exam;
-            Assert.DoesNotContain(input.Specials!, source => source.Kind == missingKind);
-            Assert.Contains(input.Events!, item => item.Date == "2032-04-05" && item.Tag == (returnsMissing ? "テスト返却" : "テスト"));
-            var oldClocks = returnsMissing ? new[] { "09:10～09:50", "09:30～09:50", "09:10～09:30" }
-                : new[] { "09:10～10:00", "09:40～10:00", "09:10～09:30" };
-            var changeTimes = expected["changeTimes"]!.AsArray();
-            Assert.Equal(4, changeTimes.Count);
-            for (var index = 0; index < oldClocks.Length; index++)
-            {
-                Assert.Equal(oldClocks[index], changeTimes[index]![0]!.GetValue<string>());
-                changeTimes[index]![0] = null;
-            }
-            if (row["includesChanges"]!.GetValue<bool>())
-            {
-                var block = Assert.Single(expected["blocks"]!.AsArray())!;
-                Assert.Equal("change", block["kind"]!.GetValue<string>());
-                Assert.Equal(oldClocks[0], block["time"]!.GetValue<string>());
-                block["time"] = null;
-            }
-        }
-        return expected;
     }
 
     [Fact]
@@ -121,11 +56,91 @@ public sealed class IosParityTests
         }
     }
 
+    public static IEnumerable<object[]> ChangeRuleCases() => Reference["changeRules"]!.AsArray().Select(row => new object[] { row!["id"]!.GetValue<string>() });
+
+    [Theory]
+    [MemberData(nameof(ChangeRuleCases))]
+    public void ChangeRulesAndListRowsMatchOriginalSwift(string id)
+    {
+        var item = Reference["changeRules"]!.AsArray().Single(value => value!["id"]!.GetValue<string>() == id)!;
+        var resolution = ChangeNormalizer.Resolve(item["rows"]!.Deserialize<string[][]>(Options)!, item["defaultYear"]!.GetValue<int>());
+        static object? Scope(ChangePendingScope? scope) => scope is null ? null
+            : new { scope.SchoolYear, scope.Grades, reason = JsonNamingPolicy.CamelCase.ConvertName(scope.Reason.ToString()), scope.Label };
+        var mapping = new MappingRules([], [], []);
+        var presentation = new SchedulePresentation(new ScheduleData(item["timetable"]!.Deserialize<TimetableAnalysis>(Options), resolution.Records), mapping);
+        var actual = JsonSerializer.SerializeToNode(new
+        {
+            records = resolution.Records.Select(c =>
+            {
+                var names = mapping.Present(c);
+                // Plain rows carry a row number on iOS only when the workbook table is passed along.
+                return new
+                {
+                    c.ChangeDate, c.ClassName, c.Period, c.BeforeSubject, c.AfterSubject, c.Teacher, c.Room, c.Note, c.RawText, c.CanonicalText,
+                    kind = c.KindLabel, c.DisplayPeriod, c.DetailPeriods, notificationPeriod = ScheduleChange.NotificationPeriod(c.Period),
+                    c.DisplayedNote, c.Reason, sourceRow = c.HasMultipleTargets ? c.SourceRow : null, c.SourceClasses, c.HasMultipleTargets, pending = Scope(c.AllTargets?.Pending),
+                    occurrence = c.NotificationOccurrence, retained = c.RetainedFrom is not null,
+                    names = new[] { names.Before.Subject, names.Before.Teacher, names.Before.Room, names.After.Subject, names.After.Teacher, names.After.Room }
+                };
+            }),
+            unresolved = resolution.Unresolved.Select(target => new { target.SourceRow, target.Date, target.Period, target.Summary, target.Confirmed, scope = Scope(target.Scope) }),
+            list = presentation.ChangeRows(resolution.Records).Select(row => new
+            {
+                classes = row.Group.Select(change => change.DisplayClassName), combined = row.Cancelled is not null, row.Notes,
+                text = ChangeSummaryPart.Join(row.Parts), emphasized = row.Parts.Where(part => part.Emphasized).Select(part => part.Text)
+            })
+        }, Options)!;
+        foreach (var part in new[] { "unresolved", "list" }) Same(item[part], actual[part], $"{id} {part}");
+        var expectedRecords = item["records"]!.AsArray(); var actualRecords = actual["records"]!.AsArray();
+        Assert.Equal(expectedRecords.Count, actualRecords.Count);
+        for (var index = 0; index < expectedRecords.Count; index++)
+            foreach (var (name, expected) in expectedRecords[index]!.AsObject()) Same(expected, actualRecords[index]![name], $"{id} record {index} {name}");
+    }
+    private static void Same(JsonNode? expected, JsonNode? actual, string place) =>
+        Assert.True(JsonNode.DeepEquals(expected, actual), $"{place}\nExpected: {expected?.ToJsonString()}\nC#: {actual?.ToJsonString()}");
+
+    [Fact]
+    public void CardsOfFirstYearClassesMatchOriginalSwift()
+    {
+        var shared = 0; var retained = 0;
+        foreach (var (item, index) in Reference["cards"]!.AsArray().Select((item, index) => (item!, index)))
+        {
+            var year = item["schoolYear"]!.GetValue<int>(); Assert.True(SchoolDate.TryParse(item["day"]!.GetValue<string>(), out var day));
+            ChangeResolution Resolve(string name) => ChangeNormalizer.Resolve(item[name]!.Deserialize<string[][]>(Options)!, year);
+            var (previous, current) = (Resolve("previousRows"), Resolve("rows"));
+            var editions = ChangeRetention.Retain(current, "fictional-current", null, false, new(new("fictional-previous", "fictional-previous.xlsx", 1, year, DateTimeOffset.UnixEpoch, null), previous.Records), null, ChangeWithdrawals.None).Editions;
+            var data = new ScheduleData(item["timetable"]!.Deserialize<TimetableAnalysis>(Options), ChangeRetention.ScheduleRecords(current.Records, current.Unresolved, editions),
+                item["specials"]!.Deserialize<SpecialAnalysis[]>(Options), PendingChanges: current.Unresolved);
+            var engine = new TimetableEngine(data, item["includesChanges"]!.GetValue<bool>(), item["international"]!.GetValue<bool>());
+            var classes = item["classes"]!.Deserialize<string[]>()!; var layout = engine.Layout(day, classes);
+            var actual = JsonSerializer.SerializeToNode(new
+            {
+                layout.LaneCount, emptyPeriods = layout.EmptyPeriods(9), examSubjects = engine.ExamSubjects(day, classes),
+                commonTimes = Enumerable.Range(1, 9).Select(period => engine.CommonPeriodTime(period, [day], classes)?.Display),
+                placements = layout.Placements.Select(place =>
+                {
+                    var block = place.Card.Block; var change = (block.Content as ChangeContent)?.Change;
+                    if (place.Card.Classes.Count > 1) shared++; if (change?.RetainedFrom is not null) retained++;
+                    return new
+                    {
+                        place.Card.Classes, start = block.StartPeriod, end = block.EndPeriod, place.Lane, x = Math.Round(place.Start, 6), width = Math.Round(place.Width, 6),
+                        kind = change is not null ? change.RetainedFrom is null ? "change" : "retained" : block.Content is SpecialContent ? "special" : "normal",
+                        subject = block.Content.Names.Subject, international = place.Card.IsInternational, time = engine.CardTime(day, place.Card)?.Display,
+                        related = change is null ? [] : engine.RelatedChanges(change, classes).Select(other => new[] { other.DisplayClassName, other.AfterSubject, other.Period, other.RetainedFrom is null ? "false" : "true" })
+                    };
+                })
+            }, Options)!;
+            foreach (var (name, value) in actual.AsObject())
+                Assert.True(JsonNode.DeepEquals(item[name], JsonNode.Parse(value!.ToJsonString())), $"case {index} {name}\nExpected: {item[name]!.ToJsonString()}\nC#: {value.ToJsonString()}");
+        }
+        Assert.True(shared > 50 && retained > 20, $"{shared} shared, {retained} retained");
+    }
+
     [Fact]
     public void TextSearchClassesAndColorsMatchOriginalSwift()
     {
         var reference = Reference;
-        Assert.Equal("bbd2bd7b7606e2135279d4b90bb61fd4e80fe501", reference["iosCommit"]!.GetValue<string>());
+        Assert.Equal("77f487aef8f30474dad94bf7833c8022f5177b3f", reference["iosCommit"]!.GetValue<string>());
         foreach (var row in reference["text"]!.AsArray())
         {
             var source = row!["source"]!.GetValue<string>();

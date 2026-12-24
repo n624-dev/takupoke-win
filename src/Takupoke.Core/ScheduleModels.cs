@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Takupoke.Core;
@@ -17,7 +18,30 @@ public sealed record LessonNames(string Subject, string Teacher = "", string Roo
     private static string FullOrOriginal(string? full, string original) => string.IsNullOrWhiteSpace(full) ? original.Trim() : full.Trim();
 }
 
-public sealed record NormalLesson(string ClassName, int Weekday, int Period, LessonNames Names, string SourceText, int Page);
+public sealed record NormalLesson(string ClassName, int Weekday, int Period, LessonNames Names, string SourceText, int Page,
+    string? SourceClassName = null);
+
+/// <summary>A first-year row whose subject names exactly one department belongs to that department's class.</summary>
+public static class ClassAssignment
+{
+    private static string Destination(string source, string subject)
+    {
+        if (!source.StartsWith("1_", StringComparison.Ordinal)) return source;
+        var departments = new[] { "CN", "ES", "IT" }.Where(name =>
+            System.Text.RegularExpressions.Regex.IsMatch(subject, $"(?<![A-Za-z]){name}(?![A-Za-z])")).ToArray();
+        return departments.Length == 1 ? "1_" + departments[0] : source;
+    }
+    public static NormalLesson Assign(NormalLesson lesson)
+    {
+        var origin = lesson.SourceClassName ?? lesson.ClassName; var target = Destination(origin, lesson.Names.Subject);
+        return lesson with { ClassName = target, SourceClassName = target == origin ? null : origin };
+    }
+    public static SpecialLesson Assign(SpecialLesson lesson)
+    {
+        var origin = lesson.SourceClassName ?? lesson.ClassName; var target = Destination(origin, lesson.Names.Subject);
+        return lesson with { ClassName = target, SourceClassName = target == origin ? null : origin };
+    }
+}
 public sealed record TimetableAnalysis(int SchoolYear, string? Term, IReadOnlyList<NormalLesson> Lessons)
 {
     public SchoolDateRange? ApplicableRange => Term switch
@@ -28,49 +52,119 @@ public sealed record TimetableAnalysis(int SchoolYear, string? Term, IReadOnlyLi
     };
 }
 
+/// <summary>The workbook's 「変更内容」. Kinds are never made from comparing subjects, teachers or rooms.</summary>
+public enum ChangeKindValue { Cancellation, Makeup, Change, RoomChange, Unclassified }
+
 public sealed record ScheduleChange(string ChangeDate, string ClassName, string Period, string BeforeSubject,
     string AfterSubject, string Teacher, string Room, string Note, string RawText, string CanonicalText, string? ChangeKind = null)
 {
-    public string DisplayClassName => ClassSelection.Canonical(ClassName);
-    public bool IsCancellation => (ChangeKind ?? Note).Normalize(NormalizationForm.FormKC).Trim() == "休講";
-    public bool IsMakeup => (ChangeKind ?? Note).Normalize(NormalizationForm.FormKC).Trim() == "補講";
-    public string KindLabel => IsCancellation ? "休講" : IsMakeup ? "補講" : "変更";
-    public string DisplayPeriod => string.IsNullOrWhiteSpace(Period) ? "記載なし" : Regex.IsMatch(Period.Trim(), "^[0-9]+$") ? Period.Trim() + "限" : Period;
-    public IReadOnlyList<int>? DetailPeriods
+    public int? SourceRow { get; init; }
+    public ChangeAllTargets? AllTargets { get; init; }
+    public IReadOnlyList<string>? ExplicitTargets { get; init; }
+    /// <summary>Set only from the second identical row on, so that a repeated row is a change of its own.</summary>
+    public int? NotificationOccurrence { get; init; }
+    public string? Reason { get; init; }
+    public string? ReasonSource { get; init; }
+    public string? RemainingNote { get; init; }
+    public ChangeTimestamp? Updated { get; init; }
+    public string? ReadableOriginal { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PersonallyEdited { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PersonalReason { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool PersonalUpdate { get; init; }
+    public ChangeEditionProvenance? RetainedFrom { get; init; }
+    public IReadOnlyList<int>? RetainedPeriods { get; init; }
+
+    [JsonIgnore] public string DisplayClassName => ClassSelection.Canonical(ClassName);
+    [JsonIgnore] public IReadOnlyList<string> SourceClasses => AllTargets?.Classes ?? ExplicitTargets ?? [DisplayClassName];
+    [JsonIgnore] public bool HasMultipleTargets => AllTargets is not null || ExplicitTargets is not null;
+    [JsonIgnore] public string OriginalForDisplay => ReadableOriginal ?? RawText;
+    private static string KindText(string value) => value.Normalize(NormalizationForm.FormKC).Trim();
+    private static bool IsUnclassified(string value) => value is "-" or "ー" or "−" or "―" or "‐" or "－";
+    [JsonIgnore]
+    public ChangeKindValue Kind => KindText(ChangeKind ?? Note) switch
+    {
+        "休講" => ChangeKindValue.Cancellation,
+        "補講" => ChangeKindValue.Makeup,
+        "教室変更" => ChangeKindValue.RoomChange,
+        // Older saved results and other wording keep the previous meaning: a change.
+        var value => IsUnclassified(value) ? ChangeKindValue.Unclassified : ChangeKindValue.Change
+    };
+    [JsonIgnore] public bool IsCancellation => Kind == ChangeKindValue.Cancellation;
+    [JsonIgnore] public bool IsMakeup => Kind == ChangeKindValue.Makeup;
+    [JsonIgnore] public bool IsRoomChange => Kind == ChangeKindValue.RoomChange;
+    /// <summary>The kind as written; empty for a 「-」 row, which has no classification.</summary>
+    [JsonIgnore]
+    public string KindLabel => Kind switch
+    {
+        ChangeKindValue.Cancellation => "休講", ChangeKindValue.Makeup => "補講", ChangeKindValue.RoomChange => "教室変更",
+        ChangeKindValue.Unclassified => "", _ => "変更"
+    };
+    [JsonIgnore] public string Heading => Tr(KindLabel.Length == 0 ? "授業・行事" : KindLabel);
+    /// <summary>The three kinds that saved notification fingerprints distinguish.</summary>
+    [JsonIgnore] public string NotificationKind => IsCancellation ? "休講" : IsMakeup ? "補講" : "変更";
+    /// <summary>A note that only repeats the kind (the note falls back to 「変更内容」) is not shown again.</summary>
+    [JsonIgnore]
+    public string DisplayedNote
     {
         get
         {
-            var value = Regex.Replace(Period.Normalize(NormalizationForm.FormKC).Replace('〜', '~'), @"\s", "");
-            if (value.Contains('~') && !value.Contains(','))
-            {
-                var bounds = value.Split('~');
-                if (bounds.Length != 2 || !int.TryParse(bounds[0], out var first) || !int.TryParse(bounds[1], out var last)
-                    || first < 1 || last > 8 || first >= last) return null;
-                return Enumerable.Range(first, last - first + 1).ToArray();
-            }
-            var pieces = value.Split(',');
-            var result = new List<int>();
-            foreach (var piece in pieces)
-            {
-                if (!int.TryParse(piece, NumberStyles.Integer, CultureInfo.InvariantCulture, out var period)
-                    || period is < 1 or > 8 || result.Contains(period)) return null;
-                result.Add(period);
-            }
-            return result;
+            var note = RemainingNote ?? Note; var token = KindText(note);
+            return token == KindText(ChangeKind ?? "") || token is "休講" or "補講" or "変更" or "教室変更" || IsUnclassified(token) ? "" : note;
         }
     }
-    public IReadOnlyList<int>? GridPeriods
+    [JsonIgnore]
+    public string DisplayPeriod => string.IsNullOrWhiteSpace(Period) && RetainedPeriods is not { Count: > 0 } ? Tr("記載なし")
+        : DetailPeriods is { } periods ? Trf($"{string.Join(Tr("・"), periods.Order())}限")
+        : Regex.IsMatch(Period.Trim(), "^[0-9]+$") ? Trf($"{Period.Trim()}限") : Period;
+    [JsonIgnore] public int FirstPeriodNumber => DetailPeriods?.Min() ?? int.MaxValue;
+    /// <summary>The affected periods; null when they cannot be read, so the row stays in the list only.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<int>? DetailPeriods => RetainedPeriods is { } retained ? retained.Count == 0 ? null : retained : ParsePeriods(Period);
+
+    public static IReadOnlyList<int>? ParsePeriods(string period)
     {
-        get
+        var value = Regex.Replace(period.Normalize(NormalizationForm.FormKC).Replace('〜', '~').Replace('・', ',').Replace('、', ','), @"\s", "");
+        if (value.Contains('~') && !value.Contains(','))
         {
-            var periods = DetailPeriods;
-            return periods is not null && periods.Zip(periods.Skip(1)).All(pair => pair.Second == pair.First + 1) ? periods : null;
+            var bounds = value.Split('~');
+            return bounds.Length == 2 && int.TryParse(bounds[0], NumberStyles.None, CultureInfo.InvariantCulture, out var first)
+                && int.TryParse(bounds[1], NumberStyles.None, CultureInfo.InvariantCulture, out var last)
+                && TimetablePeriods.Contains(first) && TimetablePeriods.Contains(last) && first < last
+                ? Enumerable.Range(first, last - first + 1).ToArray() : null;
         }
+        var result = new List<int>();
+        foreach (var piece in value.Split(','))
+        {
+            if (!int.TryParse(Regex.Replace(piece, "(時限|限目|限)$", ""), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+                || !TimetablePeriods.Contains(number) || result.Contains(number)) return null;
+            result.Add(number);
+        }
+        return result;
+    }
+    /// <summary>Notations read since before 「・」 and 「限」 were supported keep their saved comparison form.</summary>
+    public static string NotificationPeriod(string period) => period.Normalize(NormalizationForm.FormKC).IndexOfAny(['・', '、', '限']) >= 0
+        ? period : ParsePeriods(period) is { } periods ? string.Join(",", periods) : period;
+
+    /// <summary>One group per workbook row, however many classes the row was expanded to.</summary>
+    public static IReadOnlyList<IReadOnlyList<ScheduleChange>> SourceRowGroups(IEnumerable<ScheduleChange> records)
+    {
+        var groups = new List<List<ScheduleChange>>();
+        var indices = new Dictionary<(int, ChangeEditionProvenance?), int>();
+        foreach (var record in records)
+        {
+            if (record.SourceRow is { } row && record.HasMultipleTargets)
+            {
+                if (indices.TryGetValue((row, record.RetainedFrom), out var index)) { groups[index].Add(record); continue; }
+                indices[(row, record.RetainedFrom)] = groups.Count;
+            }
+            groups.Add([record]);
+        }
+        return groups;
     }
 }
 
 public sealed record SpecialLesson(string Date, string ClassName, int Period, int SpanStart, int SpanEnd,
-    TimeRange? RecordedTime, IReadOnlyList<string> Lines, int Page)
+    TimeRange? RecordedTime, IReadOnlyList<string> Lines, int Page, string? SourceClassName = null)
 {
     public LessonNames Names => new(Lines.ElementAtOrDefault(0) ?? "", Lines.ElementAtOrDefault(1) ?? "", Lines.ElementAtOrDefault(2) ?? "");
 }
@@ -78,7 +172,8 @@ public sealed record SpecialLesson(string Date, string ClassName, int Period, in
 public sealed record SpecialScope(int Page, IReadOnlyList<string> Classes, IReadOnlyList<string> Dates);
 
 public sealed record SpecialAnalysis(MaterialKind Kind, int SchoolYear, IReadOnlyList<string> CoveredDates,
-    IReadOnlyList<string> CoveredClasses, IReadOnlyDictionary<int, TimeRange> PeriodTimes, IReadOnlyList<SpecialLesson> Lessons, string? DedicatedTimeDate = null, IReadOnlyList<SpecialScope>? Scopes = null)
+    IReadOnlyList<string> CoveredClasses, IReadOnlyDictionary<int, TimeRange> PeriodTimes, IReadOnlyList<SpecialLesson> Lessons, string? DedicatedTimeDate = null, IReadOnlyList<SpecialScope>? Scopes = null,
+    IReadOnlyDictionary<string, TimeRange>? ConsecutiveTimes = null)
 {
     public bool ValidScopes()
     {
@@ -95,10 +190,33 @@ public sealed record SpecialAnalysis(MaterialKind Kind, int SchoolYear, IReadOnl
         }
         return Scopes.SelectMany(s=>s.Classes).ToHashSet().SetEquals(CoveredClasses)
             && Scopes.SelectMany(s=>s.Dates).ToHashSet().SetEquals(CoveredDates)
-            && Lessons.All(l=>Scopes.Any(s=>s.Page==l.Page && s.Classes.Contains(l.ClassName) && s.Dates.Contains(l.Date)));
+            && Lessons.All(l=>Scopes.Any(s=>s.Page==l.Page && s.Classes.Contains(l.SourceClassName ?? l.ClassName) && s.Dates.Contains(l.Date)));
     }
-    public bool Applies(DateOnly day, string className) => Scopes is null ? CoveredDates.Contains(day.Iso()) && CoveredClasses.Contains(className)
-        : Scopes.Any(scope => scope.Dates.Contains(day.Iso()) && scope.Classes.Contains(className));
+    public bool Applies(DateOnly day, string className) => Scopes is null ? CoveredDates.Contains(day.Iso()) && Covers(CoveredClasses, className)
+        : Scopes.Any(scope => scope.Dates.Contains(day.Iso()) && Covers(scope.Classes, className));
+    // A first-year table also decides the department classes its lessons can be assigned to.
+    private static bool Covers(IReadOnlyList<string> classes, string className) => classes.Contains(className)
+        || className is "1_CN" or "1_ES" or "1_IT" && classes.Any(name => name.StartsWith("1_", StringComparison.Ordinal));
+
+    /// <summary>
+    /// The printed 「a・b時限連続」 clock for lessons drawn as separate cells. Only one lesson that fills exactly
+    /// these periods has it; a longer run, a different lesson or a merged cell keeps its own clock.
+    /// </summary>
+    public TimeRange? ContinuousClock(DateOnly day, string className, int start, int end, SpecialLesson? displayed)
+    {
+        var date = day.Iso();
+        if (start >= end || !Applies(day, className) || Kind != MaterialKind.Exam && date != DedicatedTimeDate
+            || ConsecutiveTimes?.GetValueOrDefault($"{start}-{end}") is not { } clock) return null;
+        var sameDay = Lessons.Where(l => l.Date == date && l.ClassName == className).ToArray();
+        var covered = sameDay.Where(l => start <= l.Period && l.Period <= end).ToArray();
+        if ((displayed ?? covered.FirstOrDefault()) is not { } anchor || covered.Length != end - start + 1
+            || covered.Select(l => l.Period).Distinct().Count() != covered.Length) return null;
+        bool Same(SpecialLesson lesson) => lesson.Page == anchor.Page
+            && (lesson.SourceClassName ?? lesson.ClassName) == (anchor.SourceClassName ?? anchor.ClassName)
+            && lesson.Names.Subject == anchor.Names.Subject && lesson.Names.Teacher == anchor.Names.Teacher && lesson.Names.Room == anchor.Names.Room;
+        return covered.All(l => l.SpanStart == l.Period && l.SpanEnd == l.Period && Same(l))
+            && !sameDay.Any(l => (l.Period == start - 1 || l.Period == end + 1) && Same(l)) ? clock : null;
+    }
     public TimeRange? PeriodTime(DateOnly day, int period)
     {
         if (!CoveredDates.Contains(day.Iso())) return null;
@@ -136,4 +254,5 @@ public sealed record SchoolEvent(string Date, string Title, string Tag, string? 
 }
 
 public sealed record ScheduleData(TimetableAnalysis? Timetable = null, IReadOnlyList<ScheduleChange>? Changes = null,
-    IReadOnlyList<SpecialAnalysis>? Specials = null, IReadOnlyList<SchoolEvent>? Events = null, ScheduleTimes? Times = null);
+    IReadOnlyList<SpecialAnalysis>? Specials = null, IReadOnlyList<SchoolEvent>? Events = null, ScheduleTimes? Times = null,
+    IReadOnlyList<ChangeUnresolvedTargets>? PendingChanges = null, PersonalChangeNotice? PersonalChanges = null);

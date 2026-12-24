@@ -24,7 +24,7 @@ public sealed class TimetableEngineTests
         }
         Assert.NotSame(plan, engine.Plan(day)); Assert.Equal(blocks, engine.Blocks(day,"1_CN"));
         Assert.Throws<ArgumentOutOfRangeException>(() => engine.Slot(day,0,"1_CN"));
-        Assert.Throws<ArgumentOutOfRangeException>(() => engine.Slot(day,9,"1_CN"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => engine.Slot(day,TimetablePeriods.Limit + 1,"1_CN"));
     }
 
     [Theory]
@@ -131,6 +131,22 @@ public sealed class TimetableEngineTests
     }
 
     [Fact]
+    public void AChangeTakesNoTimeFromOneOfTwoMaterialsThatDisagree()
+    {
+        // The exam table lists a lesson in this place; the return table only prints another clock for the period.
+        var exam = Special(MaterialKind.Exam, new("09:00", "09:40"));
+        var returns = Special(MaterialKind.ExamReturn, new("10:00", "10:20")) with { Lessons = [] };
+        foreach (var sources in new SpecialAnalysis[][] { [exam, returns], [returns, exam] })
+        {
+            var engine = new TimetableEngine(new(Timetable(Lesson(1)), Changes: [Change()], Specials: sources));
+            Assert.Null(engine.SlotTime(Day, "1_CN", 1));
+            Assert.Null(engine.CommonPeriodTime(1, [Day], ["1_CN"]));
+        }
+        var agreed = new TimetableEngine(new(Changes: [Change()], Specials: [exam, returns with { PeriodTimes = exam.PeriodTimes }]));
+        Assert.Equal(new TimeRange("09:00", "09:40"), agreed.SlotTime(Day, "1_CN", 1));
+    }
+
+    [Fact]
     public void MergedSpecialCardsUseOnlyTheirOwnSourceAndNeverBorrowMissingTimes()
     {
         SpecialAnalysis Source(MaterialKind kind, string start, string middle, string end, bool joined) => new(kind, 2032,
@@ -196,23 +212,53 @@ public sealed class TimetableEngineTests
     [InlineData("1", 1)]
     [InlineData("1,2", 2)]
     [InlineData("１～２", 2)]
-    [InlineData("1,3", 0)]
-    [InlineData("2,1", 0)]
+    [InlineData("1,3", 2)]
+    [InlineData("2,1", 2)]
+    [InlineData("5・6限", 2)]
+    [InlineData("５、７限目", 2)]
+    [InlineData("9〜12", 4)]
+    [InlineData("12", 1)]
     [InlineData("1,1", 0)]
-    [InlineData("9", 0)]
+    [InlineData("2~1", 0)]
+    [InlineData("1~2,3", 0)]
+    [InlineData("13", 0)]
+    [InlineData("放課後", 0)]
     [InlineData("", 0)]
-    public void OnlyConfirmedConsecutiveNotationAffectsGrid(string value, int count)
+    public void ReadablePeriodsUpToTwelveApplyToTheirSlots(string value, int count)
     {
-        Assert.Equal(count, Change(value).GridPeriods?.Count ?? 0);
+        var change = Change(value);
+        Assert.Equal(count, change.DetailPeriods?.Count ?? 0);
+        var engine = new TimetableEngine(new(Changes: [change]));
+        Assert.Equal(count, Enumerable.Range(1, TimetablePeriods.Limit).Count(period => engine.Slot(Day, period, "1_CN").Changes.Count > 0));
+        // A row that cannot be placed is still listed, never dropped.
+        Assert.Single(engine.Changes(new HashSet<string> { "1_CN" }, ChangeRange.All, Day, Day.Monday()));
     }
     [Fact]
-    public void DisjointChangeRemainsInListWithSeparateClockRanges()
+    public void LaterPeriodsExtendTheGridWithoutInventingAClock()
+    {
+        var engine = new TimetableEngine(new(Changes: [Change("8・9・10")]));
+        var block = Assert.Single(engine.Blocks(Day, "1_CN"));
+        Assert.Equal((8, 10), (block.StartPeriod, block.EndPeriod));
+        Assert.Null(engine.CardTime(Day, "1_CN", block));
+        Assert.Equal(10, TimetablePeriods.Shown([block.EndPeriod]));
+        Assert.Equal(8, TimetablePeriods.Shown([]));
+        Assert.Equal(8, TimetablePeriods.Shown([3]));
+    }
+    [Fact]
+    public void ChangesAreListedByDateThenPeriodNumber()
+    {
+        var engine = new TimetableEngine(new(Changes: [Change("10"), Change("9"), Change("2"), Change("未定")]));
+        Assert.Equal(["2", "9", "10", "未定"], engine.Changes(new HashSet<string> { "1_CN" }, ChangeRange.All, Day, Day.Monday()).Select(change => change.Period));
+    }
+    [Fact]
+    public void DisjointChangeFormsOneCardPerRangeWithSeparateClocks()
     {
         var change = Change("1,3");
         var engine = new TimetableEngine(new(Timetable(Lesson(1)), [change]));
         Assert.Single(engine.Changes(new HashSet<string> { "1_CN" }, ChangeRange.All, Day, Day.Monday()));
         Assert.Equal(2, engine.ChangeTimes(change).Count);
-        Assert.IsType<NormalContent>(Assert.Single(engine.Blocks(Day, "1_CN")).Content);
+        Assert.Equal([(1, 1), (3, 3)], engine.Blocks(Day, "1_CN").Select(block => (block.StartPeriod, block.EndPeriod)));
+        Assert.All(engine.Blocks(Day, "1_CN"), block => Assert.Equal(change, Assert.IsType<ChangeContent>(block.Content).Change));
     }
     [Fact]
     public void ApiNoClassSuppressesNormalLessonsButKeepsMakeup()

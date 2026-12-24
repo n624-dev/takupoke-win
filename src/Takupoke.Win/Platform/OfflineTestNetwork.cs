@@ -16,7 +16,7 @@ internal sealed class OfflineTestNetwork : HttpMessageHandler
 {
     private readonly string _root;
     private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-    private string? _nonce;
+    private string? _nonce, _scope;
     private int _tokenRequests;
     private int _privateRequests;
     internal OfflineTestNetwork(string root)
@@ -31,7 +31,7 @@ internal sealed class OfflineTestNetwork : HttpMessageHandler
         if (Mode == "disabled") throw new InvalidOperationException("CI does not launch a real browser or authenticate.");
         var query = authorization.Query.TrimStart('?').Split('&').Select(part => part.Split('=', 2))
             .ToDictionary(pair => Uri.UnescapeDataString(pair[0]), pair => Uri.UnescapeDataString(pair[1]));
-        _nonce = query["nonce"];
+        _nonce = query["nonce"]; _scope = query["scope"];
         // Only this synthetic state's file is used to send a fake OS callback.
         WriteProbe("offline-auth-state.txt", query["state"]);
     }
@@ -55,7 +55,7 @@ internal sealed class OfflineTestNetwork : HttpMessageHandler
                 acr = "urn:takunin:assurance:strict", amr = new[] { "microsoft" }, iat = now, exp = now + 300 };
             var signing = OidcClient.Base64Url(DataCodec.Encode(header)) + "." + OidcClient.Base64Url(DataCodec.Encode(claims));
             var jwt = signing + "." + OidcClient.Base64Url(_key.SignData(Encoding.ASCII.GetBytes(signing), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
-            return Response(DataCodec.Encode(new { token_type = "Bearer", expires_in = 300, scope = OidcClient.Scopes, access_token = "fake-offline-access", id_token = jwt }), "application/json");
+            return Response(DataCodec.Encode(new { token_type = "Bearer", expires_in = 300, scope = _scope, access_token = "fake-offline-access", id_token = jwt }), "application/json");
         }
         if (uri.AbsolutePath == "/oauth/jwks")
         {
@@ -74,6 +74,11 @@ internal sealed class OfflineTestNetwork : HttpMessageHandler
         }
         if (uri.AbsolutePath == "/timetable-times")
         { var response = Response(DataCodec.Encode(new { schemaVersion = 1, days = Array.Empty<object>() }), "application/json"); response.Headers.Add("X-Timetable-Times-Revision", Revision); return response; }
+        if (uri.AbsolutePath == "/syllabus")
+        {
+            var data = new SyllabusData(1, 39, [new("37", 2032, [new("fake-1", "subject_code", "架空科目A", "専門", "必修", [3], ["1Q"], 2030)])]);
+            var response = Response(DataCodec.Encode(data), "application/json"); response.Headers.Add("X-Syllabus-Revision", Revision); return response;
+        }
         if (uri.AbsolutePath == "/mappings/current")
         {
             var bytes = DataCodec.Encode(new { subjects = Array.Empty<object>(), teachers = Array.Empty<object>(), rooms = Array.Empty<object>() });

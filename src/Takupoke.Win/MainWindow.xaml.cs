@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Takupoke.Core;
+using Takupoke.Infrastructure.Api;
 using Takupoke.Win.ViewModels;
 using Takupoke.Win.Platform;
 using Microsoft.Windows.Storage.Pickers;
@@ -37,15 +38,18 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         ConfigureWindowChrome();
         _model = new(DispatcherQueue);
+        ApplyLanguage();
         // HighContrastChanged subscription fails for some unpackaged installations.
         // Poll only the display setting; native ThemeResources still follow Windows.
         _lastHighContrast = _accessibility.HighContrast;
         _themeTimer = DispatcherQueue.CreateTimer(); _themeTimer.Interval = TimeSpan.FromSeconds(15);
-        _themeTimer.Tick += (_, _) => { var current = _accessibility.HighContrast; if (current != _lastHighContrast) { _lastHighContrast = current; ApplyWindowChrome(); if (_ready) Render(); } };
+        _themeTimer.Tick += (_, _) => { var current = _accessibility.HighContrast; if (current != _lastHighContrast) { _lastHighContrast = current; ApplyWindowChrome(); if (_ready) RebuildForm(); } };
         _themeTimer.Start();
-        RootGrid.ActualThemeChanged += (_, _) => { ApplyWindowChrome(); if (_ready) Render(); };
-        _uiSettings.TextScaleFactorChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (_ready) Render(); });
-        _model.SnapshotChanged += () => { Render(); OfferInitialSetup(); };
+        RootGrid.ActualThemeChanged += (_, _) => { ApplyWindowChrome(); if (_ready) RebuildForm(); };
+        _uiSettings.TextScaleFactorChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (_ready) RebuildForm(); });
+        _model.SnapshotChanged += () => { if (_shownLanguage != Localization.Language) { ApplyLanguage(); _formPage = null; _desktop?.RefreshTrayName(); } Render(); OfferInitialSetup(); };
+        _model.StatusChanged += StatusChanged;
+        _model.PersonalStatusChanged += PersonalStatusChanged;
         _model.ClockChanged += () =>
         {
             if (_model.OfflineTest)
@@ -55,7 +59,13 @@ public sealed partial class MainWindow : Window
         _model.HomeClockChanged += () => { if (_page == "home" && !_model.Busy && !_selectingMaterial) Render(); };
         _model.PropertyChanged += (_, _) => UpdateStatus();
         _model.PrivateDataCleared += () => { ClosePrivatePopups(); if (_activeDialog is { } active) { active.Content = null; active.Hide(); } CloseBrowser(); if (_pdfImage is not null) _pdfImage.Source = null; _pdfDialog?.Hide(); Render(); };
-        _model.NotificationActivated += () => { _model.OpenTodayWeek(); Navigation.SelectedItem = Navigation.MenuItems[2]; ShowWindow(); };
+        _model.CountdownActivated += OpenCountdownNotice;
+        _model.NotificationActivated += () =>
+        {
+            if (ReferenceEquals(Navigation.SelectedItem, Navigation.MenuItems[2])) { _page = "timetable"; Render(); }
+            else Navigation.SelectedItem = Navigation.MenuItems[2];
+            ShowWindow();
+        };
         var display = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Primary);
         if (display is not null)
         {
@@ -70,12 +80,24 @@ public sealed partial class MainWindow : Window
             var active = args.WindowActivationState != WindowActivationState.Deactivated;
             var returned = active && !_windowActive; _windowActive = active;
             _model.SetEventSourceChecksActive(active);
+            UpdateStatusVisibility();
             if (returned && _ready) _ = _model.ResumeAutomaticRefreshAsync(refresh: !_selectingMaterial);
         };
         AppWindow.Closing += (_, args) =>
         { if (!_exitRequested && _model.Preferences.KeepInTray && _desktop?.TrayAvailable == true) { args.Cancel = true; AppWindow.Hide(); } };
-        Closed += async (_, _) => { _themeTimer?.Stop(); CloseBrowser(); _desktop?.Dispose(); Program.OpenRequested = null; await _model.DisposeAsync(); };
+        Closed += async (_, _) => { _windowActive = false; UpdateStatusVisibility(); _themeTimer?.Stop(); CloseBrowser(); _desktop?.Dispose(); Program.OpenRequested = null; await _model.DisposeAsync(); };
         Program.OpenRequested = () => DispatcherQueue.TryEnqueue(ShowWindow);
+    }
+    private AppLanguage? _shownLanguage;
+    /// <summary>The texts outside the pages, which are not rebuilt with them.</summary>
+    private void ApplyLanguage()
+    {
+        _shownLanguage = Localization.Language;
+        Title = Tr("たくポケ");
+        string[] pages = [Tr("ホーム"), Tr("一覧"), Tr("時間割"), Tr("設定")];
+        for (var index = 0; index < pages.Length; index++) ((NavigationViewItem)Navigation.MenuItems[index]).Content = pages[index];
+        CancelButton.Content = Tr("処理を中止"); DismissStatusButton.Content = Tr("閉じる");
+        AutomationProperties.SetName(DismissStatusButton, Tr("結果を閉じる"));
     }
     private async void Loaded(object sender, RoutedEventArgs args)
     {
@@ -91,17 +113,17 @@ public sealed partial class MainWindow : Window
                 _desktop.Resumed += () => _ = _model.ResumeAutomaticRefreshAsync(force: true); _desktop.Suspended += _model.Cancel;
                 _desktop.OpenRequested += ShowWindow; _desktop.ExitRequested += () => { _exitRequested = true; Close(); };
             }
-            catch { await _model.SetLockedAsync(true); await Message("Windowsとの連携を開始できません", "ロック通知を受け取れないため学校データの利用を停止しました。通常ユーザー権限で再起動してください。"); }
+            catch { await _model.SetLockedAsync(true); await Message(Tr("Windowsとの連携を開始できません"), Tr("ロック通知を受け取れないため学校データの利用を停止しました。通常ユーザー権限で再起動してください。")); }
         }
         await _model.InitializeLocalAsync();
         if (_desktop is not null)
         {
             try { _desktop.SetTray(_model.Preferences.KeepInTray); }
-            catch { await Message("通知領域に表示できません", "ウィンドウを閉じると完全終了します。Windowsの通知領域を確認してください。"); }
+            catch { await Message(Tr("通知領域に表示できません"), Tr("ウィンドウを閉じると完全終了します。Windowsの通知領域を確認してください。")); }
             if (_model.Preferences.AutoStart)
             {
                 try { await DesktopIntegration.SetAutoStartAsync(true); }
-                catch { await Message("自動起動を設定できません", "Windowsへのサインイン時に起動する設定を反映できませんでした。設定の「通知・バックグラウンド」で設定し直してください。"); }
+                catch { await Message(Tr("自動起動を設定できません"), Tr("Windowsへのサインイン時に起動する設定を反映できませんでした。設定の「通知・バックグラウンド」で設定し直してください。")); }
             }
             if (_desktop.TrayAvailable && Program.StartInBackground && _model.Preferences.SetupCompleted && !_foregroundRequested) AppWindow.Hide();
         }
@@ -145,6 +167,7 @@ public sealed partial class MainWindow : Window
     {
         if (_dialogOpen || _selectingMaterial || DeferRenderForPopups()) { UpdateStatus(); return; }
         _popupRenderPending = false;
+        if (RefreshForm()) return;
         var pageChanged = _renderedPage != _page;
         if (!pageChanged && _page == "timetable" && !_restoringTimetableScroll && _timetableScroller is { } previousScroller)
             _timetableScrollPosition = (_timetableScrollKey, previousScroller.HorizontalOffset, PageScroller.VerticalOffset);
@@ -181,27 +204,40 @@ public sealed partial class MainWindow : Window
         PageContent.Spacing = 24;
         if (_page.StartsWith("material.", StringComparison.Ordinal) && Enum.TryParse<MaterialKind>(_page[9..], out var material)) BuildMaterialDetails(material);
         else if (_page.StartsWith("analysis.", StringComparison.Ordinal) && Enum.TryParse<MaterialKind>(_page[9..], out var analysed)) BuildAnalysis(analysed);
+        else if (_page.StartsWith(PdfRecoveryPage, StringComparison.Ordinal) && Enum.TryParse<MaterialKind>(_page[PdfRecoveryPage.Length..], out var refused)) BuildPdfRecovery(refused);
         else if (_page == "account") BuildAccountData();
         else if (_page == "setup") BuildSetup();
         else if (_page == "help") BuildHelp();
         else if (_page == "licenses") BuildLicenses();
         else if (_page == "materials") BuildMaterials();
         else if (_page == "events") BuildEventsSettings();
+        else if (_page == "status") BuildPublicStatus();
+        else if (_page == "status.events") BuildEventsStatus();
+        else if (_page == "status.diagnostics") BuildDiagnostics();
+        else if (_page.StartsWith(ServicePage, StringComparison.Ordinal) && Enum.TryParse<PublicService>(_page[ServicePage.Length..], out var service)) BuildServiceStatus(service);
         else if (_page == "notifications") BuildNotificationSettings();
         else if (_page == "about") BuildAbout();
+        else if (_page == "personal") BuildPersonalEvents();
+        else if (_page == "personal.add") BuildPersonalAdd();
+        else if (_page == "personal.item") BuildPersonalItem();
+        else if (_page == "countdown") BuildCountdownList();
+        else if (_page == "countdown.item") BuildCountdownItem();
+        else if (_page == "countdown.pick") BuildCountdownPicker();
+        else if (_page == "countdown.edit") BuildCountdownEditor();
         else switch (_page) { case "links": BuildLinks(); break; case "timetable": BuildTimetable(); break; case "settings": BuildSettings(); break; default: BuildHome(); break; }
         if (_model.RetentionRecoveryNeeded)
         {
-            var recovery = Panel(Text("保存期間の管理情報が破損しているため、学校データを利用できません。"));
-            recovery.Children.Add(Button("保存期間の管理情報を復旧", async () =>
+            var recovery = Panel(Text(Tr("保存期間の管理情報が破損しているため、学校データを利用できません。")));
+            recovery.Children.Add(Button(Tr("保存期間の管理情報を復旧"), async () =>
             {
-                if (await Dialog("学校データを初期化して復旧しますか？",
-                    Text("破損した管理情報を隔離し、保存済みの学校データを削除して保存期間を設定し直します。個人設定・公開行事・OneDriveなどの元ファイルは保持します。"),
-                    "初期化して復旧", "キャンセル") == ContentDialogResult.Primary)
+                if (await Dialog(Tr("学校データを初期化して復旧しますか？"),
+                    Text(Tr("破損した管理情報を隔離し、保存済みの学校データを削除して保存期間を設定し直します。個人設定・公開行事・OneDriveなどの元ファイルは保持します。")),
+                    Tr("初期化して復旧"), Tr("キャンセル")) == ContentDialogResult.Primary)
                     await _model.RecoverRetentionAsync();
             }, "recover-retention"));
             PageContent.Children.Insert(0, Card(recovery));
         }
+        AddStorageRecovery();
         UpdateStatus();
         if (pageChanged)
         {
@@ -219,6 +255,7 @@ public sealed partial class MainWindow : Window
                 FindById(PageContent, focusId)?.Focus(FocusState.Programmatic);
             });
         }
+        UpdateStatusVisibility();
     }
     private Windows.UI.Color MainAccentColor() => _model.Preferences.MainColor == "default"
         ? _uiSettings.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent) : LinkColor(_model.Preferences.MainColor);
@@ -235,7 +272,7 @@ public sealed partial class MainWindow : Window
             if (FindById(VisualTreeHelper.GetChild(root, index), id) is { } result) return result;
         return null;
     }
-    private static string DisplayDateTime(DateTimeOffset value) => value.ToOffset(TimeSpan.FromHours(9)).ToString("yyyy/M/d H:mm", System.Globalization.CultureInfo.GetCultureInfo("ja-JP"));
+    private static string DisplayDateTime(DateTimeOffset value) => DateText.DateTime(value);
     private static TextBlock Text(string value, double size = 14) => new() { Text = value, FontSize = size, LineHeight = size * 1.5, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
     private static StackPanel Panel(params UIElement[] elements)
     { var panel = new StackPanel { Spacing = 12 }; foreach (var element in elements) panel.Children.Add(element); return panel; }
@@ -244,7 +281,7 @@ public sealed partial class MainWindow : Window
         var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(16, 10, 16, 10), MinHeight = 40, CornerRadius = new CornerRadius(8) };
         AutomationProperties.SetAutomationId(button, id ?? label);
         AutomationProperties.SetName(button, label);
-        button.Click += async (_, _) => { try { await action(); } catch { if (!_dialogOpen) await Message("処理を完了できませんでした", "操作を完了できませんでした。選択した資料や設定を確認し、もう一度お試しください。保存済みの資料は引き続き表示します。"); } };
+        button.Click += async (_, _) => { try { await action(); } catch { if (!_dialogOpen) await Message(Tr("処理を完了できませんでした"), Tr("操作を完了できませんでした。選択した資料や設定を確認し、もう一度お試しください。保存済みの資料は引き続き表示します。")); } };
         return button;
     }
     private void Add(UIElement element) { RegisterPopupTree(element); PageContent.Children.Add(element); }
@@ -255,7 +292,7 @@ public sealed partial class MainWindow : Window
     private static Border Card(UIElement content) => new() { Child = content, Padding = new Thickness(20), CornerRadius = new CornerRadius(12),
         Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
         BorderThickness = new Thickness(1), BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"] };
-    private async Task<ContentDialogResult> Dialog(string title, UIElement content, string primary = "閉じる",
+    private async Task<ContentDialogResult> Dialog(string title, UIElement content, string? primary = null,
         string? secondary = null, Action<ContentDialog>? configure = null)
     {
         if (_dialogOpen) return ContentDialogResult.None;
@@ -269,7 +306,7 @@ public sealed partial class MainWindow : Window
                 HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             dialog = new ContentDialog { XamlRoot = RootGrid.XamlRoot, Title = title,
                 Content = scroll,
-                PrimaryButtonText = primary, CloseButtonText = secondary ?? "", DefaultButton = ContentDialogButton.Primary };
+                PrimaryButtonText = primary ?? Tr("閉じる"), CloseButtonText = secondary ?? "", DefaultButton = ContentDialogButton.Primary };
             _activeDialog = dialog;
             configure?.Invoke(dialog);
             return await dialog.ShowAsync();
@@ -287,13 +324,13 @@ public sealed partial class MainWindow : Window
         _selectingMaterial = true;
         try
         {
-            var picker = new FileOpenPicker(AppWindow.Id) { Title = AppViewModel.MaterialLabel(kind) + "を選択", SettingsIdentifier = "takupoke-" + kind };
+            var picker = new FileOpenPicker(AppWindow.Id) { Title = Trf($"{AppViewModel.MaterialLabel(kind)}を選択"), SettingsIdentifier = "takupoke-" + kind };
             picker.FileTypeFilter.Add(kind == MaterialKind.Changes ? ".xlsx" : ".pdf");
             var file = await picker.PickSingleFileAsync();
             if (file is not null)
             {
                 if (string.IsNullOrWhiteSpace(file.Path))
-                    await Message("原本の場所を確認できません", "OneDriveの同期フォルダーにあるPDF・XLSXを選択してください。選択情報は変更していません。");
+                    await Message(Tr("原本の場所を確認できません"), Tr("OneDriveの同期フォルダーにあるPDF・XLSXを選択してください。選択情報は変更していません。"));
                 else await _model.SelectAsync(kind, file.Path);
             }
         }

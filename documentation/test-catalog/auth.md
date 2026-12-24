@@ -1,7 +1,7 @@
 # OIDC・実認証・取消
 
 対応関係・宣言名・実行方法のSHA-256：
-`53d3b4df0e182036bbf8a87f6a9e68a1e8a6d334844efc2d909d4908051dfc78`
+`ac2c140e13ebf01b827ba2873b94260fbfb22715bff06c1412ffc5d16fab3bc2`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -20,4 +20,6 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `CallbackRequiresCorrectProtocolPathUniqueStateAndCode`
 - `ValidEs256TokenIsVerifiedUsingJwksCoordinates`
 - `RejectsEachInvalidSecurityClaimAndSignature`
+- `OnlyLinksAndTheSyllabusMayUseTheSchoolNetwork`
+- `TheAnswerMustGrantExactlyTheRequestedScope`
 - `ErrorCallbackMustMatchRedirectAndStateAndContainNoCode`

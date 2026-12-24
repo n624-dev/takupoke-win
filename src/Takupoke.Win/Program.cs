@@ -22,6 +22,8 @@ public static class Program
             catch { }
             try { Microsoft.Windows.AppNotifications.AppNotificationManager.Default.UnregisterAll(); }
             catch { }
+            try { Platform.WindowsCountdownScheduler.Unregister(); }
+            catch { }
             return;
         }
         var activation = AppInstance.GetCurrent().GetActivatedEventArgs();

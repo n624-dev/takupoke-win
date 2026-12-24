@@ -43,8 +43,8 @@ Actionsの保存用artifactやキャッシュは作らず、配布用MSIXとSHA-
 ## 継続更新
 
 `v1.0.1`等の正式版GitHub Releaseを公開すると、全CIとMSIXの作成・導入検証を通してからStoreへ提出する。
-開発確認版の`v0.1.0-dev.10455`等、およびGitHubのPre-releaseは対象外。
-通常Releaseとして公開している開発確認版も、名前の`-dev.`によって除外する。
+`v0.1.0-dev.10455`等の`-dev.`が付く版、およびGitHubのPre-releaseは対象外。
+GitHubで通常Releaseとして公開している版も、名前の`-dev.`によって除外する。
 MSIXの各数値は65535以下とし、Storeに予約された4つ目の数値は常に0にする。
 同じバージョンの公開済み成果物は置き換えない。
 

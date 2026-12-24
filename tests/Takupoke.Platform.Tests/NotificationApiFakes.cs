@@ -3,8 +3,8 @@
 namespace Microsoft.Windows.AppNotifications
 {
     public enum AppNotificationSetting { Enabled, DisabledForApplication, DisabledForUser, DisabledByGroupPolicy, Unsupported }
-    public sealed class AppNotificationActivatedEventArgs : EventArgs { }
-    public sealed class AppNotification { public uint Id { get; set; } public string Group { get; set; } = ""; public string Tag { get; set; } = ""; }
+    public sealed class AppNotificationActivatedEventArgs(IDictionary<string, string> arguments) : EventArgs { public IDictionary<string, string> Arguments { get; } = arguments; }
+    public sealed class AppNotification { public uint Id { get; set; } public string Group { get; set; } = ""; public string Tag { get; set; } = ""; public IDictionary<string, string> Arguments { get; init; } = new Dictionary<string, string>(); }
     public sealed class AppNotificationManager
     {
         public static AppNotificationManager Default { get; private set; } = new();
@@ -20,7 +20,7 @@ namespace Microsoft.Windows.AppNotifications
         public AppNotificationSetting Setting { get => SettingFails ? throw new InvalidOperationException() : _setting; set => _setting = value; }
         public List<AppNotification> Delivered { get; } = [];
         public event Action<AppNotificationManager, AppNotificationActivatedEventArgs>? NotificationInvoked;
-        public void Invoke() => NotificationInvoked?.Invoke(this, new());
+        public void Invoke(IDictionary<string, string> arguments) => NotificationInvoked?.Invoke(this, new(arguments));
         public void Register() { if (RegistrationFails) throw new InvalidOperationException(); Registered = true; }
         public void Unregister() => Registered = false;
         public void Show(AppNotification notice) { if (ShowFails) throw new InvalidOperationException(); if (Accepts) { notice.Id = (uint)Delivered.Count + 1; Delivered.Add(notice); } }
@@ -34,7 +34,8 @@ namespace Microsoft.Windows.AppNotifications.Builder
     public sealed class AppNotificationBuilder
     {
         public AppNotificationBuilder AddText(string value) => this;
-        public AppNotificationBuilder AddArgument(string key, string value) => this;
-        public Microsoft.Windows.AppNotifications.AppNotification BuildNotification() => new();
+        public AppNotificationBuilder AddArgument(string key, string value) { _arguments[key] = value; return this; }
+        private readonly Dictionary<string, string> _arguments = [];
+        public Microsoft.Windows.AppNotifications.AppNotification BuildNotification() => new() { Arguments = _arguments };
     }
 }

@@ -4,14 +4,19 @@ using Takupoke.Core;
 namespace Takupoke.Infrastructure.Materials;
 
 public enum SourceFailure { Unavailable, Replaced, Changing, Invalid, Limit }
-public sealed class SourceException(SourceFailure failure) : Exception(failure switch
+/// <param name="transient">Another program is using the file, so the same read may work a moment later.</param>
+public sealed class SourceException(SourceFailure failure, bool transient = false) : Exception(failure switch
 {
     SourceFailure.Replaced => "選択した原本とは別のファイルになっています。資料を選び直してください。",
     SourceFailure.Changing => "資料が書き換え中または同期中です。少し待ってから再確認してください。",
     SourceFailure.Invalid => "選択した資料の形式を確認できませんでした。",
     SourceFailure.Limit => "資料のサイズが上限を超えています。",
     _ => "原本を読み取れません。ファイルの移動・削除・アクセス権・同期ソフトの設定を確認してください。"
-}) { public SourceFailure Failure { get; } = failure; }
+})
+{
+    public SourceFailure Failure { get; } = failure;
+    public bool Transient { get; } = transient || failure == SourceFailure.Changing;
+}
 public interface IFileIdentityProvider { string Identity(FileStream stream); }
 public sealed record SourceContent(byte[] Bytes, string Identity, DateTimeOffset ModifiedAt) : IDisposable
 { public void Dispose() => CryptographicOperations.ZeroMemory(Bytes); }
@@ -56,7 +61,7 @@ public sealed class FileSourceReader(IFileIdentityProvider identity)
         }
         catch (OperationCanceledException) { throw; }
         catch (SourceException) { throw; }
-        catch (IOException) { throw new SourceException(SourceFailure.Unavailable); }
+        catch (IOException error) { throw new SourceException(SourceFailure.Unavailable, error is not (FileNotFoundException or DirectoryNotFoundException or DriveNotFoundException or PathTooLongException)); }
         catch (UnauthorizedAccessException) { throw new SourceException(SourceFailure.Unavailable); }
     }
 }

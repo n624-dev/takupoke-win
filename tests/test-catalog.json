@@ -22,16 +22,25 @@
       ],
       "sources": [
         "src/Takupoke.Core/ChangeNormalizer.cs",
-        "src/Takupoke.Infrastructure/Parsing/ChangeReviewGroup.cs",
-        "src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.Review.cs",
+        "src/Takupoke.Core/ChangeTargets.cs",
+        "src/Takupoke.Core/ChangeTimestamp.cs",
+        "src/Takupoke.Core/ClassCatalog.cs",
+        "src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.Cells.cs",
+        "src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.Editing.cs",
         "src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.cs",
         "src/Takupoke.Infrastructure/Storage/ChangeRowSkipConsent.cs",
+        "tests/Takupoke.Core.Tests/fixtures/grade-targets.json",
         "tests/Takupoke.Core.Tests/fixtures/normalization.json",
-        "tests/shared/FictionalChangeWorkbook.cs"
+        "tests/shared/FictionalChangeWorkbook.cs",
+        "src/Takupoke.Core/ChangeEdits.cs",
+        "src/Takupoke.Core/ChangeEditTable.Review.cs",
+        "src/Takupoke.Core/ChangeEditorDraft.cs",
+        "src/Takupoke.Core/ChangeWorkbookReview.cs"
       ],
       "checks": [
         "tests/Takupoke.Core.Tests/ChangeNormalizerTests.cs",
-        "tests/Takupoke.Integration.Tests/ChangeRowConsentTests.cs",
+        "tests/Takupoke.Core.Tests/ChangeTargetsTests.cs",
+        "tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs",
         "tests/Takupoke.Integration.Tests/ChangeRowReaderTests.cs",
         "tests/Takupoke.Integration.Tests/XlsxChangeReaderTests.cs"
       ]
@@ -50,15 +59,20 @@
         "src/Takupoke.Infrastructure/Materials/MaterialCoordinator.cs",
         "src/Takupoke.Infrastructure/Materials/SourceWatcher.cs",
         "tests/Takupoke.Integration.Tests/Takupoke.Integration.Tests.csproj",
-        "src/Takupoke.Win/Platform/WindowsFileIdentity.cs"
+        "src/Takupoke.Win/Platform/WindowsFileIdentity.cs",
+        "src/Takupoke.Win/ViewModels/AppViewModel.FileRetry.cs",
+        "tests/Takupoke.Integration.Tests/UiThreadAttribute.cs"
       ],
       "checks": [
         "tests/Takupoke.Integration.Tests/FileReadResponsivenessTests.cs",
         "tests/Takupoke.Integration.Tests/MaterialCoordinatorTests.cs",
         "tests/Takupoke.Integration.Tests/SourceWatcherTests.cs",
-        "tests/Takupoke.Integration.Tests/ChangeRowConsentTests.cs",
+        "tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs",
         "tests/Takupoke.Integration.Tests/WindowsSourceRefreshTests.cs",
-        "tests/Takupoke.Integration.Tests/AppLifecycleTests.cs"
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs",
+        "tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.FollowUps.cs"
       ]
     },
     {
@@ -78,16 +92,19 @@
         "src/Takupoke.Infrastructure/Storage/PublicEventsStore.cs",
         "src/Takupoke.Infrastructure/Storage/SchoolDataStore.cs",
         "src/Takupoke.Infrastructure/Storage/StorageModels.cs",
-        "src/Takupoke.Infrastructure/Storage/WindowsDpapiProtector.cs"
+        "src/Takupoke.Infrastructure/Storage/WindowsDpapiProtector.cs",
+        "src/Takupoke.Win/ViewModels/AppViewModel.Recovery.cs"
       ],
       "checks": [
         "tests/Takupoke.Core.Tests/SchoolDataPeriodTests.cs",
         "tests/Takupoke.Integration.Tests/DataDirectoryTests.cs",
         "tests/Takupoke.Integration.Tests/PreferencesStoreTests.cs",
         "tests/Takupoke.Integration.Tests/SchoolDataStoreTests.cs",
-        "tests/Takupoke.Integration.Tests/ChangeRowConsentTests.cs",
+        "tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs",
         "tests/Takupoke.Integration.Tests/AppLifecycleTests.cs",
-        "tests/Takupoke.Integration.Tests/RetentionRecoveryTests.cs"
+        "tests/Takupoke.Integration.Tests/RetentionRecoveryTests.cs",
+        "tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.Recovery.cs"
       ]
     },
     {
@@ -103,13 +120,18 @@
         "src/Takupoke.Infrastructure/Api/ApiModels.cs",
         "src/Takupoke.Infrastructure/Api/ApiPayloads.cs",
         "src/Takupoke.Infrastructure/Api/EventSourceChecker.cs",
+        "src/Takupoke.Infrastructure/Api/PublicStatusClient.cs",
         "src/Takupoke.Infrastructure/Api/SharedDataUpdater.cs"
       ],
       "checks": [
         "tests/Takupoke.Integration.Tests/ApiClientTests.cs",
         "tests/Takupoke.Integration.Tests/EventSourceCheckerTests.cs",
         "tests/Takupoke.Integration.Tests/PublicEventsStoreTests.cs",
-        "tests/Takupoke.Integration.Tests/SharedDataUpdaterTests.cs"
+        "tests/Takupoke.Integration.Tests/PublicStatusTests.cs",
+        "tests/Takupoke.Integration.Tests/SharedDataUpdaterTests.cs",
+        "tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.FollowUps.cs"
       ]
     },
     {
@@ -143,7 +165,51 @@
       ],
       "checks": [
         "tests/Takupoke.Core.Tests/LinkSearchTests.cs",
-        "tests/Takupoke.Core.Tests/MappingRulesTests.cs"
+        "tests/Takupoke.Core.Tests/MappingRulesTests.cs",
+        "tests/Takupoke.Core.Tests/LinkColorTests.cs"
+      ]
+    },
+    {
+      "id": "syllabus",
+      "title": "シラバス・学科・科目の照合",
+      "environment": "Linux／Windows .NET（WinUI操作はWindows限定）",
+      "commands": [
+        "dotnet test tests/Takupoke.Core.Tests --configuration Release",
+        "dotnet test tests/Takupoke.Integration.Tests --configuration Release"
+      ],
+      "sources": [
+        "src/Takupoke.Core/Syllabus.cs",
+        "src/Takupoke.Win/MainWindow.Syllabus.cs"
+      ],
+      "checks": [
+        "tests/Takupoke.Integration.Tests/SyllabusTests.cs"
+      ]
+    },
+    {
+      "id": "personal-events",
+      "title": "個人予定・カレンダーの読み取り・重ね表示",
+      "environment": "Linux／Windows .NET（WinUI操作はWindows限定）",
+      "commands": [
+        "dotnet test tests/Takupoke.Core.Tests --configuration Release",
+        "dotnet test tests/Takupoke.Integration.Tests --configuration Release"
+      ],
+      "sources": [
+        "src/Takupoke.Core/CalendarFile.cs",
+        "src/Takupoke.Core/CalendarRecurrence.cs",
+        "src/Takupoke.Core/CalendarZone.cs",
+        "src/Takupoke.Core/PersonalCalendars.cs",
+        "src/Takupoke.Core/PersonalEvents.cs",
+        "src/Takupoke.Infrastructure/Api/CalendarFeedClient.cs",
+        "src/Takupoke.Infrastructure/Storage/PersonalCalendarStore.cs",
+        "src/Takupoke.Win/MainWindow.PersonalEvents.cs",
+        "src/Takupoke.Win/ViewModels/AppViewModel.PersonalEvents.cs",
+        "tests/Takupoke.Core.Tests/fixtures/calendar-recurrence.json",
+        "tests/reference/export-calendar-recurrence.py"
+      ],
+      "checks": [
+        "tests/Takupoke.Core.Tests/CalendarFileTests.cs",
+        "tests/Takupoke.Core.Tests/PersonalEventsTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.PersonalEvents.cs"
       ]
     },
     {
@@ -160,13 +226,88 @@
         "src/Takupoke.Infrastructure/Notifications/NotificationCoordinator.cs",
         "tests/Takupoke.Platform.Tests/Takupoke.Platform.Tests.csproj",
         "tests/Takupoke.Platform.Tests/NotificationApiFakes.cs",
-        "src/Takupoke.Win/Platform/WindowsNotifications.cs"
+        "src/Takupoke.Win/Platform/WindowsNotifications.cs",
+        "src/Takupoke.Core/ScheduleNotice.cs",
+        "src/Takupoke.Win/ViewModels/AppViewModel.Notice.cs",
+        "src/Takupoke.Core/ChangeNoticeEvidence.cs"
       ],
       "checks": [
         "tests/Takupoke.Core.Tests/NotificationDiffTests.cs",
         "tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs",
         "tests/Takupoke.Integration.Tests/AppLifecycleTests.cs",
-        "tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs"
+        "tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs",
+        "tests/Takupoke.Core.Tests/ScheduleNoticeTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs"
+      ]
+    },
+    {
+      "id": "countdown",
+      "title": "カウントダウン・起点日・通知予約",
+      "environment": "Linux／Windows .NET（WinUI操作はWindows限定）",
+      "commands": [
+        "dotnet test tests/Takupoke.Core.Tests --configuration Release",
+        "dotnet test tests/Takupoke.Integration.Tests --configuration Release"
+      ],
+      "sources": [
+        "src/Takupoke.Core/Countdown.cs",
+        "src/Takupoke.Core/CountdownDraft.cs",
+        "src/Takupoke.Core/CountdownExams.cs",
+        "src/Takupoke.Core/CountdownLink.cs",
+        "src/Takupoke.Infrastructure/Notifications/CountdownReservations.cs",
+        "src/Takupoke.Infrastructure/Storage/CountdownStore.cs",
+        "src/Takupoke.Win/MainWindow.Countdown.cs",
+        "src/Takupoke.Win/MainWindow.CountdownEditor.cs",
+        "src/Takupoke.Win/Platform/WindowsCountdownScheduler.cs",
+        "src/Takupoke.Win/ViewModels/AppViewModel.Countdown.cs"
+      ],
+      "checks": [
+        "tests/Takupoke.Core.Tests/CountdownTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.Countdown.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.FollowUps.cs"
+      ]
+    },
+    {
+      "id": "status",
+      "title": "状況画面・更新の一括確認・サービス稼働状況",
+      "environment": "Linux／Windows .NET（WinUI操作はWindows限定）",
+      "commands": [
+        "dotnet test tests/Takupoke.Core.Tests --configuration Release",
+        "dotnet test tests/Takupoke.Integration.Tests --configuration Release"
+      ],
+      "sources": [
+        "src/Takupoke.Core/FileCheckRun.cs",
+        "src/Takupoke.Core/StatusPresentation.cs",
+        "src/Takupoke.Infrastructure/Api/EventPublisherStatus.cs",
+        "src/Takupoke.Win/Platform/WindowsNetwork.cs",
+        "src/Takupoke.Win/ViewModels/AppViewModel.Status.cs"
+      ],
+      "checks": [
+        "tests/Takupoke.Core.Tests/StatusPresentationTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.Status.cs"
+      ]
+    },
+    {
+      "id": "localization",
+      "title": "日本語・英語の表示・日時の表記・訳の不足",
+      "environment": "Linux／Windows .NET・Python（画面の表示はWindows限定）",
+      "commands": [
+        "python3 -B scripts/check-localization.py",
+        "python3 -B tests/test_localization_check.py",
+        "dotnet test tests/Takupoke.Core.Tests --configuration Release",
+        "dotnet test tests/Takupoke.Integration.Tests --configuration Release"
+      ],
+      "sources": [
+        "scripts/check-localization.py",
+        "scripts/localization-words.json",
+        "src/Takupoke.Core/DateText.cs",
+        "src/Takupoke.Core/Localization.cs",
+        "src/Takupoke.Core/en.json",
+        "src/Takupoke.Win/Platform/DisplayLanguage.cs"
+      ],
+      "checks": [
+        "tests/Takupoke.Core.Tests/LocalizationTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.Language.cs",
+        "tests/test_localization_check.py"
       ]
     },
     {
@@ -178,19 +319,23 @@
         "dotnet test tests/Takupoke.Integration.Tests --configuration Release"
       ],
       "sources": [
+        "src/Takupoke.Core/ChangeComparison.cs",
         "src/Takupoke.Core/ClassSelection.cs",
+        "src/Takupoke.Core/HomeActivityClock.cs",
         "src/Takupoke.Core/ScheduleModels.cs",
         "src/Takupoke.Core/SchedulePresentation.cs",
         "src/Takupoke.Core/ScheduleTimes.cs",
         "src/Takupoke.Core/SchoolDate.cs",
         "src/Takupoke.Core/TimetableEngine.cs",
-        "src/Takupoke.Core/HomeActivityClock.cs"
+        "src/Takupoke.Core/TimetablePeriods.cs",
+        "src/Takupoke.Core/TimetableEngine.Cards.cs"
       ],
       "checks": [
-        "tests/Takupoke.Core.Tests/SchedulePresentationTests.cs",
-        "tests/Takupoke.Core.Tests/TimetableEngineTests.cs",
+        "tests/Takupoke.Core.Tests/ChangeTargetsTests.cs",
         "tests/Takupoke.Core.Tests/ClockEvidenceTests.cs",
-        "tests/Takupoke.Core.Tests/HomeActivityClockTests.cs"
+        "tests/Takupoke.Core.Tests/HomeActivityClockTests.cs",
+        "tests/Takupoke.Core.Tests/SchedulePresentationTests.cs",
+        "tests/Takupoke.Core.Tests/TimetableEngineTests.cs"
       ]
     },
     {
@@ -214,11 +359,43 @@
         "src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.cs",
         "tests/shared/FictionalTimetablePdf.cs",
         "tests/Takupoke.Integration.Tests/fixtures/fictional-noto.json",
-        "tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json"
+        "tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json",
+        "tests/shared/FictionalPdfPages.cs"
       ],
       "checks": [
         "tests/Takupoke.Integration.Tests/PdfParsingTests.cs",
         "tests/Takupoke.Integration.Tests/PdfVisibilityTests.cs"
+      ]
+    },
+    {
+      "id": "pdf-recovery",
+      "title": "PDFの復旧・原文検証・採用",
+      "environment": "Linux／Windows .NET（WinUI操作はWindows限定）",
+      "commands": [
+        "dotnet test tests/Takupoke.Core.Tests --configuration Release",
+        "dotnet test tests/Takupoke.Integration.Tests --configuration Release"
+      ],
+      "sources": [
+        "src/Takupoke.Infrastructure/Materials/MaterialCoordinator.Recovery.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryConversion.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Cells.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Clocks.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryGrid.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryModels.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryPreviewRow.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryRules.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoverySourceIndex.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryStructure.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryText.cs",
+        "src/Takupoke.Infrastructure/Recovery/RecoveryValidator.cs",
+        "src/Takupoke.Win/MainWindow.PdfRecovery.cs",
+        "src/Takupoke.Win/ViewModels/AppViewModel.PdfRecovery.cs"
+      ],
+      "checks": [
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.PdfRecovery.cs",
+        "tests/Takupoke.Integration.Tests/RecoveryAdoptionTests.cs",
+        "tests/Takupoke.Integration.Tests/RecoveryParityTests.cs"
       ]
     },
     {
@@ -232,13 +409,31 @@
       "sources": [
         "scripts/check-ios-parity.py",
         "tests/Takupoke.Core.Tests/fixtures/ios-parity.json",
+        "tests/reference/ExportChanges.swift",
+        "tests/reference/ExportCountdown.swift",
+        "tests/reference/ExportEventSource.swift",
         "tests/reference/ExportParity.swift",
-        "tests/reference/ios-source.json"
+        "tests/reference/ExportPdfParity.swift",
+        "tests/reference/ExportStatus.swift",
+        "tests/reference/ExportPersonalEvents.swift",
+        "tests/reference/ExportSyllabus.swift",
+        "tests/reference/ParitySupport.swift",
+        "tests/reference/ios-source.json",
+        "tests/reference/linux/Crypto.swift",
+        "tests/reference/ExportSpecialPdf.swift",
+        "tests/reference/ExportCards.swift",
+        "tests/reference/ExportChangeEditor.swift",
+        "tests/reference/linux/ZIPFoundation.swift",
+        "tests/reference/ExportRecovery.swift"
       ],
       "checks": [
+        "tests/Takupoke.Core.Tests/CountdownTests.cs",
         "tests/Takupoke.Core.Tests/IosParityTests.cs",
         "tests/Takupoke.Integration.Tests/IosPdfParityTests.cs",
-        "tests/Takupoke.Integration.Tests/SpecialPdfParityTests.cs"
+        "tests/Takupoke.Integration.Tests/SpecialPdfParityTests.cs",
+        "tests/Takupoke.Integration.Tests/EventEvidenceParityTests.cs",
+        "tests/Takupoke.Integration.Tests/ChangeEditorParityTests.cs",
+        "tests/Takupoke.Integration.Tests/RecoveryParityTests.cs"
       ]
     },
     {
@@ -249,19 +444,24 @@
         "./tests/Takupoke.Win.UITests/startup-smoke.ps1"
       ],
       "sources": [
+        "scripts/ui-typecheck/Takupoke.Win.TypeCheck.csproj",
+        "scripts/ui-typecheck/generate-partials.py",
         "src/Takupoke.Win/App.xaml",
         "src/Takupoke.Win/App.xaml.cs",
         "src/Takupoke.Win/Assets/FluentIcons.xaml",
         "src/Takupoke.Win/Assets/FluentIcons/SOURCE.json",
         "src/Takupoke.Win/MainWindow.Analysis.cs",
-        "src/Takupoke.Win/MainWindow.ChangePreview.cs",
+        "src/Takupoke.Win/MainWindow.ChangeEditor.cs",
+        "src/Takupoke.Win/MainWindow.Changes.cs",
         "src/Takupoke.Win/MainWindow.Contrast.cs",
         "src/Takupoke.Win/MainWindow.Data.cs",
         "src/Takupoke.Win/MainWindow.Documents.cs",
         "src/Takupoke.Win/MainWindow.Home.cs",
         "src/Takupoke.Win/MainWindow.Links.cs",
         "src/Takupoke.Win/MainWindow.PopupRendering.cs",
+        "src/Takupoke.Win/MainWindow.PreferenceSelection.cs",
         "src/Takupoke.Win/MainWindow.Presentation.cs",
+        "src/Takupoke.Win/MainWindow.PublicStatus.cs",
         "src/Takupoke.Win/MainWindow.Settings.cs",
         "src/Takupoke.Win/MainWindow.Timetable.cs",
         "src/Takupoke.Win/MainWindow.xaml",
@@ -272,17 +472,17 @@
         "src/Takupoke.Win/Program.cs",
         "src/Takupoke.Win/ProtocolActivation.cs",
         "src/Takupoke.Win/Takupoke.Win.csproj",
+        "src/Takupoke.Win/ViewModels/AppViewModel.EventSource.cs",
         "src/Takupoke.Win/ViewModels/AppViewModel.cs",
+        "tests/Takupoke.Integration.Tests/AppPlatformFakes.cs",
+        "tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs",
         "tests/Takupoke.Win.UITests/Program.Controls.cs",
         "tests/Takupoke.Win.UITests/Program.Fixture.cs",
         "tests/Takupoke.Win.UITests/Program.cs",
         "tests/Takupoke.Win.UITests/ScreenReview.cs",
         "tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj",
         "tests/Takupoke.Win.UITests/startup-smoke.ps1",
-        "src/Takupoke.Win/MainWindow.PreferenceSelection.cs",
-        "tests/Takupoke.Integration.Tests/AppPlatformFakes.cs",
-        "tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs",
-        "src/Takupoke.Win/ViewModels/AppViewModel.EventSource.cs"
+        "src/Takupoke.Win/MainWindow.Recovery.cs"
       ],
       "checks": [
         "tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs",
@@ -296,7 +496,8 @@
         "tests/Takupoke.Integration.Tests/StartupVisibilityTests.cs",
         "tests/Takupoke.Integration.Tests/BrowserLifecycleTests.cs",
         "tests/Takupoke.Integration.Tests/PdfDialogLifecycleTests.cs",
-        "tests/Takupoke.Integration.Tests/AppLifecycleTests.EventSource.cs"
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.EventSource.cs",
+        "tests/Takupoke.Win.UITests/Program.NewScreens.cs"
       ]
     },
     {

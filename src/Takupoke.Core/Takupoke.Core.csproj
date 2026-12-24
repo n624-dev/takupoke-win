@@ -2,4 +2,12 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Takupoke.Integration.Tests" />
+    <InternalsVisibleTo Include="Takupoke.Core.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Takupoke.Core.Localization" Static="true" />
+    <EmbeddedResource Include="en.json" LogicalName="Takupoke.Core.en.json" />
+  </ItemGroup>
 </Project>

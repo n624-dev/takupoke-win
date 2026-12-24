@@ -21,14 +21,15 @@ public sealed class NotificationCoordinatorTests : IAsyncLifetime
     {
         public bool Allowed = true, Accept = true;
         public int Attempts;
+        public List<ScheduleNotice> Targets = [];
         public List<(string Kind, string Fingerprint, int Count)> Sends = [];
         public Action? AfterAccepted;
         public HashSet<(string Kind, string Fingerprint)> Delivered = [];
         public Task<bool> IsAllowedAsync(CancellationToken token) => Task.FromResult(Allowed);
         public Task<bool> ContainsAsync(string kind, string fingerprint, CancellationToken token) => Task.FromResult(Delivered.Contains((kind, fingerprint)));
-        public Task<bool> ShowAsync(string kind, string fingerprint, int count, CancellationToken token)
+        public Task<bool> ShowAsync(string kind, string fingerprint, int count, ScheduleNotice target, CancellationToken token)
         {
-            Attempts++; Assert.True(count > 0); Sends.Add((kind, fingerprint, count));
+            Attempts++; Assert.True(count > 0); Sends.Add((kind, fingerprint, count)); Targets.Add(target);
             if (Accept) { Delivered.Add((kind, fingerprint)); AfterAccepted?.Invoke(); }
             return Task.FromResult(Accept);
         }
@@ -150,7 +151,8 @@ public sealed class NotificationCoordinatorTests : IAsyncLifetime
             await coordinator.CheckAsync(Changes("架空B"), new Dictionary<MaterialKind, string>(), Preferences, Today);
             Assert.Equal(1, sink.Attempts);
             var pending = (await store.ReadAsync<NotificationBaseline>(await store.BeginAsync(), "notifications"))!.Pending!["changes"];
-            Assert.Equal(new ChangeNoticeTarget(Today.ToString("yyyy-MM-dd"), "3_IT", "1"), Assert.Single(pending.ChangeTargets!));
+            var target = Assert.Single(pending.ChangeTargets!);
+            Assert.Equal((Today.Iso(), "3_IT", "1"), (target.Date, target.ClassName, target.Period));
         }
         sink.Accept = true;
         await using var reopened = new SchoolDataStore(_root, _protector);
@@ -164,6 +166,37 @@ public sealed class NotificationCoordinatorTests : IAsyncLifetime
         // Returning to the original selection also does not turn unchanged data into an update.
         await retry.CheckAsync(Changes("架空B"), new Dictionary<MaterialKind, string>(), Preferences, day);
         Assert.Equal(1, sink.Attempts);
+    }
+    [Fact]
+    public async Task AVisibleChangeIsSentWithItsDaysAndAHiddenOneIsNot()
+    {
+        await using var store = new SchoolDataStore(_root, _protector); var sink = new Sink(); var coordinator = new NotificationCoordinator(store, sink);
+        var digests = new Dictionary<MaterialKind, string> { [MaterialKind.Changes] = new('a', 64) };
+        ScheduleData Rows(params (int Offset, string Subject)[] rows) => new(Changes: rows.Select(row =>
+            new ScheduleChange(Today.AddDays(row.Offset).Iso(), "3_IT", "1", "架空科目", row.Subject, "", "", "", "架空原文", "")).ToArray());
+        Task Check(ScheduleData data) => coordinator.CheckAsync(data, digests, Preferences, Today, international: change => change.AfterSubject == "架空留学生科目", mappingRevision: "rules-1");
+        await Check(Rows());
+        digests[MaterialKind.Changes] = new('b', 64); await Check(Rows((3, "架空留学生科目")));
+        Assert.Equal(0, sink.Attempts);
+        digests[MaterialKind.Changes] = new('c', 64); await Check(Rows((3, "架空留学生科目"), (9, "架空A"), (2, "架空B")));
+        Assert.Equal(2, Assert.Single(sink.Sends).Count);
+        var notice = Assert.Single(sink.Targets);
+        Assert.Equal([Today.AddDays(2), Today.AddDays(9)], notice.Days); Assert.Equal(new('c', 64), notice.Document);
+        Assert.Equal(ScheduleNotice.SelectionRevision(["3_IT"], false, "rules-1"), notice.Selection);
+        Assert.DoesNotContain(notice.Arguments(), pair => pair.Value.Contains("架空") || pair.Value.Contains("3_IT"));
+    }
+    [Fact]
+    public async Task RemovingASpecialMaterialWithdrawsItsDeliveredNotice()
+    {
+        await using var store = new SchoolDataStore(_root, _protector); var sink = new Sink(); var coordinator = new NotificationCoordinator(store, sink);
+        await coordinator.CheckAsync(new(), new Dictionary<MaterialKind, string> { [MaterialKind.Exam] = "fake-1" }, Preferences, Today);
+        await coordinator.CheckAsync(new(), new Dictionary<MaterialKind, string> { [MaterialKind.Exam] = "fake-2" }, Preferences, Today);
+        Assert.Single(sink.Delivered);
+        await coordinator.CheckAsync(new(), new Dictionary<MaterialKind, string>(), Preferences, Today, availability: new Dictionary<string, NotificationSourceState> { ["exam"] = NotificationSourceState.Absent });
+        Assert.Empty(sink.Delivered);
+        // Selecting a file again starts over without a notice.
+        await coordinator.CheckAsync(new(), new Dictionary<MaterialKind, string> { [MaterialKind.Exam] = "fake-3" }, Preferences, Today);
+        Assert.Single(sink.Sends);
     }
     [Fact]
     public async Task RetryRecountsOnlyRemainingSelectedSlotsAndUsesTheOriginalOsTag()

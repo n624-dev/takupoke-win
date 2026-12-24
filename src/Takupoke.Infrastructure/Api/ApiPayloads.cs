@@ -31,9 +31,14 @@ public static class ApiPayloads
             throw new ApiException(ApiFailure.InvalidResponse);
     }
     private static T Decode<T>(JsonElement root) => root.Deserialize<T>(DataCodec.Options) ?? throw new ApiException(ApiFailure.InvalidResponse);
-    public static LinksPayload Links(byte[] bytes)
+    private const int MaximumLinksBytes = 3_000_000;
+    /// <summary>Checks an accepted list again as it was saved. The saved form escapes characters, so one response
+    /// byte can take six; the limit of the response itself does not apply to it.</summary>
+    public static LinksPayload SavedLinks(LinksPayload payload) => Links(DataCodec.Encode(payload), 6 * MaximumLinksBytes);
+    public static LinksPayload Links(byte[] bytes) => Links(bytes, MaximumLinksBytes);
+    private static LinksPayload Links(byte[] bytes, int maximumBytes)
     {
-        using var document = Json(bytes, 3_000_000);
+        using var document = Json(bytes, maximumBytes);
         // Swift Codable requires every nonoptional field, including false booleans and zero sort orders.
         RequiredKeys(document.RootElement, "version", "linksVersion", "categories");
         foreach (var category in document.RootElement.GetProperty("categories").EnumerateArray())
@@ -59,6 +64,12 @@ public static class ApiPayloads
             foreach (var period in day.GetProperty("periods").EnumerateArray()) ExactKeys(period, "period", "start", "end");
         }
         return Decode<ScheduleTimes>(root).Validated();
+    }
+    /// <summary>Fields this version does not know are ignored and never saved.</summary>
+    public static SyllabusData Syllabus(byte[] bytes)
+    {
+        using var document = Json(bytes, SyllabusData.MaximumBytes);
+        return Decode<SyllabusData>(document.RootElement).Validated();
     }
     public static EventsPayload Events(byte[] bytes, int schoolYear)
     { using var document = Json(bytes, 1_000_000); return Decode<EventsPayload>(document.RootElement).Validated(schoolYear); }

@@ -1,7 +1,7 @@
 # 原本取得・更新・保存・監視
 
 対応関係・宣言名・実行方法のSHA-256：
-`8a704b8bff706adf171afb68f78d1b52f5b470870b85e37f151a2c310453127d`
+`58db8016a196503297af22fafb4337548f2795dc2f5b2de30c8abec5cca0162d`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -18,6 +18,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - [src/Takupoke.Infrastructure/Materials/SourceWatcher.cs](../../src/Takupoke.Infrastructure/Materials/SourceWatcher.cs)
 - [tests/Takupoke.Integration.Tests/Takupoke.Integration.Tests.csproj](../../tests/Takupoke.Integration.Tests/Takupoke.Integration.Tests.csproj)
 - [src/Takupoke.Win/Platform/WindowsFileIdentity.cs](../../src/Takupoke.Win/Platform/WindowsFileIdentity.cs)
+- [src/Takupoke.Win/ViewModels/AppViewModel.FileRetry.cs](../../src/Takupoke.Win/ViewModels/AppViewModel.FileRetry.cs)
+- [tests/Takupoke.Integration.Tests/UiThreadAttribute.cs](../../tests/Takupoke.Integration.Tests/UiThreadAttribute.cs)
 
 ## [tests/Takupoke.Integration.Tests/FileReadResponsivenessTests.cs](../../tests/Takupoke.Integration.Tests/FileReadResponsivenessTests.cs)
 
@@ -26,6 +28,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## [tests/Takupoke.Integration.Tests/MaterialCoordinatorTests.cs](../../tests/Takupoke.Integration.Tests/MaterialCoordinatorTests.cs)
 
 - `ReturningToAcceptedYearClearsAnObsoleteParseAttemptWhenReusingTheCache`
+- `UnconfirmedAllKeepsTheEarlierRowsOfItsPlaceUntilTheFileConfirmsThem`
 - `DeletedOriginalReportsUnavailableAndKeepsAcceptedDataAndSavedCopy`
 - `ChangedButInvalidXlsxRetainsPreviousAcceptedAnalysisAndBothOriginals`
 - `CachedPdfFailureKeepsTheInitialExplanationAcrossRefreshAndRestart`
@@ -33,7 +36,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `SamePathReplacementWithIdenticalBytesRetainsAnalysisAndRefreshesIdentity`
 - `SamePathAtomicReplacementWithChangedBytesParsesAndSurvivesRestart`
 - `ReplacementDuringCurrentReadIsRejectedAndKeepsPreviousSourceAndAnalysis`
-- `WeekdayPreviewIsReadOnlyAndRejectsDifferentYearOrSource`
+- `OpeningTheEditorChangesNoSavedResult`
 - `WrongExtensionAndExcelTemporaryFilesCannotReplaceSelection`
 - `InvalidYearCannotReplaceAcceptedDatesAndFreshnessChecksConfiguredYear`
 
@@ -43,15 +46,16 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `UnavailableFolderDoesNotPreventOtherSelectedFilesFromReportingUpdates`
 - `SameSourceIsRegisteredAgainAfterMissingFolderRecovers`
 
-## [tests/Takupoke.Integration.Tests/ChangeRowConsentTests.cs](../../tests/Takupoke.Integration.Tests/ChangeRowConsentTests.cs)
+## [tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs](../../tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs)
 
-- `ExplicitApprovalPersistsWithAnalysisAndSurvivesRefreshReparseAndRestart`
-- `ContentChangeReselectionAndYearChangesInvalidateWithoutResurrection`
-- `OldParserConsentIsClearedEvenIfTheContentIsUnchanged`
-- `StalePreviewMissingSelectionCancellationAndReplacementCannotSave`
-- `ExcludingEveryChangeRefusesAndPreservesLastGood`
-- `StorageFailureRollsBackConsentAnalysisAndAttemptTogether`
-- `PreviousPayloadsWithoutOptionalConsentRemainReadable`
+- `SavedCorrectionsPersistWithTheAnalysisAndSurviveRefreshReparseAndRestart`
+- `AnUpdatedFileKeepsCorrectionsOfUnchangedRowsAndNeverRevivesAReplacedOne`
+- `CorrectionsBelongToOneYearAndOnePath`
+- `ExclusionsOfEarlierVersionsBecomeCorrectionsForTheirOwnFileOnly`
+- `StaleOrUnsettledInputAndCancellationCannotSave`
+- `ExcludingEveryChangeIsAConfirmedEmptyResultUntilTheFileChanges`
+- `StorageFailureRollsBackCorrectionsAnalysisAndAttemptTogether`
+- `PayloadsOfEarlierVersionsRemainReadableAndCorrectionsRoundTrip`
 
 ## [tests/Takupoke.Integration.Tests/WindowsSourceRefreshTests.cs](../../tests/Takupoke.Integration.Tests/WindowsSourceRefreshTests.cs)
 
@@ -85,3 +89,34 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`
 - `CorruptRetentionSuspendsPrivateViewsWithoutClearingOsHistoryUntilConfirmedRecovery`
 - `SelectedSpecialWithoutFirstAnalysisRequiresAttentionOnBothScheduleViews`
+
+## [tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs)
+
+- `ANoticeThatStartsTheAppOpensItsWeekOnceTheSavedDataIsLoaded`
+- `RemovingAnOptionalMaterialDeletesItsSavedDataAndNoticeButNotTheFile`
+- `APastSchoolYearIsCheckedOnlyOnRequest`
+
+## [tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs](../../tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs)
+
+- `DamagedStoreIsReplacedOnlyOnRequestAndItsFilesAreKeptUntilThePeriodEnds`
+- `DataOfANewerVersionIsNotOfferedForAReset`
+- `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`
+- `DamagedResultIsAnalyzedAgainAndADamagedOriginalIsReported`
+- `UnexpectedParserFailureBelongsToThatFileOnly`
+- `DamagedNotificationBaselineIsRebuiltSilentlyAndNotifiesTheNextChange`
+- `OneFailingKindStaysPendingWithoutStoppingOrRepeatingTheOthers`
+- `AcceptedLinksCanBeReadAgainEvenWhenTheirSavedFormExceedsTheResponseLimit`
+- `LargestAcceptedEventListCanBeSavedAndReadAgain`
+- `DamagedSettingsAreKeptBesideTheNewOnesAndUnreadableOnesAreNeverReset`
+- `SignInDistinguishesAnUnreachableServerFromARejectedAccount`
+- `SignInEndsAtItsDeadlineWhileTheAnswerTricklesAndAUserCancelStaysACancel`
+- `BrowserAnswerAccessDeniedIsACancelAndForgedAnswersAreIgnored`
+
+## [tests/Takupoke.Integration.Tests/AppLifecycleTests.FollowUps.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.FollowUps.cs)
+
+- `AFileInUseIsReadAgainAtMostTwice`
+- `AMissingFileOrAStoppedCheckIsNotReadAgain`
+- `TheLastComparisonWithTheDistributedDataSurvivesARestart`
+- `OnlyTheSelectedDataIsDownloaded`
+- `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
+- `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`

@@ -1,7 +1,7 @@
 # 時間割変更・曜日・行除外・原文保持
 
 対応関係・宣言名・実行方法のSHA-256：
-`6a3861b89e64e5a460b9a4048a840e36794d2481bdf2d0c22640a36d050d506a`
+`0e25116f39c1c9ddd8d838dd36e897b76fbafa9140f9f73209240b7500eb7d53`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -13,44 +13,70 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## 変更時に確認するソース
 
 - [src/Takupoke.Core/ChangeNormalizer.cs](../../src/Takupoke.Core/ChangeNormalizer.cs)
-- [src/Takupoke.Infrastructure/Parsing/ChangeReviewGroup.cs](../../src/Takupoke.Infrastructure/Parsing/ChangeReviewGroup.cs)
-- [src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.Review.cs](../../src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.Review.cs)
+- [src/Takupoke.Core/ChangeTargets.cs](../../src/Takupoke.Core/ChangeTargets.cs)
+- [src/Takupoke.Core/ChangeTimestamp.cs](../../src/Takupoke.Core/ChangeTimestamp.cs)
+- [src/Takupoke.Core/ClassCatalog.cs](../../src/Takupoke.Core/ClassCatalog.cs)
+- [src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.Cells.cs](../../src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.Cells.cs)
+- [src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.Editing.cs](../../src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.Editing.cs)
 - [src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.cs](../../src/Takupoke.Infrastructure/Parsing/XlsxChangeReader.cs)
 - [src/Takupoke.Infrastructure/Storage/ChangeRowSkipConsent.cs](../../src/Takupoke.Infrastructure/Storage/ChangeRowSkipConsent.cs)
+- [tests/Takupoke.Core.Tests/fixtures/grade-targets.json](../../tests/Takupoke.Core.Tests/fixtures/grade-targets.json)
 - [tests/Takupoke.Core.Tests/fixtures/normalization.json](../../tests/Takupoke.Core.Tests/fixtures/normalization.json)
 - [tests/shared/FictionalChangeWorkbook.cs](../../tests/shared/FictionalChangeWorkbook.cs)
+- [src/Takupoke.Core/ChangeEdits.cs](../../src/Takupoke.Core/ChangeEdits.cs)
+- [src/Takupoke.Core/ChangeEditTable.Review.cs](../../src/Takupoke.Core/ChangeEditTable.Review.cs)
+- [src/Takupoke.Core/ChangeEditorDraft.cs](../../src/Takupoke.Core/ChangeEditorDraft.cs)
+- [src/Takupoke.Core/ChangeWorkbookReview.cs](../../src/Takupoke.Core/ChangeWorkbookReview.cs)
 
 ## [tests/Takupoke.Core.Tests/ChangeNormalizerTests.cs](../../tests/Takupoke.Core.Tests/ChangeNormalizerTests.cs)
 
 - `MatchesSharedIosAndReferenceFixtures`
 - `MissingYearsUseSchoolYear`
 - `RejectsUnconfirmedDates`
-- `AliasColumnsUseHeaderOrderEvenWhenFirstIsEmpty`
-- `UnknownAllRejectsEntireResult`
+- `AliasColumnsUseTheFilledColumnAndRejectDisagreement`
+- `AllTargetsMatchTheFixtureSharedWithIos`
+- `AllNeverUsesClassesOfOtherRowsAndKeepsConfirmedRows`
+- `OneRowForSeveralClassesKeepsItsRowAndTargets`
+- `ReasonAndUpdateAreSeparatedWithoutLosingTheNote`
+- `UpdateTimesUseJapanTime`
+- `ExcelSerialsAroundTheNonexistentLeapDay`
 
-## [tests/Takupoke.Integration.Tests/ChangeRowConsentTests.cs](../../tests/Takupoke.Integration.Tests/ChangeRowConsentTests.cs)
+## [tests/Takupoke.Core.Tests/ChangeTargetsTests.cs](../../tests/Takupoke.Core.Tests/ChangeTargetsTests.cs)
 
-- `ExplicitApprovalPersistsWithAnalysisAndSurvivesRefreshReparseAndRestart`
-- `ContentChangeReselectionAndYearChangesInvalidateWithoutResurrection`
-- `OldParserConsentIsClearedEvenIfTheContentIsUnchanged`
-- `StalePreviewMissingSelectionCancellationAndReplacementCannotSave`
-- `ExcludingEveryChangeRefusesAndPreservesLastGood`
-- `StorageFailureRollsBackConsentAnalysisAndAttemptTogether`
-- `PreviousPayloadsWithoutOptionalConsentRemainReadable`
+- `OnlyThePeriodsStillWaitingForClassesKeepEarlierRows`
+- `NewerEvidenceWinsAndNothingIsKeptAfterEveryTargetIsConfirmed`
+- `ARowTheUserExcludedFromTheSameFileDoesNotComeBack`
+- `AnUnreadablePeriodKeepsTheWholeGradeOfTheDayPending`
+- `PendingDaysAreShownAndReachableOnlyWhileChangesAreIncluded`
+- `AConfirmedChangeWinsOverAnEarlierResultInTheSamePeriod`
+
+## [tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs](../../tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs)
+
+- `SavedCorrectionsPersistWithTheAnalysisAndSurviveRefreshReparseAndRestart`
+- `AnUpdatedFileKeepsCorrectionsOfUnchangedRowsAndNeverRevivesAReplacedOne`
+- `CorrectionsBelongToOneYearAndOnePath`
+- `ExclusionsOfEarlierVersionsBecomeCorrectionsForTheirOwnFileOnly`
+- `StaleOrUnsettledInputAndCancellationCannotSave`
+- `ExcludingEveryChangeIsAConfirmedEmptyResultUntilTheFileChanges`
+- `StorageFailureRollsBackCorrectionsAnalysisAndAttemptTogether`
+- `PayloadsOfEarlierVersionsRemainReadableAndCorrectionsRoundTrip`
 
 ## [tests/Takupoke.Integration.Tests/ChangeRowReaderTests.cs](../../tests/Takupoke.Integration.Tests/ChangeRowReaderTests.cs)
 
-- `IdenticalWeekdayTailGroupsPhysicalRowsButStillRequiresFullExplicitConsent`
-- `GroupingPreservesGapsDifferentWeekdaysAndPopulatedRows`
-- `ExplicitSelectionPreservesOriginalFieldsAndExcludesWholeRows`
+- `IdenticalWeekdayTailIsOneGroupAndEveryRowNeedsItsOwnDecision`
+- `RowRangesListEachRowOnce`
+- `CorrectedValuesReplaceTheWrittenOnesOnlyInTheResult`
+- `ThePreviewLeavesOutRowsThatStillHaveAQuestion`
+- `AnOlderCheckNeverSettlesNewerInput`
 - `WeekdayOnlyFormulaIsInspectedWithoutEvaluationOrAutomaticSkipping`
-- `ExcludedPopulatedRowsStillRequireValidDateYearAndClasses`
-- `ExclusionCannotHideStructureOrMissingCacheOrAcceptAnEmptyDocument`
-- `ExcludedClassCannotSupplyTheRemainingAllRow`
+- `AnUnreadableRowIsNamedAndCanBeExcluded`
+- `ProblemsOfOneCellAreReportedThereInsteadOfRejectingTheFile`
+- `AnotherSheetOrHeaderRowIsOnlyUsedAfterConfirmation`
+- `AllRowIsNeverFilledFromTheClassesOfOtherRows`
 
 ## [tests/Takupoke.Integration.Tests/XlsxChangeReaderTests.cs](../../tests/Takupoke.Integration.Tests/XlsxChangeReaderTests.cs)
 
-- `LeadingZeroGradesFromWorkbookRemainSelectableAndExpandAll`
+- `LeadingZeroGradesFromWorkbookRemainSelectableAndLeaveAllUnconfirmed`
 - `TypedIsoDateCellsKeepTheirWrittenCalendarDay`
 - `InvalidTypedDatesRemainRejected`
 - `Utf8BomAtTheStartOfXmlDoesNotChangeLessons`
@@ -60,7 +86,11 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ValidWeekdayFormulaUsesSavedValueWithoutEvaluation`
 - `FormulaWarningsAreAvailableForPreviewButCannotBeAccepted`
 - `RejectsFormulaInSubjectColumn`
+- `ValuesFilledByAnotherCellsFormulaAreNotAcceptedAsWritten`
+- `AFormulaRangeThatCannotBeConfirmedRejectsTheWorkbook`
+- `ACalculatedUpdateTimeIsLeftUnreadWithoutRejectingTheChange`
 - `RejectsUnsupportedOrAmbiguousStructures`
+- `DayNumbersFollowTheDateSystemOfTheWorkbook`
 - `CancellationStopsReading`
 - `ZipBoundsApplyBeforeReadingDocumentParts`
 - `WorkbookKindIsIndependentOfRemarksAndEscapesDecodeOnlyOnce`

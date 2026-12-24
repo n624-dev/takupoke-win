@@ -11,68 +11,68 @@ public sealed class ChangeRowReaderTests
     private static readonly XNamespace Ns = FictionalChangeWorkbook.Namespace;
 
     [Fact]
-    public void IdenticalWeekdayTailGroupsPhysicalRowsButStillRequiresFullExplicitConsent()
+    public void IdenticalWeekdayTailIsOneGroupAndEveryRowNeedsItsOwnDecision()
     {
         var bytes = FictionalChangeWorkbook.WithWeekdayTail();
-        var preview = XlsxChangeReader.ReadForPreview(bytes, 2032);
-        var groups = ChangeReviewGroup.Create(preview.ReviewRows, preview.Warnings);
-        Assert.Equal(3, groups.Count);
-        Assert.Equal([3, 4], groups.Take(2).Select(group => group.Rows.Single().Row));
-        Assert.Equal(Enumerable.Range(200, 101), groups[2].RowIds);
-        Assert.Equal("200〜300行目", groups[2].RangeLabel);
-        Assert.Equal("change-skip-group-200-300", groups[2].AutomationId);
-        Assert.Equal(preview.ReviewRows, groups.SelectMany(group => group.Rows));
-        Reject(ChangeErrorCode.WeekdayOnly, bytes, [3, 4]);
-        Reject(ChangeErrorCode.WeekdayOnly, bytes, new[] { 3, 4 }.Concat(Enumerable.Range(200, 100)).ToArray());
-        var changes = XlsxChangeReader.Parse(bytes, 2032,
-            skippingRows: new[] { 3, 4 }.Concat(groups[2].RowIds).ToHashSet());
+        var view = XlsxChangeReader.ReadEditable(bytes); var draft = new ChangeEditorDraft(view, 2032);
+        Assert.False(view.RequiresLayoutConfirmation);
+        var groups = Verify(draft).Groups;
+        Assert.Equal([ChangeErrorCode.WeekdayMismatch, ChangeErrorCode.WeekdayOnly, ChangeErrorCode.WeekdayOnly], groups.Select(group => group.Code));
+        Assert.Equal([3], groups[0].Rows); Assert.Equal([4], groups[1].Rows);
+        Assert.Equal(Enumerable.Range(200, 101), groups[2].Rows); Assert.Equal("200〜300行目", ChangeIssueGroup.DescribeRanges(groups[2].Rows));
+        Assert.Equal(103, draft.PendingRows.Count); Assert.False(draft.CanApply);
+
+        draft.SetExcluded(3, true); draft.Apply(groups[1], ChangeGroupAction.Exclude, [4]);
+        draft.Apply(groups[2], ChangeGroupAction.Exclude, Enumerable.Range(200, 100));
+        Assert.Equal([300], Verify(draft).Groups.Single().Rows); Assert.False(draft.CanApply);
+        Assert.Equal(ChangeErrorCode.WeekdayOnly, Assert.Throws<ChangeParseException>(() => view.Table.Resolve(draft.Edits, 2032)).Code);
+        // A row that no longer belongs to the group is not changed by it.
+        draft.Apply(groups[2], ChangeGroupAction.Exclude, [2, 300]);
+        Verify(draft); Assert.True(draft.CanApply); Assert.DoesNotContain(2, draft.EditedRows);
+        Assert.Equal("除外する行：3〜4行目、200〜300行目", draft.ConfirmationText());
+        var changes = view.Table.Resolve(draft.Edits, 2032).Records;
         Assert.Equal(["架空科目A", "架空科目C"], changes.Select(change => change.AfterSubject));
         Assert.Equal(["2032-07-10", "2032-07-12"], changes.Select(change => change.ChangeDate));
     }
 
     [Fact]
-    public void GroupingPreservesGapsDifferentWeekdaysAndPopulatedRows()
+    public void RowRangesListEachRowOnce()
     {
-        ChangeReviewRow Row(int id, string weekday, string other = "") => new(id,
-            [new("曜日", weekday), new("架空の他の欄", other)]);
-        var rows = new[] { Row(10, "土"), Row(11, "土"), Row(13, "土"), Row(14, "日"),
-            Row(15, "日", "架空値"), Row(16, "日"), Row(17, "日") };
-        var warnings = rows.Select(row => new ChangeParseException(ChangeErrorCode.WeekdayOnly, row.Row)).ToArray();
-        var groups = ChangeReviewGroup.Create(rows, warnings);
-        Assert.Equal(5, groups.Count);
-        Assert.Equal(rows, groups.SelectMany(group => group.Rows));
-        Assert.Equal([10, 11], groups[0].RowIds);
-        Assert.Equal([16, 17], groups[4].RowIds);
-        Assert.Equal(rows.Length, ChangeReviewGroup.Create(rows, rows.Select(row =>
-            new ChangeParseException(ChangeErrorCode.WeekdayMismatch, row.Row)).ToArray()).Count);
-        Assert.Equal("200〜201行目、203行目、300行目", ChangeReviewGroup.DescribeRanges([300, 200, 201, 203, 203]));
-        Assert.Equal("", ChangeReviewGroup.DescribeRanges([]));
-        Assert.Equal(2, ChangeReviewGroup.Create([Row(int.MaxValue, "土"), Row(int.MinValue, "土")],
-            [new(ChangeErrorCode.WeekdayOnly, int.MaxValue), new(ChangeErrorCode.WeekdayOnly, int.MinValue)]).Count);
+        Assert.Equal("200〜201行目、203行目、300行目", ChangeIssueGroup.DescribeRanges([300, 200, 201, 203, 203]));
+        Assert.Equal("", ChangeIssueGroup.DescribeRanges([]));
     }
 
     [Fact]
-    public void ExplicitSelectionPreservesOriginalFieldsAndExcludesWholeRows()
+    public void CorrectedValuesReplaceTheWrittenOnesOnlyInTheResult()
     {
-        var bytes = FictionalChangeWorkbook.Create(sheet =>
-        {
-            Cell(sheet, "A3").Element(Ns + "is")!.Element(Ns + "t")!.Value = "1～2";
-            Cell(sheet, "B3").Element(Ns + "is")!.Element(Ns + "t")!.Value = "ZZ,YY";
-        });
-        var preview = XlsxChangeReader.ReadForPreview(bytes, 2032);
-        Assert.Equal([3, 4], preview.ReviewRows.Select(row => row.Row));
-        Assert.Equal("学 年", preview.ReviewRows[0].Fields[0].Name);
-        Assert.Equal("1～2", preview.ReviewRows[0].Fields[0].Value);
-        Assert.Equal([ChangeErrorCode.WeekdayMismatch, ChangeErrorCode.WeekdayOnly],
-            preview.Warnings.Select(warning => warning.Code));
-        Reject(ChangeErrorCode.WeekdayOnly, bytes, [3]);
-        Reject(ChangeErrorCode.WeekdayMismatch, bytes, [4]);
-        Reject(ChangeErrorCode.Unsupported, bytes, [2, 3, 4]);
-        Reject(ChangeErrorCode.Unsupported, bytes, [3, 4, 99]);
-        var changes = XlsxChangeReader.Parse(bytes, 2032, skippingRows: new HashSet<int> { 3, 4 });
-        Assert.Equal(["2032-07-10", "2032-07-12"], changes.Select(change => change.ChangeDate));
-        Assert.Equal(["1", "3"], changes.Select(change => change.Period));
-        Assert.Equal(["架空科目A", "架空科目C"], changes.Select(change => change.AfterSubject));
+        var bytes = FictionalChangeWorkbook.Create(sheet => Cell(sheet, "A3").Element(Ns + "is")!.Element(Ns + "t")!.Value = "架空");
+        var draft = new ChangeEditorDraft(XlsxChangeReader.ReadEditable(bytes), 2032);
+        Assert.Equal([ChangeErrorCode.Year, ChangeErrorCode.WeekdayMismatch], Verify(draft).Issues[3].Select(issue => issue.Code).Order().ToArray().OrderBy(code => code != ChangeErrorCode.Year));
+        draft.SetValue(3, 0, "1"); draft.SetWeekday(3, true); draft.SetExcluded(4, true);
+        Verify(draft); Assert.True(draft.CanApply); Assert.Equal([3, 4], draft.EditedRows);
+        var change = Assert.Single(draft.Table.Resolve(draft.Edits, 2032).Records, change => change.SourceRow == 3);
+        Assert.True(change.PersonallyEdited); Assert.Contains("学 年:架空", change.RawText.Replace("：", ":"));
+        Assert.Equal("架空", draft.Table.Written(3, 0));
+        draft.Reset(3); draft.SetExcluded(4, false);
+        Assert.Empty(draft.EditedRows); Assert.Equal(2, Verify(draft).Issues.Count);
+    }
+
+    [Fact]
+    public void ThePreviewLeavesOutRowsThatStillHaveAQuestion()
+    {
+        var draft = new ChangeEditorDraft(XlsxChangeReader.ReadEditable(FictionalChangeWorkbook.WithWeekdayTail()), 2032);
+        var (resolution, omitted) = draft.Preview();
+        Assert.Equal(103, omitted); Assert.Equal(["架空科目A", "架空科目C"], resolution.Records.Select(change => change.AfterSubject));
+        Assert.Empty(draft.Edits); Assert.False(draft.Changed);
+    }
+
+    [Fact]
+    public async Task AnOlderCheckNeverSettlesNewerInput()
+    {
+        var draft = new ChangeEditorDraft(XlsxChangeReader.ReadEditable(FictionalChangeWorkbook.WithWeekdayTail()), 2032);
+        var first = draft.VerifyAsync(default); draft.SetExcluded(3, true);
+        Assert.False(await first); Assert.False(draft.Verified); Assert.Null(draft.Verification);
+        Assert.True(await draft.VerifyAsync(default)); Assert.True(draft.Verified);
     }
 
     [Theory]
@@ -88,66 +88,82 @@ public sealed class ChangeRowReaderTests
             cell.Add(new XElement(Ns + "f", "TEXT(C4,\"aaa\")"));
             if (cache is not null) cell.Add(new XElement(Ns + "v", cache));
         });
-        Assert.Equal(ChangeErrorCode.WeekdayOnly,
-            XlsxChangeReader.ReadForPreview(bytes, 2032).Warnings[1].Code);
-        Reject(ChangeErrorCode.WeekdayMismatch, bytes, []);
-        Assert.Equal(2, XlsxChangeReader.Parse(bytes, 2032,
-            skippingRows: new HashSet<int> { 3, 4 }).Count);
+        Assert.Equal(ChangeErrorCode.WeekdayOnly, XlsxChangeReader.ReadTable(bytes, 2032).Warnings[1].Code);
+        Reject(ChangeErrorCode.WeekdayMismatch, bytes);
+        Assert.Equal(2, Excluding(bytes, 3, 4).Records.Count);
     }
 
     [Theory]
     [InlineData("C3", "2032/2/30", ChangeErrorCode.Date)]
     [InlineData("A3", "", ChangeErrorCode.Year)]
     [InlineData("B3", "", ChangeErrorCode.Classes)]
-    public void ExcludedPopulatedRowsStillRequireValidDateYearAndClasses(string cell, string value,
-        ChangeErrorCode code)
+    public void AnUnreadableRowIsNamedAndCanBeExcluded(string cell, string value, ChangeErrorCode code)
     {
-        var bytes = FictionalChangeWorkbook.Create(sheet =>
-            Cell(sheet, cell).Element(Ns + "is")!.Element(Ns + "t")!.Value = value);
-        Reject(code, bytes, [3, 4]);
+        var bytes = FictionalChangeWorkbook.Create(sheet => Cell(sheet, cell).Element(Ns + "is")!.Element(Ns + "t")!.Value = value);
+        var view = XlsxChangeReader.ReadEditable(bytes);
+        Assert.Contains(view.Table.Review(new Dictionary<int, ChangeRowEdit>(), 2032)[3], issue => issue.Code == code);
+        Assert.Equal(["架空科目A", "架空科目C"], Excluding(bytes, 3, 4).Records.Select(change => change.AfterSubject));
     }
 
     [Fact]
-    public void ExclusionCannotHideStructureOrMissingCacheOrAcceptAnEmptyDocument()
+    public void ProblemsOfOneCellAreReportedThereInsteadOfRejectingTheFile()
     {
         var merged = FictionalChangeWorkbook.Create(sheet => sheet.Root!.Add(new XElement(Ns + "mergeCells",
             new XElement(Ns + "mergeCell", new XAttribute("ref", "A3:B3")))));
-        Reject(ChangeErrorCode.MergedCells, merged, [3, 4]);
-        var formula = FictionalChangeWorkbook.Create(sheet => Cell(sheet, "E3")
-            .AddFirst(new XElement(Ns + "f", "1+1")));
-        Reject(ChangeErrorCode.Formula, formula, [3, 4]);
-        var extra = FictionalChangeWorkbook.Create(sheet => Cell(sheet, "D4").Parent!.Add(
-            new XElement(Ns + "c", new XAttribute("r", "H4"), new XAttribute("t", "inlineStr"),
-                new XElement(Ns + "is", new XElement(Ns + "t", "架空の見出し外値")))));
-        Reject(ChangeErrorCode.Headers, extra, [3, 4]);
-        var cache = FictionalChangeWorkbook.Create(sheet =>
-        {
-            var cell = Cell(sheet, "D3"); cell.RemoveNodes(); cell.SetAttributeValue("t", "str");
-            cell.Add(new XElement(Ns + "f", "TEXT(C3,\"aaa\")"));
-        });
-        Reject(ChangeErrorCode.Unsupported, cache, [3, 4]);
+        Check(ChangeErrorCode.MergedCells, merged, 0);
+        Check(ChangeErrorCode.Formula, FictionalChangeWorkbook.Create(sheet => Cell(sheet, "E3").AddFirst(new XElement(Ns + "f", "1+1"))), 4);
         var empty = FictionalChangeWorkbook.Create(sheet =>
-            sheet.Descendants(Ns + "row").Where(row => (string?)row.Attribute("r") is "2" or "5")
-                .ToArray().ToList().ForEach(row => row.Remove()));
-        Reject(ChangeErrorCode.Empty, empty, [3, 4]);
+            sheet.Descendants(Ns + "row").Where(row => (string?)row.Attribute("r") is "2" or "5").ToList().ForEach(row => row.Remove()));
+        Assert.Empty(Excluding(empty, 3, 4).Records);
+        var nothing = FictionalChangeWorkbook.Create(sheet =>
+            sheet.Descendants(Ns + "row").Where(row => (string?)row.Attribute("r") is "2" or "3" or "4" or "5").ToList().ForEach(row => row.Remove()));
+        Reject(ChangeErrorCode.Empty, nothing);
+        Assert.Equal(ChangeErrorCode.Empty, Assert.Throws<ChangeParseException>(() => Excluding(nothing)).Code);
+
+        static void Check(ChangeErrorCode code, byte[] bytes, int column)
+        {
+            Reject(code, bytes);
+            Assert.Equal(code, XlsxChangeReader.ReadEditable(bytes).Table.Issues(3)[column]);
+            Assert.Equal(2, Excluding(bytes, 3, 4).Records.Count);
+        }
     }
 
     [Fact]
-    public void ExcludedClassCannotSupplyTheRemainingAllRow()
+    public void AnotherSheetOrHeaderRowIsOnlyUsedAfterConfirmation()
+    {
+        var bytes = FictionalChangeWorkbook.Valid();
+        Assert.False(XlsxChangeReader.ReadEditable(bytes).RequiresLayoutConfirmation);
+        var moved = XlsxChangeReader.ReadEditable(bytes, headerRow: 2);
+        Assert.True(moved.RequiresLayoutConfirmation); Assert.Equal(2, moved.Table.HeaderRow);
+        Assert.Equal(ChangeErrorCode.Headers, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.ReadEditable(bytes, headerRow: 9_999)).Code);
+        Assert.Equal(ChangeErrorCode.MissingSheet, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.ReadEditable(bytes, sheet: "架空シート")).Code);
+        // A confirmed sheet that disappeared falls back to the usual one, with a new confirmation.
+        var layout = XlsxChangeReader.ReadEditable(bytes).Layout;
+        Assert.True(XlsxChangeReader.ReadEditable(bytes, layout with { Sheet = "架空シート" }).RequiresLayoutConfirmation);
+        Assert.False(XlsxChangeReader.ReadEditable(bytes, layout).RequiresLayoutConfirmation);
+        var draft = new ChangeEditorDraft(moved, 2032); Verify(draft); Assert.False(draft.CanApply);
+        draft.ConfirmLayout(); Assert.False(draft.RequiresLayoutConfirmation); Assert.True(draft.Changed);
+    }
+
+    [Fact]
+    public void AllRowIsNeverFilledFromTheClassesOfOtherRows()
     {
         var bytes = FictionalChangeWorkbook.Create(sheet =>
         {
             Cell(sheet, "B2").Element(Ns + "is")!.Element(Ns + "t")!.Value = "YY";
             Cell(sheet, "B5").Element(Ns + "is")!.Element(Ns + "t")!.Value = "全";
         });
-        Assert.Equal(["1_YY", "1_YY"], XlsxChangeReader.Parse(bytes, 2032,
-            skippingRows: new HashSet<int> { 3, 4 }).Select(change => change.ClassName));
+        var result = Excluding(bytes, 3, 4);
+        Assert.Equal(["1_YY"], result.Records.Select(change => change.ClassName));
+        Assert.Equal(5, Assert.Single(result.Unresolved).SourceRow);
     }
 
+    private static ChangeVerification Verify(ChangeEditorDraft draft)
+    { Assert.True(draft.VerifyAsync(default).GetAwaiter().GetResult()); return draft.Verification!; }
+    private static ChangeResolution Excluding(byte[] bytes, params int[] rows) =>
+        XlsxChangeReader.ReadEditable(bytes).Table.Resolve(rows.ToDictionary(row => row, _ => new ChangeRowEdit { Excluded = true }), 2032);
     private static XElement Cell(XDocument sheet, string reference) => sheet.Descendants(Ns + "c")
         .Single(cell => (string?)cell.Attribute("r") == reference);
-
-    private static void Reject(ChangeErrorCode code, byte[] bytes, int[] rows) =>
-        Assert.Equal(code, Assert.Throws<ChangeParseException>(() =>
-            XlsxChangeReader.Parse(bytes, 2032, skippingRows: rows.ToHashSet())).Code);
+    private static void Reject(ChangeErrorCode code, byte[] bytes) =>
+        Assert.Equal(code, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.Parse(bytes, 2032)).Code);
 }

@@ -12,6 +12,9 @@ public readonly record struct SchoolDataPeriod
     public int SchoolYear { get; }
     public int Half { get; }
 
+    /// <summary>The instant the stored school data expires: 1 October or 1 April in Japan.</summary>
+    public DateTimeOffset EndsAt => (Half == 1 ? new DateOnly(SchoolYear, 10, 1) : new DateOnly(SchoolYear + 1, 4, 1)).AtJapanTime();
+
     public static SchoolDataPeriod FromInstant(DateTimeOffset instant)
     {
         var japanDate = instant.ToOffset(TimeSpan.FromHours(9));
