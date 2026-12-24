@@ -93,8 +93,11 @@ public sealed partial class MainWindow
         {
             var explanation = Text(notice); AutomationProperties.SetAutomationId(explanation, "timetable-notice-message"); Add(Card(explanation));
         }
-        if (_model.Data.Changes is null) Add(ScheduleNotice(Tr("時間割変更を表示できません"), Tr("時間割変更ファイルを選択して、状況を確認してください。"), Tr("時間割ファイルを開く"), "document", () => OpenPage("materials")));
-        if (Enumerable.Range(0, 7).Any(offset => !_model.SavedEventYears.Contains(start.AddDays(offset).SchoolYear()))) Add(ScheduleNotice(Tr("学校行事は未取得です"), "", Tr("学校行事を取得"), "calendar", () => OpenPage("events")));
+        // One line each, as on iOS: the week itself stays in view below them.
+        var missing = new List<UIElement>();
+        if (_model.Data.Changes is null) missing.Add(SettingsRow(Tr("時間割変更を表示できません"), () => OpenPage("materials"), "timetable-missing-changes", Tr("時間割ファイルを開く"), icon: "document"));
+        if (Enumerable.Range(0, 7).Any(offset => !_model.SavedEventYears.Contains(start.AddDays(offset).SchoolYear()))) missing.Add(SettingsRow(Tr("学校行事は未取得です"), () => OpenPage("events"), "timetable-missing-events", Tr("学校行事を取得"), icon: "calendar"));
+        if (missing.Count > 0) Add(SettingsGroup([.. missing]));
         if (_model.Preferences.SelectedClasses.Length == 0) Add(ScheduleNotice(Tr("クラスが未選択です"), "", Tr("クラスを選択"), "people", ChooseClasses));
         else
         {

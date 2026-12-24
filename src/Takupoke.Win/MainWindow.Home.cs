@@ -146,8 +146,8 @@ public sealed partial class MainWindow
         var engine = _model.HomeEngine; var day = _model.Today; var plan = engine.Plan(day);
         var activity = new List<HomeActivityInterval>();
         var midnight = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(9));
-        Add(TimetableControlRow(ScheduleHeading(Tr("今日の予定"), "calendar"),
-            IconButton(Tr("時間割を見る"), "chevron-right", () => { _model.OpenTodayWeek(); Navigation.SelectedItem = Navigation.MenuItems[2]; return Task.CompletedTask; }, "home-timetable")));
+        var heading = ScheduleHeading(Tr("今日の予定"), "calendar"); heading.VerticalAlignment = VerticalAlignment.Center;
+        Add(TimetableControlRow(heading, IconButton(Tr("時間割を見る"), "calendar", () => { _model.OpenTodayWeek(); Navigation.SelectedItem = Navigation.MenuItems[2]; return Task.CompletedTask; }, "home-timetable")));
         var date = Panel(Text(DateText.FullWithWeekday(day), 18)); date.Spacing = 6;
         if (plan.Events.Count > 0) date.Children.Add(Identified(SettingsDescription(DisplayText.FullWidthKana(string.Join(Tr("・"), plan.Events.Select(item => item.Title)))), "home-school-events"));
         Add(date);
@@ -164,8 +164,8 @@ public sealed partial class MainWindow
             var sharedRows = new HashSet<(int, ChangeEditionProvenance?, int, int)>();
             foreach (var cls in classes)
             {
-                var heading = Text(ClassSelection.Display(cls), 18); heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-                var group = Panel(heading); var missing = engine.MissingMessages(day, cls); var blocks = engine.Blocks(day, cls, classes);
+                var className = Text(ClassSelection.Display(cls), 18); className.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                var group = Panel(className); var missing = engine.MissingMessages(day, cls); var blocks = engine.Blocks(day, cls, classes);
                 var pending = engine.PendingTargets([cls], day);
                 if (missing.Count == 0 && blocks.Count == 0 && pending.Count == 0 && _model.Data.Changes is not null && _model.SavedEventYears.Contains(day.SchoolYear())) group.Children.Add(Text(Tr("今日は授業がありません。")));
                 foreach (var message in missing) group.Children.Add(Text(message));

@@ -122,6 +122,7 @@ internal static partial class Program
         Wait(() => _window!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "クラス：3-IT")) is not null, "selected class appears on timetable");
         Wait(() => !Visible("status-bar") && !Visible("dismiss-status") && !Visible("cancel-operation"),
             "The class-save footer disappears before measuring the timetable");
+        RevealTimetable();
         var pageBounds = VisiblePageBounds();
         var tableBounds = WaitElement("timetable-grid-scroller").Current.BoundingRectangle;
         Require(tableBounds.Width >= pageBounds.Width - 64, "The desktop table uses the available content width.");
@@ -170,7 +171,7 @@ internal static partial class Program
         ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 0);
         Wait(() => !WaitElement("timetable-display-options").Current.IsOffscreen, "Display options are visible after scrolling the page to the top");
         CheckTimetableMenuAcrossClock(args[1], preferences);
-        ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 0);
+        RevealTimetable();
         AutomationElement? lesson = null;
         Wait(() => (lesson = FindLessons("架空科目甲").FirstOrDefault()) is not null && !lesson.Current.IsOffscreen && lesson.Current.IsEnabled, "lesson is visible after navigation");
         var periodBounds = WaitElement("timetable-period-label-1").Current.BoundingRectangle;

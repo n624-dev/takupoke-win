@@ -27,6 +27,21 @@ internal static partial class Program
         return Value("contentHeight") > 0 && Math.Abs(Value("tableHeight") - Value("contentHeight")) <= 2;
     }
 
+    /// <summary>Moves the controls and the notices above the week out of the way, by the distance measured on the page.</summary>
+    private static void RevealTimetable()
+    {
+        ScrollPattern Page() => (ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern);
+        if (Page().Current.VerticallyScrollable)
+        {
+            Page().SetScrollPercent(ScrollPattern.NoScroll, 0);
+            Wait(() => Page().Current.VerticalScrollPercent < 0.5 && Visible("timetable-display-options"), "The timetable page starts at its top");
+            var viewport = VisiblePageBounds(); var extent = viewport.Height * (100 / Page().Current.VerticalViewSize - 1);
+            var distance = WaitElement("timetable-display-options").Current.BoundingRectangle.Top - viewport.Top;
+            Page().SetScrollPercent(ScrollPattern.NoScroll, Math.Clamp(distance / extent * 100, 0, 100));
+        }
+        Wait(() => Visible("timetable-clock-label-1"), "The first period of the week is on the page");
+    }
+
     private static int CapturePages(string executable, string root)
     {
         if (Path.GetFullPath(root) != Path.GetFullPath(Environment.GetEnvironmentVariable("TAKUPOKE_DATA_ROOT") ?? ""))
