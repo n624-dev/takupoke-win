@@ -92,7 +92,7 @@ GitHub Actionsはpush・pull request・手動実行に対応します。現在�
 - PDFの描画位置・文字対応・並記・結合・時刻、XLSXの構造・数式の保存値・不正入力拒否（Linux / Windows）。
 - 架空API応答、OIDC署名・claim・callbackの検証、独立更新・キャンセル時の保持、通知の再試行・受理済み照合（Linux / Windows）。
 - 暗号化保存・原本の置換検知・正常結果保持・ロック・日本時間の半期切り替え（Linux / Windows）。
-- 固定したiOSの元コードのハッシュを確認し、Swiftで架空データを実行して比較用の期待結果を検証（macOS）。
+- 固定したiOSの元コードのハッシュを確認し、Swiftで架空データを実行して比較用の期待結果を検証（Linux）。固定したiOSのコードや照合テストを変えたときは、CIを手動で実行して`apple_reference`を選び、macOSでも検証する。
 - WinUIのx64 Debug / Release、ARM64 Releaseビルド。
 - x64 Release版をUI Automationで操作し、階層化した設定・時間割・クラス制約・設定保存・再起動後の保持・キーボードフォーカスを確認。架空のWindows URI起動から認証コールバック受信・トークン署名検証・3種類の保存、失敗・キャンセル後の操作復帰も確認します。学校認証は使用しません。
 - 内部文書・資料などの追跡禁止ファイルと、GitHub noreplyのコミット作者情報。

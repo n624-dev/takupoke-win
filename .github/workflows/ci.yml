@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      apple_reference:
+        description: Also compare with the iOS sources on macOS (after changing the pinned sources or the comparison)
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -34,6 +39,22 @@ jobs:
 
   ios-reference:
     name: Original iOS reference comparison
+    needs: public-tree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify fictional expectations against pinned Swift sources
+        run: |
+          swiftc --version
+          python3 scripts/check-ios-parity.py
+
+  # Text, date and XML handling come from Apple's own libraries only here. macOS runners are few, so this runs on request.
+  ios-reference-apple:
+    name: Original iOS reference comparison (macOS)
+    if: ${{ inputs.apple_reference }}
     needs: public-tree
     runs-on: macos-15
     timeout-minutes: 10
