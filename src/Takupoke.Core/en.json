@@ -742,7 +742,6 @@
     "時間割変更を反映": "Apply Timetable Changes",
     "時間割変更を表示できません": "Unable to Show Timetable Changes",
     "時間割変更を読み込めません。試験の通知は保留しています。": "Unable to load Timetable Changes. Exam notifications are on hold.",
-    "時間割変更ファイルを選択して、状況を確認してください。": "Select the Timetable Changes file and check its status.",
     "時間割変更（{0}件）": "Timetable Changes ({0})",
     "時限": "Period",
     "時限未記載": "Period Not Listed",

@@ -156,11 +156,10 @@ public sealed partial class MainWindow
         if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
         if (_model.EventStorageMessage is { } storageFailure) Add(Card(Text(storageFailure)));
         if (plan.WeekdayOverrideWarning is { } overrideWarning) Add(Card(Text(overrideWarning)));
-        if (!_model.SavedEventYears.Contains(day.SchoolYear())) Add(ScheduleNotice(Tr("学校行事は未取得です"), "", Tr("学校行事を取得"), "calendar", () => OpenPage("events")));
+        AddMissingData(classes.Length > 0 && _model.Data.Changes is null, !_model.SavedEventYears.Contains(day.SchoolYear()));
         if (classes.Length == 0) Add(ScheduleNotice(Tr("クラスを選んでください"), "", Tr("クラスを選択"), "people", ChooseClasses));
         else
         {
-            if (_model.Data.Changes is null) Add(ScheduleNotice(Tr("時間割変更を表示できません"), Tr("時間割変更ファイルを選択して、状況を確認してください。"), Tr("時間割ファイルを開く"), "document", () => OpenPage("materials")));
             var sharedRows = new HashSet<(int, ChangeEditionProvenance?, int, int)>();
             foreach (var cls in classes)
             {

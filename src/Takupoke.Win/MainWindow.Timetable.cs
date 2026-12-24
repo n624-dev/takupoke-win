@@ -43,6 +43,14 @@ public sealed partial class MainWindow
         row.Loaded += (_, _) => Reflow(); row.SizeChanged += (_, _) => Reflow();
         return row;
     }
+    /// <summary>One line each, as on iOS, so that the lessons stay in view below them.</summary>
+    private void AddMissingData(bool changes, bool events)
+    {
+        var rows = new List<UIElement>();
+        if (events) rows.Add(SettingsRow(Tr("学校行事は未取得です"), () => OpenPage("events"), "missing-events", Tr("学校行事を取得"), icon: "calendar"));
+        if (changes) rows.Add(SettingsRow(Tr("時間割変更を表示できません"), () => OpenPage("materials"), "missing-changes", Tr("時間割ファイルを開く"), icon: "document"));
+        if (rows.Count > 0) Add(SettingsGroup([.. rows]));
+    }
     private void BuildTimetable()
     {
         TitleText(Tr("時間割"), "page-timetable");
@@ -93,11 +101,7 @@ public sealed partial class MainWindow
         {
             var explanation = Text(notice); AutomationProperties.SetAutomationId(explanation, "timetable-notice-message"); Add(Card(explanation));
         }
-        // One line each, as on iOS: the week itself stays in view below them.
-        var missing = new List<UIElement>();
-        if (_model.Data.Changes is null) missing.Add(SettingsRow(Tr("時間割変更を表示できません"), () => OpenPage("materials"), "timetable-missing-changes", Tr("時間割ファイルを開く"), icon: "document"));
-        if (Enumerable.Range(0, 7).Any(offset => !_model.SavedEventYears.Contains(start.AddDays(offset).SchoolYear()))) missing.Add(SettingsRow(Tr("学校行事は未取得です"), () => OpenPage("events"), "timetable-missing-events", Tr("学校行事を取得"), icon: "calendar"));
-        if (missing.Count > 0) Add(SettingsGroup([.. missing]));
+        AddMissingData(_model.Data.Changes is null, Enumerable.Range(0, 7).Any(offset => !_model.SavedEventYears.Contains(start.AddDays(offset).SchoolYear())));
         if (_model.Preferences.SelectedClasses.Length == 0) Add(ScheduleNotice(Tr("クラスが未選択です"), "", Tr("クラスを選択"), "people", ChooseClasses));
         else
         {
