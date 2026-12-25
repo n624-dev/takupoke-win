@@ -222,12 +222,32 @@ internal static partial class Program
         Require(!Shows("この週の学校行事") && Shows("架空休業日"), "The day without lessons has its card, and the lines have no heading.");
         RequireOrder("Timetable", "timetable-grid-scroller", "timetable-week-events-", "timetable-change-list");
         Capture("New-timetable-events");
+        CheckScrollingAcrossRedraws();
         ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 100);
         Wait(() => ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticalScrollPercent > 95, "the page scrolls to the events");
         Capture("New-timetable-events-lines");
         OpenSetting("events");
         Wait(() => Find("events-no-source-link") is not null && Shows("この年度の元PDFへのリンクはありません。"), "a year without a comparison says that there is no link");
         Require(Find("events-source-link") is null, "No other year's PDF is offered instead."); Capture("New-events-no-link");
+    }
+
+    /// <summary>The clock redraws the timetable while the user scrolls. The page must stay where the user went, not where it was before.</summary>
+    private static void CheckScrollingAcrossRedraws()
+    {
+        static ScrollPattern Page() => (ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern);
+        var grid = WaitElement("timetable-grid-scroller").GetRuntimeId(); var down = true; var redraws = 0; var scrolls = 0;
+        for (var deadline = DateTime.UtcNow.AddSeconds(60); redraws < 2; down = !down)
+        {
+            Require(DateTime.UtcNow < deadline, "The clock keeps redrawing the timetable.");
+            var target = down ? 100 : 0; Page().SetScrollPercent(ScrollPattern.NoScroll, target); scrolls++;
+            // A redraw changes the height a little, so only the end that the page is nearer to counts.
+            Wait(() => Page().Current.VerticalScrollPercent > 50 == down, $"scroll {scrolls} to {target}% is kept after {redraws} redraws");
+            if (Find("timetable-grid-scroller") is not { } current || current.GetRuntimeId().SequenceEqual(grid)) continue;
+            // The position is put back just after the redraw. That must not undo the scroll that met it.
+            grid = current.GetRuntimeId(); redraws++; Thread.Sleep(500);
+            var kept = Page().Current.VerticalScrollPercent; Console.WriteLine($"Synthetic scrolling: redraw {redraws}, scroll {scrolls} to {target}% is at {kept:F0}%");
+            Require(kept > 50 == down, "The redraw keeps the page where the last scroll went.");
+        }
     }
 
     private static void CheckEnglish(string executable)
