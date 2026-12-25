@@ -12,6 +12,7 @@
     <None Include="../Takupoke.Integration.Tests/fixtures/fictional-noto-special.*" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Takupoke.Core.Tests/fixtures/ios-parity.json" Link="fixtures/ios-parity.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../src/Takupoke.Win/Platform/WindowsFileIdentity.cs" Link="WindowsFileIdentity.cs" />
+    <Compile Include="../../src/Takupoke.Win/Platform/ProbeFile.cs" Link="ProbeFile.cs" />
     <ProjectReference Include="../../src/Takupoke.Infrastructure/Takupoke.Infrastructure.csproj" />
   </ItemGroup>
 </Project>
