@@ -16,10 +16,8 @@ namespace Takupoke.Win.UITests;
 
 internal static partial class Program
 {
-    private static string ReadProbe(string path)
-    { using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var text = new StreamReader(file); return text.ReadToEnd(); }
-    private static void WriteProbe(string path, string value)
-    { File.WriteAllText(path + ".tmp", value); File.Move(path + ".tmp", path, true); }
+    private static string ReadProbe(string path) => ProbeFile.Read(path);
+    private static void WriteProbe(string path, string value) => ProbeFile.Write(path, value);
     private static void CheckAuthentication(string executable, string root)
     {
         var mode = Path.Combine(root, "offline-auth-mode.txt"); var state = Path.Combine(root, "offline-auth-state.txt");

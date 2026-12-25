@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _themeTimer;
     private bool _lastHighContrast;
     private DesktopIntegration? _desktop;
+    private InstallerCloseRequest? _installerClose;
     private bool _exitRequested;
     private bool _initialSetupOffered;
     private bool _windowActive;
@@ -85,8 +86,11 @@ public sealed partial class MainWindow : Window
         };
         AppWindow.Closing += (_, args) =>
         { if (!_exitRequested && _model.Preferences.KeepInTray && _desktop?.TrayAvailable == true) { args.Cancel = true; AppWindow.Hide(); } };
-        Closed += async (_, _) => { _windowActive = false; UpdateStatusVisibility(); _themeTimer?.Stop(); CloseBrowser(); _desktop?.Dispose(); Program.OpenRequested = null; await _model.DisposeAsync(); };
+        Closed += async (_, _) => { _windowActive = false; UpdateStatusVisibility(); _themeTimer?.Stop(); CloseBrowser(); _installerClose?.Dispose(); _desktop?.Dispose(); Program.OpenRequested = null; await _model.DisposeAsync(); };
         Program.OpenRequested = () => DispatcherQueue.TryEnqueue(ShowWindow);
+        // Without this the installer still ends the app, only later and by force.
+        try { _installerClose = new(WinRT.Interop.WindowNative.GetWindowHandle(this), () => DispatcherQueue.TryEnqueue(() => { _exitRequested = true; Close(); })); }
+        catch (System.ComponentModel.Win32Exception) { }
     }
     private AppLanguage? _shownLanguage;
     /// <summary>The texts outside the pages, which are not rebuilt with them.</summary>

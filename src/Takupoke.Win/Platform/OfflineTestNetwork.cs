@@ -97,9 +97,7 @@ internal sealed class OfflineTestNetwork : HttpMessageHandler
         if (type is not null) response.Content.Headers.ContentType = new MediaTypeHeaderValue(type);
         return response;
     }
-    private static string ReadProbe(string path)
-    { using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var text = new StreamReader(file); return text.ReadToEnd(); }
-    private void WriteProbe(string name, string value)
-    { var path = Path.Combine(_root, name); File.WriteAllText(path + ".tmp", value); File.Move(path + ".tmp", path, true); }
+    private static string ReadProbe(string path) => ProbeFile.Read(path);
+    private void WriteProbe(string name, string value) => ProbeFile.Write(Path.Combine(_root, name), value);
     protected override void Dispose(bool disposing) { if (disposing) _key.Dispose(); base.Dispose(disposing); }
 }

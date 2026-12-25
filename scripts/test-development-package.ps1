@@ -29,6 +29,29 @@ function Run-Installer([string]$Path, [string[]]$Arguments) {
     try { if ($process.ExitCode -ne 0) { throw "Installer operation failed: $($process.ExitCode)" } }
     finally { $process.Dispose() }
 }
+function Update-WhileInUse([string]$FileName, [string[]]$Arguments, [string]$Log, [bool]$Graceful) {
+    # Setup must end whatever uses the app, and never leave the update to the user.
+    $running = Start-Process -FilePath $FileName -ArgumentList $Arguments -PassThru
+    try {
+        $null = $running.Handle # Keeps the exit code readable after the process ended.
+        $deadline = (Get-Date).AddSeconds(60)
+        while ($running.MainWindowHandle -eq 0 -and -not $running.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250; $running.Refresh() }
+        if ($running.HasExited -or $running.MainWindowHandle -eq 0) { throw 'The app to be closed by the installer did not start.' }
+        Start-Sleep -Seconds 5
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Run-Installer $setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$installDir`"", "/LOG=`"$Log`"")
+        if (-not $running.WaitForExit(1000)) { throw 'The installer finished while the previous app was still running.' }
+        Write-Output "Updated while in use in $([int]$clock.Elapsed.TotalSeconds) seconds; the previous process ended with $($running.ExitCode)."
+        if ($Graceful -and $running.ExitCode -ne 0) { throw 'The app was ended by force instead of closing itself.' }
+    } catch {
+        if (Test-Path -LiteralPath $Log) { Select-String -LiteralPath $Log -Pattern 'RestartManager|Restart Manager|clos|in use|shut' | Select-Object -Last 30 -ExpandProperty Line | Write-Output }
+        throw
+    } finally {
+        if (-not $running.HasExited) { $running.Kill($true); $null = $running.WaitForExit(5000) }
+        $running.Dispose()
+    }
+    if (-not (Test-Path -LiteralPath $exe)) { throw 'The app is missing after an update while in use.' }
+}
 function Get-StartupValue([string]$Name) {
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
     if ($null -eq $key) { return $null }
@@ -144,6 +167,10 @@ try {
     if ((Get-FileHash -LiteralPath $preferences).Hash -ne $before) { throw 'Reinstallation changed personal settings.' }
     Check-InstalledBranding
     Run-UiChecks
+    Update-WhileInUse $exe @('--background') (Join-Path $taskRoot 'setup-app-open.log') $true
+    # Earlier versions answer the request by hiding their window.
+    $helper = (Resolve-Path -LiteralPath 'tests/Takupoke.Win.UITests/bin/Release/net10.0-windows/Takupoke.Win.UITests.dll').Path
+    Update-WhileInUse 'dotnet' @('exec', "`"$helper`"", '--refuse-to-close', "`"$exe`"") (Join-Path $taskRoot 'setup-app-refuses.log') $false
     Uninstall-RegisteredApp $installDir
     if ($null -ne (Get-StartupValue 'takupoke')) { throw 'App startup registration remains after uninstall.' }
     if (Test-Path -LiteralPath $exe) { throw 'App executable remains after uninstall.' }
@@ -204,7 +231,7 @@ try {
         } elseif ($null -ne (Get-StartupValue 'takupoke')) { throw 'Uninstall left the migrated startup registration.' }
         if ((Get-FileHash -LiteralPath $preferences).Hash -ne $before) { throw 'Uninstall changed saved settings.' }
     }
-    Write-Output 'Verified installed UI and branding, new/same-folder reinstall, actual dev.5 upgrades in both folders, silent startup migration, unrelated file/startup and settings preservation, and uninstall cleanup.'
+    Write-Output 'Verified installed UI and branding, new/same-folder reinstall, actual dev.5 upgrades in both folders, silent startup migration, unrelated file/startup and settings preservation, updates while the app is open or refuses to close, and uninstall cleanup.'
 } catch {
     # This job uses exclusively synthetic data. Capture runtime diagnostics only
     # for this app, never machine-wide event logs or school files.
