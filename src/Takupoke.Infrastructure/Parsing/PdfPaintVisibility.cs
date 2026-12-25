@@ -40,6 +40,16 @@ public sealed class PdfPaintVisibility(CancellationToken token = default, bool p
     { ["q"] = 0, ["Q"] = 0, ["g"] = 1, ["G"] = 1, ["rg"] = 3, ["RG"] = 3, ["k"] = 4, ["K"] = 4, ["Tr"] = 1, ["w"] = 1, ["sc"] = -1, ["SC"] = -1, ["scn"] = -1, ["SCN"] = -1 };
     public static bool Supports(string operation) => Counts.ContainsKey(operation);
     public static bool Unverified(string operation) => operation is "sh" or "BI" or "ID" or "EI";
+    private static bool Thin(Bounds b) => b.Right - b.Left <= 2.1 && b.Bottom - b.Top > 3 || b.Bottom - b.Top <= 2.1 && b.Right - b.Left > 3;
+    /// <summary>A ruled line may enter the outer tenth of a glyph's font box, which is empty space above, below or beside the
+    /// letter. The line must come in from outside, so lines side by side cannot cover more, and a line through a letter is not at the edge.</summary>
+    private static bool OnlyAtEdge(Bounds rule, Bounds glyph)
+    {
+        var margin = 0.1 * (rule.Right - rule.Left > rule.Bottom - rule.Top ? glyph.Bottom - glyph.Top : glyph.Right - glyph.Left);
+        return rule.Right - rule.Left > rule.Bottom - rule.Top
+            ? rule.Top <= glyph.Top && rule.Bottom <= glyph.Top + margin || rule.Bottom >= glyph.Bottom && rule.Top >= glyph.Bottom - margin
+            : rule.Left <= glyph.Left && rule.Right <= glyph.Left + margin || rule.Right >= glyph.Right && rule.Left >= glyph.Right - margin;
+    }
     private void Work()
     {
         if (++_work > 10_000_000) throw new PdfParseException("limit");
@@ -124,8 +134,7 @@ public sealed class PdfPaintVisibility(CancellationToken token = default, bool p
         {
             var item = new Paint(rectangle, _state.Fill, fillOrder);
             Add(item);
-            var width = rectangle.Right - rectangle.Left; var height = rectangle.Bottom - rectangle.Top;
-            if (width <= 2.1 && height > 3 || height <= 2.1 && width > 3) _rules.Add(item);
+            if (Thin(rectangle)) _rules.Add(item);
         }
         if (!paint.Stroke) return;
         var radius = Math.Max(1, _state.Width) * paint.StrokeScale / 2;
@@ -174,9 +183,10 @@ public sealed class PdfPaintVisibility(CancellationToken token = default, bool p
                 Work(); var paint = _paint[index];
                 // Stroke intersections do not establish an opaque background.
                 // Every stroke independently proves its contrast below.
-                var filledRule = partialBackgrounds && filledRuleOrders.Contains(paint.Order) &&
-                    (paint.Bounds.Right - paint.Bounds.Left <= 2.1 && paint.Bounds.Bottom - paint.Bounds.Top > 3 ||
-                     paint.Bounds.Bottom - paint.Bounds.Top <= 2.1 && paint.Bounds.Right - paint.Bounds.Left > 3);
+                // "Microsoft Print to PDF" draws every line of a table as a thin fill. Where two of
+                // the same colour meet, neither can hide the other; another colour still could.
+                var filledRule = filledRuleOrders.Contains(paint.Order) && Thin(paint.Bounds)
+                    && (partialBackgrounds || rule.Colour is { } own && paint.Colour is { } crossing && !own.Differs(crossing));
                 var overlaps=partialBackgrounds ? paint.Bounds.CutsRule(rule.Bounds) : paint.Bounds.Touches(rule.Bounds);
                 if (paint.Order == rule.Order || filledRule || paint.Colour is not { } colour || !overlaps) continue;
                 if (paint.Order > rule.Order || !partialBackgrounds && !paint.Bounds.Contains(rule.Bounds)
@@ -195,6 +205,7 @@ public sealed class PdfPaintVisibility(CancellationToken token = default, bool p
             {
                 Work(); var paint = _paint[index];
                 if (!paint.Bounds.Intersects(text.Bounds)) continue;
+                if (!partialBackgrounds && filledRuleOrders.Contains(paint.Order) && Thin(paint.Bounds) && OnlyAtEdge(paint.Bounds, text.Bounds)) continue;
                 if (paint.Order > text.Order || paint.Colour is not { } colour
                     || !partialBackgrounds && !paint.Bounds.Contains(text.Bounds) || !Visible(text.State,colour)) throw new PdfParseException("P01");
                 if (!paint.Bounds.Contains(text.Bounds)) continue;

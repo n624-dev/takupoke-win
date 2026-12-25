@@ -26,6 +26,7 @@ internal static partial class Program
             CheckPersonalCalendar(executable, root);
             CheckSyllabusAndDataSelection();
             CheckStatusDetails();
+            CheckWeekEvents(executable, root);
             CheckEnglish(executable);
             CheckPdfRecovery(executable, root);
         }
@@ -196,6 +197,29 @@ internal static partial class Program
         OpenSetting("status"); Capture("New-status");
         Invoke("status-diagnostics"); Wait(() => Find("page-status-diagnostics") is not null, "the diagnosis opens"); Capture("New-status-diagnostics");
         Invoke("back-status"); Wait(() => Find("page-status") is not null, "the diagnosis leads back to the status");
+    }
+
+    /// <summary>School events belong to the week as on iOS: short lines between the table and the changes, and a card for a day without lessons.</summary>
+    private static void CheckWeekEvents(string executable, string root)
+    {
+        Stop();
+        var today = SchoolDate.InJapan(DateTimeOffset.UtcNow); var monday = today.AddDays(1 - today.SchoolWeekday());
+        // Two weeks, because a weekend can already show the next one; a school year ends inside its last week.
+        foreach (var year in Enumerable.Range(0, 14).Select(monday.AddDays).GroupBy(day => day.SchoolYear()))
+        {
+            var rows = year.Select(day => new Takupoke.Infrastructure.Api.EventRow(day.Iso(), day.Iso(), day.SchoolWeekday() == 3 ? "架空休業日" : "架空行事", day.SchoolWeekday() == 3 ? "授業なし" : "行事")).ToArray();
+            new PublicEventsStore(root).SaveAsync(new(DateTimeOffset.UtcNow, new("v1", year.Key, new string('a', 64), null, rows), "\"fake-events\"")).GetAwaiter().GetResult();
+        }
+        Start(executable); Navigate("timetable");
+        var lines = Read(() => Identified("timetable-week-events-") is { Length: 7 } found ? found.Select(line => line.Current.Name).ToArray() : null, "every day with an event has one line");
+        Require(lines.All(line => System.Text.RegularExpressions.Regex.IsMatch(line, "^[0-9]+/[0-9]+ (架空行事|架空休業日)$")) && lines.Count(line => line.EndsWith("架空休業日", StringComparison.Ordinal)) == 1,
+            "The lines have the date and the events as on iOS.");
+        Require(!Shows("この週の学校行事") && Shows("架空休業日"), "The day without lessons has its card, and the lines have no heading.");
+        RequireOrder("Timetable", "timetable-grid-scroller", "timetable-week-events-", "timetable-change-list");
+        Capture("New-timetable-events");
+        ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 100);
+        Wait(() => ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticalScrollPercent > 95, "the page scrolls to the events");
+        Capture("New-timetable-events-lines");
     }
 
     private static void CheckEnglish(string executable)

@@ -339,6 +339,73 @@ public sealed class PdfVisibilityTests
     public void InvisibleStrokeOrFilledBoundaryCannotChangeTheAcceptedMergedSpan(string content)
         => Assert.Throws<PdfParseException>(() => Parse(FictionalTimetablePdf.Make(Fixtures, mergedFirstPeriods:true, extraGridContent:content)));
     [Fact]
+    public void ATableOfThinFillsDrawnAfterTheTextKeepsItsLesson()
+    {
+        // The structure that "Microsoft Print to PDF" writes for a spreadsheet.
+        var lesson = Assert.Single(Parse(FictionalTimetablePdf.Make(Fixtures, filledGrid: true)).Lessons);
+        Assert.Equal(("架空科目A", "1_CN", 1), (lesson.Names.Subject, lesson.ClassName, lesson.Period));
+        Assert.Throws<PdfParseException>(() => Parse(FictionalTimetablePdf.Make(Fixtures, "1 g", filledGrid: true)));
+        Assert.Throws<PdfParseException>(() => Parse(FictionalTimetablePdf.Make(Fixtures, "0 g", "1 g", backgroundAfterText: true, filledGrid: true)));
+        Assert.Throws<PdfParseException>(() => Parse(FictionalTimetablePdf.Make(Fixtures, filledGrid: true, extraGridContent: "q 1 g 199.5 360 1 50 re f Q")));
+    }
+    [Fact]
+    public async Task ARefusalByAnEarlierReaderIsReadAgainFromTheSameFile()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "takupoke-reader-update-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
+        using var protector = new Protector();
+        try
+        {
+            var path = Path.Combine(root, "fictional.pdf"); await File.WriteAllBytesAsync(path, FictionalTimetablePdf.Make(Fixtures, filledGrid: true));
+            await using var store = new SchoolDataStore(root, protector); var coordinator = new MaterialCoordinator(store, new(new Identity()));
+            Assert.True((await coordinator.SelectAsync(MaterialKind.Timetable, path, 2032)).Parsed);
+            var lease = await store.BeginAsync(); var analysis = (await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Timetable"))!;
+            foreach (var earlier in new[] { false, true })
+            {
+                await store.WriteAsync(lease, "analysis.Timetable", analysis with { SourceDigest = "fictional-older-file" });
+                await store.WriteAsync(lease, "attempt.Timetable", new MaterialAttempt(analysis.ParsedAt, "P01", true, analysis.SourceDigest,
+                    ParserVersion: PdfScheduleParser.TimetableVersion - (earlier ? 1 : 0), Page: 1));
+                Assert.Equal(earlier, (await coordinator.RefreshAsync(MaterialKind.Timetable, 2032)).Parsed);
+            }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+    [Theory]
+    // Across the empty edges of the letters
+    [InlineData(0, 19.5, 100, 20.6, true)]
+    [InlineData(0, 9, 100, 10.9, true)]
+    [InlineData(9, 0, 10.9, 40, true)]
+    // Deeper than the edge, through the letters, and beside another line
+    [InlineData(0, 18.5, 100, 20.5, false)]
+    [InlineData(0, 14, 100, 14.6, false)]
+    [InlineData(0, 11.1, 100, 11.7, false)]
+    [InlineData(19, 0, 19.6, 40, false)]
+    // Not a line
+    [InlineData(0, 19.5, 100, 25, false)]
+    public void ALaterLineMayOnlyEnterTheEmptyEdgeOfALetter(double left, double top, double right, double bottom, bool accepted)
+    {
+        static (double, double)[] Box(double x1, double y1, double x2, double y2) => [(x1, y1), (x2, y1), (x2, y2), (x1, y2), (x1, y1)];
+        foreach (var white in new[] { false, true })
+        {
+            var paint = new PdfPaintVisibility(); paint.Glyph(new("架", 10, 10, 20, 10, 0, 0));
+            paint.Operation("g", [white ? 1 : 0]);
+            paint.Paths(new([Box(left, top, right, bottom)], true, false, 1, false));
+            if (accepted && !white) paint.Validate(); else Assert.Throws<PdfParseException>(paint.Validate);
+        }
+    }
+    [Fact]
+    public void CrossingThinFillsMustHaveTheSameColour()
+    {
+        static (double, double)[] Box(double x1, double y1, double x2, double y2) => [(x1, y1), (x2, y1), (x2, y2), (x1, y2), (x1, y1)];
+        foreach (var second in new[] { 0.0, 0.5 })
+        {
+            var paint = new PdfPaintVisibility();
+            paint.Paths(new([Box(50, 0, 50.6, 100)], true, false, 1, false));
+            paint.Operation("g", [second]);
+            paint.Paths(new([Box(0, 50, 100, 51.2)], true, false, 1, false));
+            if (second == 0) paint.Validate(); else Assert.Throws<PdfParseException>(paint.Validate);
+        }
+    }
+    [Fact]
     public void EntirelyWhiteRulesCannotProveAWhitePageTable()
         => Assert.Throws<PdfParseException>(() => Parse(FictionalTimetablePdf.Make(Fixtures, gridPaint:"1 G")));
 

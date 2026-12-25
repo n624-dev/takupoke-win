@@ -69,6 +69,8 @@ public sealed partial class MainWindow
         // Geometry belongs to one PathIcon. Parse a fresh instance for each use.
         var icon = (PathIcon)Microsoft.UI.Xaml.Markup.XamlReader.Load(
             "<PathIcon xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Data=\"" + System.Security.SecurityElement.Escape(data) + "\" />");
+        // The icons are drawn on a 20 by 20 square and a PathIcon does not fit its drawing to its size: a smaller one would be cut off.
+        if (size != 20) icon.Data.Transform = new ScaleTransform { ScaleX = size / 20, ScaleY = size / 20 };
         icon.Width = size; icon.Height = size; icon.IsHitTestVisible = false;
         AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
         return icon;

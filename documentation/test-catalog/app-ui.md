@@ -1,7 +1,7 @@
 # WinUI画面・行選択・表示領域・実操作・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`121d90da9804c2820a2627ee13e78440620d5fbbe3f3d08def71326881f0c2e3`
+`640f92b8c7e02dec35173269f64336a96736205d42b0b42843b23013c2fa54a0`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -140,5 +140,6 @@
 - `CheckPersonalCalendar`
 - `CheckSyllabusAndDataSelection`
 - `CheckStatusDetails`
+- `CheckWeekEvents`
 - `CheckEnglish`
 - `CheckPdfRecovery`

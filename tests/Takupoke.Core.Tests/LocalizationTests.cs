@@ -68,13 +68,13 @@ public sealed class LocalizationTests
     {
         var day = new DateOnly(2032, 4, 5); var instant = DateTimeOffset.Parse("2032-04-04T23:05:00Z", CultureInfo.InvariantCulture);
         string[] Shown() => [DateText.Full(day), DateText.Full("2032-04-05"), DateText.Full("4月ごろ"), DateText.FullWithWeekday(day), DateText.MonthDay(day),
-            DateText.MonthDayWithWeekday(day), DateText.NumericWithWeekday(day), DateText.Weekday(1), DateText.Weekday(7), DateText.WeekdayName(5),
+            DateText.MonthDayWithWeekday(day), DateText.Numeric(day) + DateText.NumericWeekday(day), DateText.Weekday(1), DateText.Weekday(7), DateText.WeekdayName(5),
             DateText.DateTime(instant), DateText.Saved("2032/04/05 08:05"), DateText.Saved("2032/04/05"), DateText.Saved("架空"),
             DateText.Period(day, day), DateText.Period(day, new(2032, 4, 9)), DateText.Period(day, new(2032, 5, 1)), DateText.Period(day, new(2033, 1, 2)), DateText.Times("08:50", "09:35")];
-        Assert.Equal(["2032年4月5日", "2032年4月5日", "4月ごろ", "2032年4月5日（月）", "4月5日", "4月5日（月）", "4/5（月）", "月", "日", "金曜",
+        Assert.Equal(["2032年4月5日", "2032年4月5日", "4月ごろ", "2032年4月5日（月）", "4月5日", "4月5日（月）", "4/5(月)", "月", "日", "金曜",
             "2032年4月5日 08:05", "2032年4月5日 08:05", "2032年4月5日", "架空",
             "2032年4月5日", "2032年4月5日〜9日", "2032年4月5日〜5月1日", "2032年4月5日〜2033年1月2日", "08:50〜09:35"], Shown());
-        InEnglish(() => Assert.Equal(["Apr 5, 2032", "Apr 5, 2032", "4月ごろ", "Mon, Apr 5, 2032", "Apr 5", "Mon, Apr 5", "Mon 4/5", "Mon", "Sun", "Fri",
+        InEnglish(() => Assert.Equal(["Apr 5, 2032", "Apr 5, 2032", "4月ごろ", "Mon, Apr 5, 2032", "Apr 5", "Mon, Apr 5", "4/5Mon", "Mon", "Sun", "Fri",
             "Apr 5, 2032 at 08:05", "Apr 5, 2032 at 08:05", "Apr 5, 2032", "架空",
             "Apr 5, 2032", "Apr 5, 2032 – Apr 9, 2032", "Apr 5, 2032 – May 1, 2032", "Apr 5, 2032 – Jan 2, 2033", "08:50–09:35"], Shown()));
     }

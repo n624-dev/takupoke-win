@@ -112,9 +112,12 @@ public sealed partial class MainWindow
         var weeklyEvents = Enumerable.Range(0, 7).Select(offset => start.AddDays(offset)).Select(day => (Day: day, Events: _model.Engine.Plan(day).Events)).Where(item => item.Events.Count > 0).ToArray();
         if (weeklyEvents.Length > 0)
         {
-            var events = Panel(ScheduleHeading(Tr("この週の学校行事"), "calendar"));
-            foreach (var item in weeklyEvents) events.Children.Add(ScheduleDetailRow(DateText.NumericWithWeekday(item.Day), DisplayText.FullWidthKana(string.Join(Tr("・"), item.Events.Select(e => e.Title)))));
-            Add(Card(events));
+            // As on iOS, the events follow the table as small secondary lines below a divider.
+            var events = Panel(new Border { Height = 1, Margin = new Thickness(0, 0, 0, 8), Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
+            events.Spacing = 6;
+            foreach (var item in weeklyEvents)
+                events.Children.Add(Identified(SettingsDescription(DateText.Numeric(item.Day) + " " + DisplayText.FullWidthKana(string.Join(Tr("・"), item.Events.Select(e => e.Title)))), "timetable-week-events-" + item.Day.Iso()));
+            Add(events);
         }
         var list = new StackPanel { Spacing = 16, Padding = new Thickness(16) };
         void AddChange(UIElement element) => list.Children.Add(element);
@@ -148,35 +151,21 @@ public sealed partial class MainWindow
         // The time before, between and after the periods opens only for personal events; its rows have no height otherwise.
         static int RowOf(int period) => period * 2;
         var allRows = periodCount * 2 + 1;
-        var openings = new List<(int Index, Border Cell)>();
-        void AddOpening(int index)
-        {
-            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
-            for (var column = 0; column <= days.Count; column++)
-            {
-                var cell = new Border { BorderThickness = new Thickness(0, 0, 1, 1), Visibility = Visibility.Collapsed, BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"] };
-                Grid.SetRow(cell, index * 2 + 1); Grid.SetColumn(cell, column); grid.Children.Add(cell); openings.Add((index, cell));
-            }
-        }
+        void AddOpening() => grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
+        var secondary = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
         var personalDays = PersonalGridDays(days, classes, periodCount, layouts); var personalLayers = new List<Canvas>();
         var nestedRows = new List<Grid>(); var lessonCards = new List<(Button Button, Grid Cells, double Share)>();
         var fullDayCards = new List<Border>();
         var timeLabels = new List<Border>();
         for (var period = 1; period <= periodCount; period++)
         {
-            AddOpening(period - 1);
+            AddOpening();
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(100 * scale) });
-            for (var column = 0; column <= days.Count; column++)
-            {
-                var cell = new Border { BorderThickness = new Thickness(0, 0, 1, 1),
-                    BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"] };
-                Grid.SetRow(cell, RowOf(period)); Grid.SetColumn(cell, column); grid.Children.Add(cell);
-            }
             var time = engine.CommonPeriodTime(period, days, classes);
             var texts = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            var periodLabel = Text(allNoClass ? "" : Trf($"{period}限"), 15); periodLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            var periodLabel = Text(allNoClass ? "" : period.ToString(System.Globalization.CultureInfo.InvariantCulture), 15); periodLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
             var clockLabel = Text(allNoClass || time is null ? "" : DisplayText.PeriodTime(time), 12);
-            clockLabel.Visibility = allNoClass || time is null ? Visibility.Collapsed : Visibility.Visible;
+            clockLabel.Foreground = secondary; clockLabel.Visibility = allNoClass || time is null ? Visibility.Collapsed : Visibility.Visible;
             AutomationProperties.SetAutomationId(periodLabel, "timetable-period-label-" + period);
             AutomationProperties.SetAutomationId(clockLabel, "timetable-clock-label-" + period);
             foreach (var label in new[] { periodLabel, clockLabel }) { label.TextAlignment = TextAlignment.Center; label.TextWrapping = TextWrapping.NoWrap; texts.Children.Add(label); }
@@ -187,31 +176,41 @@ public sealed partial class MainWindow
             timeWidth = Math.Max(timeWidth, Math.Ceiling(texts.DesiredSize.Width) + 24);
             timeLabels.Add(timeCell); Grid.SetRow(timeCell, RowOf(period)); grid.Children.Add(timeCell);
         }
-        AddOpening(periodCount);
+        AddOpening();
+        if (!allNoClass)
+        {
+            var periods = CenteredText(Tr("時限"), 12, bold: true); periods.Margin = new Thickness(0, 6, 0, 0); periods.VerticalAlignment = VerticalAlignment.Top; grid.Children.Add(periods);
+        }
         for (var dayIndex = 0; dayIndex < days.Count; dayIndex++)
         {
             var day = days[dayIndex]; var plan = engine.Plan(day); var fullDay = engine.FullDayEventTitle(day, classes);
-            var header = Panel(Text(DateText.NumericWithWeekday(day), 16));
-            if (plan.WeekdayOverrideWarning is { } warning) header.Children.Add(Text(warning, 12));
-            foreach (var schoolEvent in plan.HeaderEvents(fullDay is not null)) header.Children.Add(Text(DisplayText.FullWidthKana(schoolEvent.Title), 12));
-            foreach (var cls in classes) foreach (var message in engine.MissingMessages(day, cls)) header.Children.Add(Text(Trf($"{ClassSelection.Display(cls)}：{message}"), 12));
-            var dayHeader = Card(header); dayHeader.Padding = new Thickness(12); dayHeader.Margin = new Thickness(3, 0, 3, 6); header.Spacing = 6;
+            // The date, the weekday, today and then the events, centered one below the other as on iOS. Only today has a box.
+            var header = Panel(CenteredText(DateText.Numeric(day), 16, bold: true), CenteredText(DateText.NumericWeekday(day), 12)); header.Spacing = 2;
+            var dayHeader = new Border { Child = header, Padding = new Thickness(6), Margin = new Thickness(3, 0, 3, 6), CornerRadius = new CornerRadius(10) };
             if (day == _model.Today)
             {
-                header.Children.Add(Text(Tr("今日"), 13));
-                if (!_accessibility.HighContrast)
+                header.Children.Add(CenteredText(Tr("今日"), 12, bold: true));
+                if (_accessibility.HighContrast) { dayHeader.BorderThickness = new Thickness(1); dayHeader.BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorPrimaryBrush"]; }
+                else
                 {
                     var color = _uiSettings.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
                     dayHeader.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(36, color.R, color.G, color.B));
                 }
             }
+            var issues = classes.SelectMany(cls => engine.MissingMessages(day, cls).Select(message => Trf($"{ClassSelection.Display(cls)}：{message}")));
+            if (plan.WeekdayOverrideWarning is { } warning) issues = issues.Prepend(warning);
+            var unread = false;
+            foreach (var issue in issues) { unread = true; var line = CenteredText(issue, 12); line.Foreground = WarningBrush; header.Children.Add(line); }
+            var pending = _model.Preferences.IncludesChanges ? engine.PendingTargets(classes, day) : [];
+            foreach (var schoolEvent in plan.HeaderEvents(fullDay is not null)) header.Children.Add(CenteredText(DisplayText.FullWidthKana(schoolEvent.Title), 12));
             if (PersonalHeader(day) is { } personalHeader) header.Children.Add(personalHeader);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dayHeader, "timetable-day-" + day.ToString("yyyy-MM-dd"));
             Grid.SetColumn(dayHeader, dayIndex + 1); grid.Children.Add(dayHeader);
             if (fullDay is not null)
             {
                 var title = Text(fullDay, 14); title.FontWeight = Microsoft.UI.Text.FontWeights.Bold; title.TextAlignment = TextAlignment.Center;
-                var card = Card(title); card.Background = TimetableCardBackground(); card.Padding = new Thickness(16); card.Margin = new Thickness(3); fullDayCards.Add(card); Grid.SetColumn(card, dayIndex + 1); Grid.SetRow(card, 1); Grid.SetRowSpan(card, allRows); grid.Children.Add(card); continue;
+                title.VerticalAlignment = VerticalAlignment.Center;
+                var card = EventCard(title); card.Padding = new Thickness(16); fullDayCards.Add(card); Grid.SetColumn(card, dayIndex + 1); Grid.SetRow(card, 1); Grid.SetRowSpan(card, allRows); grid.Children.Add(card); continue;
             }
             var cellGrid = new Grid { ColumnSpacing = 0, RowSpacing = 0 };
             for (var row = 0; row < allRows; row++) cellGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(row % 2 == 0 ? 0 : 100 * scale) });
@@ -224,7 +223,7 @@ public sealed partial class MainWindow
                 var place = layout.Placements[index]; var block = place.Card.Block;
                 var button = LessonButton(day, place.Card, showTime: block.StartPeriod != block.EndPeriod || engine.CommonPeriodTime(block.StartPeriod, days, classes) is null, lane: place.Lane, index: index); button.VerticalAlignment = VerticalAlignment.Stretch;
                 NamePersonalOverlaps(button, day, place.Card); lessonCards.Add((button, cellGrid, place.Width / layout.LaneCount));
-                var background = new Border { Background = TimetableCardBackground(), CornerRadius = new CornerRadius(10), Margin = new Thickness(3), IsHitTestVisible = false };
+                var background = LessonBox(); background.IsHitTestVisible = false;
                 AutomationProperties.SetAccessibilityView(background, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
                 var firstColumn = Array.IndexOf(edges, Math.Round(place.Start, 6)); var columnSpan = Array.IndexOf(edges, Math.Round(place.End, 6)) - firstColumn;
                 foreach (var element in new FrameworkElement[] { background, button })
@@ -235,7 +234,11 @@ public sealed partial class MainWindow
             }
             foreach (var period in layout.EmptyPeriods(periodCount))
             {
-                var empty = Text("—", 14); empty.TextAlignment = TextAlignment.Center; empty.VerticalAlignment = VerticalAlignment.Center;
+                // Without its source, or with a change that is not confirmed, a period cannot be called free.
+                var unknown = unread || pending.Any(target => ScheduleChange.ParsePeriods(target.Period) is not { } periods || periods.Contains(period));
+                var mark = CenteredText(unknown ? "?" : plan.IsNoClass ? "" : "—", 14); mark.Foreground = secondary; mark.VerticalAlignment = VerticalAlignment.Center;
+                if (unknown) AutomationProperties.SetName(mark, Trf($"{DateText.MonthDay(day)}、{period}限、資料の確認が必要です"));
+                var empty = plan.IsNoClass ? EventCard(mark) : LessonBox(mark);
                 Grid.SetColumnSpan(empty, edges.Length - 1); Grid.SetRow(empty, RowOf(period) - 1); cellGrid.Children.Add(empty);
             }
             nestedRows.Add(cellGrid);
@@ -298,7 +301,6 @@ public sealed partial class MainWindow
                 grid.RowDefinitions[RowOf(row + 1)].Height = new GridLength(heights[row]);
                 foreach (var cells in nestedRows) cells.RowDefinitions[row * 2 + 1].Height = new GridLength(heights[row]);
             }
-            foreach (var (index, cell) in openings) cell.Visibility = gaps[index] > 0.5 ? Visibility.Visible : Visibility.Collapsed;
             if (boxes is not null) for (var index = 0; index < days.Count; index++) DrawPersonalBoxes(personalLayers[index], days[index], boxes[index], nestedRows[index].ActualWidth, scale);
         }
         grid.Loaded += (_, _) => FitRows();
@@ -346,6 +348,23 @@ public sealed partial class MainWindow
             scroll.Unloaded += (_, _) => scroll.LayoutUpdated -= LayoutDiagnostic;
         }
         Add(scroll);
+    }
+    private static TextBlock CenteredText(string value, double size, bool bold = false)
+    {
+        var text = Text(value, size); text.TextAlignment = TextAlignment.Center;
+        if (bold) text.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        return text;
+    }
+    private Border LessonBox(UIElement? content = null) => new() { Child = content, Background = TimetableCardBackground(), CornerRadius = new CornerRadius(10), Margin = new Thickness(3),
+        BorderThickness = new Thickness(1), BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"] };
+    /// <summary>A day without lessons, orange as on iOS.</summary>
+    private Border EventCard(UIElement content)
+    {
+        var box = LessonBox(content); if (_accessibility.HighContrast) return box;
+        var orange = LinkColor("orange");
+        box.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(31, orange.R, orange.G, orange.B));
+        box.BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(77, orange.R, orange.G, orange.B));
+        return box;
     }
     private Microsoft.UI.Xaml.Media.Brush TimetableCardBackground()
     {

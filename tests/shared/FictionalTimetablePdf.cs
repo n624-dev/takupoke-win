@@ -74,7 +74,7 @@ public static class FictionalTimetablePdf
         pdf.Write(A($"trailer\n<< /Size {objects.Count+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n")); return pdf.ToArray();
     }
     public static byte[] Make(string root, string subjectPaint = "0 g", string? backgroundPaint = null,
-        bool backgroundAfterText = false, bool extraWhiteCell = false, string? graphicsState = null, string? pageEntries = null, bool mergedFirstPeriods = false, string gridPaint = "0 G", string? extraGridContent = null)
+        bool backgroundAfterText = false, bool extraWhiteCell = false, string? graphicsState = null, string? pageEntries = null, bool mergedFirstPeriods = false, string gridPaint = "0 G", string? extraGridContent = null, bool filledGrid = false)
     {
         using var metadata = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "fictional-noto.json")));
         var map = metadata.RootElement.GetProperty("glyphs");
@@ -91,8 +91,9 @@ public static class FictionalTimetablePdf
         void Background() { if (backgroundPaint is not null) content.Append("q ").Append(backgroundPaint).Append(" 162 362 36 46 re f Q\n"); }
         if (!backgroundAfterText) Background();
         content.Append(gridPaint).Append(" 1 w\n");
-        foreach (var y in new[] { 60, 90, 140 }) content.Append($"0 {500 - y} m 1760 {500 - y} l S\n");
-        foreach (var x in new[] { 0, 80 }.Concat(Enumerable.Range(0, 41).Select(i => 160 + i * 40))) content.Append($"{x} 440 m {x} {(mergedFirstPeriods && x == 200 ? 410 : 360)} l S\n");
+        if (!filledGrid) foreach (var y in new[] { 60, 90, 140 }) content.Append($"0 {500 - y} m 1760 {500 - y} l S\n");
+        var columns = new[] { 0, 80 }.Concat(Enumerable.Range(0, 41).Select(i => 160 + i * 40)).ToArray();
+        if (!filledGrid) foreach (var x in columns) content.Append($"{x} 440 m {x} {(mergedFirstPeriods && x == 200 ? 410 : 360)} l S\n");
         if (extraGridContent is not null) content.Append(extraGridContent).Append('\n');
         content.Append(Text("令和14年度前期時間割", 120, 20, 12));
         for (var i = 0; i < 40; i++) content.Append(Text((i % 8 + 1).ToString(CultureInfo.InvariantCulture), 168 + i * 40, 70, 8));
@@ -100,6 +101,14 @@ public static class FictionalTimetablePdf
         content.Append("q ").Append(subjectPaint).Append('\n').Append(Text("架空科目A", 164, 96, 6)).Append("Q\n");
         if (extraWhiteCell) content.Append("q 1 g\n").Append(Text("架空科目A", 204, 96, 6)).Append("Q\n");
         if (backgroundAfterText) Background();
+        if (filledGrid)
+        {
+            // "Microsoft Print to PDF" writes the text first and then the whole table as thin closed fills:
+            // all vertical lines in one fill, all horizontal ones in the next, meeting at every corner.
+            string Bar(double x1, double y1, double x2, double y2) => $"{Number(x1)} {Number(y1)} m {Number(x2)} {Number(y1)} l {Number(x2)} {Number(y2)} l {Number(x1)} {Number(y2)} l h\n";
+            content.Append("q 0 0 0 rg\n"); foreach (var x in columns) content.Append(Bar(x, 360, x + 0.6, 440)); content.Append("f*\n");
+            foreach (var y in new[] { 60, 90, 140 }) content.Append(Bar(0, 500 - y - 0.6, 1760.6, 500 - y)); content.Append("f* Q\n");
+        }
         var cmap = new StringBuilder("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> def\n/CMapName /FictionalNoto def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
         var glyphs = map.EnumerateObject().ToArray();
         cmap.Append(glyphs.Length).Append(" beginbfchar\n");
