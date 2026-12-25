@@ -50,13 +50,16 @@ public sealed class EventPublisherStatus
     /// <param name="online">The version in the service information while that information is valid.</param>
     public EventSourcePresentation? Present(int year, string format, PublicEventVersion? online, EventSourcePresentation? device, DateTimeOffset now)
     {
+        // The server compares no PDF for this year any more, so an earlier difference is not awaited.
+        if (device?.ComparisonEnded == true) return device;
         var resolved = _resolutions.TryGetValue((year, format), out var known);
         var waiting = device is { UpdateWaiting: true, LastSuccessAt: { } difference } && (!resolved || known.ComparedAt < difference);
         if (waiting || resolved && known.Waiting)
         {
             if (device?.UpdateWaiting == true) return device;
             var message = Tr("学校の元PDFと配信データに差異があるため、配信元の更新待ちです。");
-            return new(message, message, null, online?.SourceCheckedAt, null, EventSourceEvidence.Differs, true, EventSourcePresentation.OfficialSourceFor(year));
+            var link = device?.SourceLink ?? EventSourceLink.Unspecified;
+            return new(message, message, null, online?.SourceCheckedAt, null, EventSourceEvidence.Differs, true, link.For(year)) { SourceLink = link };
         }
         var applicable = device?.UpdateWaiting == true ? null : device;
         return online is { SourceState: "matched", SourceCheckedAt: { } at } && at <= now && at >= (applicable?.LastSuccessAt ?? DateTimeOffset.MinValue)

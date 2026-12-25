@@ -1,7 +1,7 @@
 # 固定iOS参照・独立期待値
 
 対応関係・宣言名・実行方法のSHA-256：
-`df53c837b4a7b4e899f6d8065923de2e7f42679f4c72ce94d7f2b5678c664a83`
+`6c69c85257e2427f14d0c07bd788f2322588e8b7feda34a1bf485197d9ff3f3e`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -77,6 +77,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## [tests/Takupoke.Integration.Tests/EventEvidenceParityTests.cs](../../tests/Takupoke.Integration.Tests/EventEvidenceParityTests.cs)
 
 - `TheDevicesOwnCheckReadsLikeSwift`
+- `TheWeekdayInstructionIsUsedAndRefusedLikeSwift`
 - `ThePublishersEvidenceIsKeptAndCombinedLikeSwift`
 
 ## [tests/Takupoke.Integration.Tests/ChangeEditorParityTests.cs](../../tests/Takupoke.Integration.Tests/ChangeEditorParityTests.cs)

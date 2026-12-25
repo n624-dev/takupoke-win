@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`ddac25d96464adb59920cd022c445b407ae5825d49341072e30c0fa2355d61d3`
+`a13a699cd556a81ed99f1e23286932d5fc56e654e7821a359c92d8424e4490c9`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -42,6 +42,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 - `MetadataChecksOnlyApiAndDistinguishesResultsWithoutUsingPdfEtag`
 - `SourceDifferenceRemainsWaitingWhenTheNextCheckFails`
+- `AnEndedComparisonStopsTheWaitAndOffersNoLinkUntilItStartsAgain`
+- `OnlyTheSchoolsOwnAddressIsOpened`
 - `VersionHashAndYearMustMatchBeforeAnObservationCanApply`
 - `TwelveHourPersistentCacheCoalescesWaitersForceBypassesAndFailureKeepsPreviousSuccess`
 - `CheckingUsesSixtySecondsAndUnavailableOldEdgesPreserveNewestSuccessfulResult`

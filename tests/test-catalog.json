@@ -276,6 +276,7 @@
       ],
       "sources": [
         "src/Takupoke.Core/FileCheckRun.cs",
+        "src/Takupoke.Core/EventSourceLink.cs",
         "src/Takupoke.Core/StatusPresentation.cs",
         "src/Takupoke.Infrastructure/Api/EventPublisherStatus.cs",
         "src/Takupoke.Win/Platform/WindowsNetwork.cs",

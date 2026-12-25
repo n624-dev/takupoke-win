@@ -16,7 +16,8 @@ private func version(_ character: Character) -> String { "sha256-" + String(repe
 private func object<T: Encodable>(_ value: T) -> Any { try! JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) }
 private func json(_ value: SchoolEventsSourcePresentation) -> [String: Any] {
     ["message": value.message, "warning": null(value.warningMessage), "lastMessage": null(value.lastSuccessfulMessage), "lastAt": seconds(value.lastSuccessAt),
-     "evidence": String(describing: value.evidence), "waiting": value.updateWaiting, "official": null(value.officialSourceURL?.absoluteString)]
+     "evidence": String(describing: value.evidence), "waiting": value.updateWaiting, "official": null(value.officialSourceURL?.absoluteString),
+     "ended": value.comparisonEnded]
 }
 
 func exportEventSourceCases() throws -> [String: Any] {
@@ -27,9 +28,12 @@ func exportEventSourceCases() throws -> [String: Any] {
         let ages: [Double?] = [0, hour, 24 * hour - 1, 24 * hour, 48 * hour - 1, 48 * hour, -hour]
         let age = status == "matched" || status == "source_differs" ? picker.pick(ages) : picker.pick(ages + [nil])
         let success = age == nil ? nil : status == "matched" || status == "source_differs" ? status : picker.pick(["matched", "source_differs"])
-        let body: [String: Any] = ["version": "v1", "schoolYear": year, "dataVersion": data, "adoptedSourcePdfSha256": String(repeating: "a", count: 64), "status": status,
+        var body: [String: Any] = ["version": "v1", "schoolYear": year, "dataVersion": data, "adoptedSourcePdfSha256": String(repeating: "a", count: 64), "status": status,
             "lastSuccessfulStatus": null(success), "lastSuccessAt": null(text(age)), "lastAttemptAt": NSNull(), "nextAttemptAt": NSNull(),
             "checking": picker.pick([true, false, false, false, false]), "stale": picker.pick([true, false, false, false, false])]
+        // A missing address and null mean different things.
+        let link: Any? = picker.pick([nil, nil, NSNull(), "https://www.kagawa-nct.ac.jp/fictional/\(year).pdf", "https://example.invalid/a.pdf"])
+        if let link { body["sourceUrl"] = link }
         return try SchoolEventsSourceStatus.decode(JSONSerialization.data(withJSONObject: body), year: year)
     }
     var device: [[String: Any]] = []
@@ -70,18 +74,33 @@ func exportEventSourceCases() throws -> [String: Any] {
             let snapshot = try FunctionalStatusSnapshot.decode(JSONSerialization.data(withJSONObject: body), service: .api)
             status.accept(snapshot, at: at)
             let difference: Double? = picker.pick([nil, nil, 30, 300])
-            let previous: SchoolEventsSourcePresentation? = difference.map { .init(message: "架空の差異", warningMessage: "架空の差異", lastSuccessfulMessage: nil,
+            let link: SchoolEventsSourceStatus.SourceLink = picker.pick([.unspecified, .unspecified, .ended, .address("https://www.kagawa-nct.ac.jp/fictional/a.pdf")])
+            var previous: SchoolEventsSourcePresentation? = difference.map { .init(message: "架空の差異", warningMessage: "架空の差異", lastSuccessfulMessage: nil,
                 lastSuccessAt: now.addingTimeInterval(-$0), receivedAt: nil, evidence: .differs, updateWaiting: true) }
                 ?? picker.pick([nil, .init(message: "架空の結果", warningMessage: nil, lastSuccessfulMessage: nil, lastSuccessAt: now.addingTimeInterval(-90), receivedAt: nil, evidence: .unknown)])
+            previous?.sourceLink = link
             let shown = [2026, 2032].map { year in
                 null(status.presentation(year: year, format: "v2", online: snapshot.eventVersion(year: year, format: "v2", at: at), previous: previous, at: at).map(json))
             }
             let restored = EventPublisherStatus(archive: status.archive)
-            steps.append(["at": seconds(at), "status": body, "device": null(difference == nil ? (previous == nil ? nil : "result") : "difference"), "deviceAt": seconds(previous?.lastSuccessAt),
+            steps.append(["at": seconds(at), "status": body, "device": null(difference == nil ? (previous == nil ? nil : "result") : "difference"), "deviceAt": seconds(previous?.lastSuccessAt), "link": String(describing: link),
                 "shown": shown, "recorded": [2026, 2032].map { null(status.observation(year: $0, format: "v2")?.version.dataVersion) },
                 "restored": [2026, 2032].map { null(restored.observation(year: $0, format: "v2")?.version.dataVersion) }])
         }
         publisher.append(["steps": steps])
     }
-    return ["device": device, "publisher": publisher]
+    var instructions: [[String: Any]] = []
+    let titles = ["月曜日授業", " 金曜日授業 ", "架空振替日"], tags = ["曜日振替", "曜日振替", "行事"]
+    let values: [Any?] = [nil, NSNull(), [String: Any](), "weekday", ["type": "future"], ["type": "future", "weekday": 1], ["type": "weekday"]] +
+        (0...6).map { ["type": "weekday", "weekday": $0] as [String: Any] } + [["type": "weekday", "weekday": "1"]]
+    for title in titles { for tag in Set(tags).sorted() { for value in values { for format in ["v1", "v2"] {
+        var event: [String: Any] = ["title": title, "tag": tag]
+        if format == "v2" { event["eventId"] = "fictional-1"; event["ranges"] = [["startDate": "2032-10-04", "endDate": "2032-10-04"], ["startDate": "2032-11-01", "endDate": "2032-11-02"]] }
+        else { event["startDate"] = "2032-10-04"; event["endDate"] = "2032-10-04" }
+        if let value { event["timetable"] = value }
+        let body: [String: Any] = ["version": format, "schoolYear": 2032, "sourcePdfSha256": String(repeating: "a", count: 64), "events": [event]]
+        let payload = try? SchoolEventsPayload.decode(JSONSerialization.data(withJSONObject: body), requestedYear: 2032)
+        instructions.append(["body": body, "weekdays": null(payload.map { $0.projectedEvents.map { null($0.classification?.scheduleDay) } })])
+    } } } }
+    return ["device": device, "publisher": publisher, "instructions": instructions]
 }
