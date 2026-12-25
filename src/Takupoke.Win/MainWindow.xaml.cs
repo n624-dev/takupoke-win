@@ -88,6 +88,9 @@ public sealed partial class MainWindow : Window
         { if (!_exitRequested && _model.Preferences.KeepInTray && _desktop?.TrayAvailable == true) { args.Cancel = true; AppWindow.Hide(); } };
         Closed += async (_, _) => { _windowActive = false; UpdateStatusVisibility(); _themeTimer?.Stop(); CloseBrowser(); _installerClose?.Dispose(); _desktop?.Dispose(); Program.OpenRequested = null; await _model.DisposeAsync(); };
         Program.OpenRequested = () => DispatcherQueue.TryEnqueue(ShowWindow);
+        // Without this the installer still ends the app, only later and by force.
+        try { _installerClose = new(WinRT.Interop.WindowNative.GetWindowHandle(this), () => DispatcherQueue.TryEnqueue(() => { _exitRequested = true; Close(); })); }
+        catch (System.ComponentModel.Win32Exception) { }
     }
     private AppLanguage? _shownLanguage;
     /// <summary>The texts outside the pages, which are not rebuilt with them.</summary>
@@ -104,9 +107,6 @@ public sealed partial class MainWindow : Window
     {
         if (_ready) return;
         _ready = true;
-        // Without this the installer still ends the app, only later and by force.
-        try { _installerClose = new(WinRT.Interop.WindowNative.GetWindowHandle(this), () => DispatcherQueue.TryEnqueue(() => { _exitRequested = true; Close(); })); }
-        catch (System.ComponentModel.Win32Exception) { }
         if (!_model.OfflineTest)
         {
             try
