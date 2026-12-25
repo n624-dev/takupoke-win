@@ -43,6 +43,7 @@ public sealed partial class MainWindow : Window
         // HighContrastChanged subscription fails for some unpackaged installations.
         // Poll only the display setting; native ThemeResources still follow Windows.
         _lastHighContrast = _accessibility.HighContrast;
+        KeepPageScroll();
         _themeTimer = DispatcherQueue.CreateTimer(); _themeTimer.Interval = TimeSpan.FromSeconds(15);
         _themeTimer.Tick += (_, _) => { var current = _accessibility.HighContrast; if (current != _lastHighContrast) { _lastHighContrast = current; ApplyWindowChrome(); if (_ready) RebuildForm(); } };
         _themeTimer.Start();
@@ -174,7 +175,7 @@ public sealed partial class MainWindow : Window
         if (RefreshForm()) return;
         var pageChanged = _renderedPage != _page;
         if (!pageChanged && _page == "timetable" && !_restoringTimetableScroll && _timetableScroller is { } previousScroller)
-            _timetableScrollPosition = (_timetableScrollKey, previousScroller.HorizontalOffset, PageScroller.VerticalOffset);
+            _timetableScrollPosition = (_timetableScrollKey, previousScroller.HorizontalOffset, _pageScrollTarget ?? PageScroller.VerticalOffset);
         else if (pageChanged) _timetableScrollPosition = null;
         _timetableScroller = null; _renderedPage = _page;
         var focused = RootGrid.XamlRoot is null ? null : FocusManager.GetFocusedElement(RootGrid.XamlRoot) as FrameworkElement;

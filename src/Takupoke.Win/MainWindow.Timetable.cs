@@ -12,6 +12,22 @@ public sealed partial class MainWindow
     private (string Key, double Horizontal, double Vertical)? _timetableScrollPosition;
     private bool _changesExpanded = true;
     private bool _restoringTimetableScroll;
+    /// <summary>Where a scroll that is still running will end.</summary>
+    private double? _pageScrollTarget;
+
+    /// <summary>A redraw puts the page back where it was. A scroll that is running, or starts before that, decides the position instead.</summary>
+    private void KeepPageScroll()
+    {
+        PageScroller.ViewChanging += (_, args) =>
+        {
+            var target = args.FinalView.VerticalOffset; _pageScrollTarget = target;
+            if (!_restoringTimetableScroll || _timetableScrollPosition is not { } saved) return;
+            // The new table is lower until its rows are fitted. Being moved up to its end for that reason is not a scroll.
+            if (target > saved.Vertical + 1 || target < Math.Min(saved.Vertical, PageScroller.ScrollableHeight) - 1)
+                _timetableScrollPosition = (saved.Key, saved.Horizontal, target);
+        };
+        PageScroller.ViewChanged += (_, args) => { if (!args.IsIntermediate) _pageScrollTarget = null; };
+    }
     private Button WeekNavigationButton(string label, string icon, Action action, bool enabled, string id)
     {
         var button = IconButton(label, icon, () => { action(); return Task.CompletedTask; }, id);
@@ -330,7 +346,7 @@ public sealed partial class MainWindow
                 if (_timetableScroller != scroll) return;
                 PageContent.UpdateLayout();
                 scroll.ChangeView(saved.Horizontal, 0, null, true);
-                PageScroller.ChangeView(null, saved.Vertical, null, true);
+                PageScroller.ChangeView(null, (_timetableScrollPosition ?? saved).Vertical, null, true);
                 _restoringTimetableScroll = false;
             });
         if (_model.OfflineTest)
