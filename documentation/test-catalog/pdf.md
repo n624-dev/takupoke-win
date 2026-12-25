@@ -1,7 +1,7 @@
 # Strict PDF・文字・罫線・試験・返却
 
 対応関係・宣言名・実行方法のSHA-256：
-`b5a4ebba6b9a61b3542cff8b949cca0d66541869d559d9f8c901cfd80dff2cb0`
+`1eaee217f0a275ec83f26777504552c7cf8b45ff0e83a3492201473203cada13`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -69,6 +69,10 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `RuleContrastUsesTheActualOpaqueBackgroundAndRejectsLaterCover`
 - `MergedAndVisibleSplitRuleControlsUseTheirActualPeriodSpan`
 - `InvisibleStrokeOrFilledBoundaryCannotChangeTheAcceptedMergedSpan`
+- `ATableOfThinFillsDrawnAfterTheTextKeepsItsLesson`
+- `ARefusalByAnEarlierReaderIsReadAgainFromTheSameFile`
+- `ALaterLineMayOnlyEnterTheEmptyEdgeOfALetter`
+- `CrossingThinFillsMustHaveTheSameColour`
 - `EntirelyWhiteRulesCannotProveAWhitePageTable`
 - `CroppedOutAndAnnotationObscuredTimetablesRejectTheWholeInput`
 - `FullCropAndNoAnnotationControlsKeepTheSameLesson`

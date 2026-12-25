@@ -94,7 +94,7 @@ public sealed partial class MainWindow
             var fields = new StackPanel { Spacing = 8 };
             if (target.Confirmed.Count > 0) fields.Children.Add(DataField(Tr("確定済みの対象"), ClassNames(target.Confirmed)));
             fields.Children.Add(Text(target.ReadableOriginal));
-            panel.Children.Add(new Expander { Header = target.Summary, Content = fields, HorizontalAlignment = HorizontalAlignment.Stretch });
+            panel.Children.Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = target.Summary, Content = fields, HorizontalAlignment = HorizontalAlignment.Stretch });
         }
     }
     private Button AnalysisResultRow(string title, string location, Func<Task> action, string? note = null)
@@ -115,13 +115,13 @@ public sealed partial class MainWindow
     private Task SpecialAnalysisDetail(SpecialAnalysis analysis, SpecialLesson lesson) => Dialog(Tr("特別時間割の授業詳細"), Panel(
         Card(Panel(SettingsSectionTitle(DisplayText.Continuous(lesson.Names.Subject)), SettingsDescription(Trf($"{DateText.Full(lesson.Date)} · {ClassSelection.Display(lesson.ClassName)} · {lesson.Period}限")),
             DataField(Tr("時刻"), analysis.TimeFor(lesson)?.Display ?? Tr("未確認")), DataField(Tr("教員"), DisplayText.Continuous(lesson.Names.Teacher)), DataField(Tr("教室"), DisplayText.Continuous(lesson.Names.Room)))),
-        new Expander { Header = Tr("元のセルの記載"), Content = Text(string.Join("\n", lesson.Lines)) }));
+        new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("元のセルの記載"), Content = Text(string.Join("\n", lesson.Lines)) }));
     private Task NormalAnalysisDetail(NormalLesson lesson)
     {
         var names = _model.Mappings?.Apply(lesson.Names, lesson.ClassName) ?? lesson.Names;
         return Dialog(Tr("授業詳細"), Panel(Card(Panel(SettingsSectionTitle(DisplayText.Continuous(names.DetailSubject)), SettingsDescription(Trf($"{ClassSelection.Display(lesson.ClassName)} · {lesson.Period}限")),
             DataField(Tr("教員"), DisplayText.Continuous(names.DetailTeacher)), DataField(Tr("教室"), DisplayText.Continuous(names.DetailRoom)))),
-            new Expander { Header = Tr("PDFの記載名"), Content = Text(lesson.Names.Subject + "\n" + lesson.Names.Teacher + "\n" + lesson.Names.Room) },
-            new Expander { Header = Tr("元のセルの記載"), Content = Text(lesson.SourceText) }));
+            new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("PDFの記載名"), Content = Text(lesson.Names.Subject + "\n" + lesson.Names.Teacher + "\n" + lesson.Names.Room) },
+            new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("元のセルの記載"), Content = Text(lesson.SourceText) }));
     }
 }

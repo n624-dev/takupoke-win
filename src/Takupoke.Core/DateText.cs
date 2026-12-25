@@ -20,12 +20,10 @@ public static class DateText
     public static string MonthDay(DateOnly day) => Localization.IsEnglish ? In(day, "MMM d") : FormattableString.Invariant($"{day.Month}月{day.Day}日");
     /// <summary>「4月5日（月）」, "Mon, Apr 5"</summary>
     public static string MonthDayWithWeekday(DateOnly day) => Localization.IsEnglish ? In(day, "ddd, MMM d") : MonthDay(day) + "（" + Weekday(day) + "）";
-    /// <summary>「4/5（月）」, "Mon 4/5", for narrow columns</summary>
-    public static string NumericWithWeekday(DateOnly day)
-    {
-        var numeric = FormattableString.Invariant($"{day.Month}/{day.Day}");
-        return Localization.IsEnglish ? Weekday(day) + " " + numeric : numeric + "（" + Weekday(day) + "）";
-    }
+    /// <summary>「4/5」, "4/5", for narrow columns</summary>
+    public static string Numeric(DateOnly day) => FormattableString.Invariant($"{day.Month}/{day.Day}");
+    /// <summary>「(月)」, "Mon", the line below <see cref="Numeric"/></summary>
+    public static string NumericWeekday(DateOnly day) => Localization.IsEnglish ? Weekday(day) : "(" + Weekday(day) + ")";
     /// <summary>「月」, "Mon"</summary>
     public static string Weekday(DateOnly day) => Localization.IsEnglish ? In(day, "ddd") : "日月火水木金土"[(int)day.DayOfWeek].ToString();
     /// <summary>The same for a timetable column, 1 for Monday to 7 for Sunday.</summary>

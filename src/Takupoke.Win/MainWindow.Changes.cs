@@ -122,7 +122,7 @@ public sealed partial class MainWindow
         if (change.BeforeSubject.Length > 0) original.Children.Add(ScheduleDetailRow(Tr("変更前"), change.BeforeSubject));
         if (change.AfterSubject.Length > 0) original.Children.Add(ScheduleDetailRow(Tr("変更後"), change.AfterSubject));
         if (change.RawText.Length > 0) original.Children.Add(Text(change.OriginalForDisplay));
-        panel.Children.Add(new Expander { Header = Tr("元の記載"), Content = original, HorizontalAlignment = HorizontalAlignment.Stretch });
+        panel.Children.Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("元の記載"), Content = original, HorizontalAlignment = HorizontalAlignment.Stretch });
         if (RelatedChanges(change, classes ?? _model.Preferences.SelectedClasses) is { } related) panel.Children.Add(related);
         await Dialog(Tr("時間割変更"), panel);
     }
