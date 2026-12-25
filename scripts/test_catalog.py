@@ -39,7 +39,7 @@ def enforce(root, config, owners, base):
         print("対象検索:", group["title"], "=>", ", ".join(group["checks"]))
         print("対象検証:", " / ".join(group["commands"]))
     if affected:
-        print("既存ケースの十分性と実行結果を検証記録へ残す。必要な場合だけテストを更新する。")
+        print("既存ケースの十分性と実行結果をPRに書く。必要な場合だけテストを更新する。")
 
 
 def run(root, mode, query=None, base=None):
