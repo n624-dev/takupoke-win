@@ -127,7 +127,7 @@ public sealed partial class MainWindow
         warnings.Children.Add(IconButton(Tr("取得・解析の状況を確認"), "document", () => OpenPage("materials"), "schedule-material-warnings"));
         var warningTitle = Trf($"確認が必要な時間割ファイル（{stale.Length}件）");
         var header = Text(warningTitle); header.IsTextSelectionEnabled = false;
-        var expander = new Expander { Header = header, Content = warnings, HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = _expandedMaterialWarnings.Contains(_page) };
+        var expander = new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = header, Content = warnings, HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = _expandedMaterialWarnings.Contains(_page) };
         AutomationProperties.SetName(expander, warningTitle);
         var warningPage = _page;
         expander.Expanding += (_, _) => _expandedMaterialWarnings.Add(warningPage);
@@ -204,13 +204,13 @@ public sealed partial class MainWindow
             ScheduleDetailRow(Tr("クラス"), ClassNames(card.Classes)), ScheduleDetailRow(Tr("時限"), PeriodCaption(block.StartPeriod, block.EndPeriod)),
             ScheduleDetailRow(Tr("時刻"), time?.Display ?? Tr("未確認")), ScheduleDetailRow(Tr("教員"), ScheduleValue(names.DetailTeacher)),
             ScheduleDetailRow(Tr("教室"), ScheduleValue(names.DetailRoom)),
-            new Expander { Header = Tr("PDFの記載名"), Content = Text(Trf($"科目：{names.Subject}\n教員：{names.Teacher}\n教室：{names.Room}")) });
+            new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("PDFの記載名"), Content = Text(Trf($"科目：{names.Subject}\n教員：{names.Teacher}\n教室：{names.Room}")) });
         if (block.Content is NormalContent normal)
         {
-            panel.Children.Add(new Expander { Header = Tr("元のセルの記載"), Content = Text(normal.Lesson.SourceText) });
+            panel.Children.Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("元のセルの記載"), Content = Text(normal.Lesson.SourceText) });
             AddSyllabus(panel, names.DetailSubject, normal.Lesson.ClassName, day);
         }
-        if (block.Content is SpecialContent special) panel.Children.Add(new Expander { Header = Tr("元のセルの記載"), Content = Text(string.Join("\n", special.Lesson.Lines)) });
+        if (block.Content is SpecialContent special) panel.Children.Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("元のセルの記載"), Content = Text(string.Join("\n", special.Lesson.Lines)) });
         await Dialog(Tr("授業詳細"), panel);
     }
 }

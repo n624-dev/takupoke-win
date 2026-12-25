@@ -131,7 +131,7 @@ public sealed partial class MainWindow
         if (_model.Preferences.ChangeClasses.Any(cls => !parsedClasses.Contains(cls))) AddChange(Text(Tr("保存した対象クラスの一部は現在の資料にありません。選択は保持しています。")));
         if (_model.Preferences.ChangeClasses.Length > 0) AddChange(IconButton(Tr("時間割と同じクラスにする"), "people", () => _model.SavePreferencesAsync(current => current with { ChangeClasses = [] })));
         var changeCount = AddChangeRows(list, selected, start);
-        var changeList = new Expander { Header = Trf($"時間割変更（{changeCount}件）"), Content = list, HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = _changesExpanded };
+        var changeList = new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Trf($"時間割変更（{changeCount}件）"), Content = list, HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = _changesExpanded };
         AutomationProperties.SetAutomationId(changeList, "timetable-change-list");
         changeList.Expanding += (_, _) => _changesExpanded = true; changeList.Collapsed += (_, _) => _changesExpanded = false; Add(changeList);
     }

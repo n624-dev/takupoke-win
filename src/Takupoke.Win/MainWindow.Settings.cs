@@ -78,7 +78,7 @@ public sealed partial class MainWindow
             SettingsRow(Tr("このアプリについて"), () => OpenPage("about"), "settings-about")));
         var storage = Panel(Text(_model.Root));
         if (_model.RootMigrationMessage is { } migration) storage.Children.Add(Text(Tr(migration)));
-        Add(new Expander { Header = Tr("データの保存先"), Content = storage, HorizontalAlignment = HorizontalAlignment.Stretch });
+        Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("データの保存先"), Content = storage, HorizontalAlignment = HorizontalAlignment.Stretch });
     }
     private static TextBlock SettingsSectionTitle(string title)
     {

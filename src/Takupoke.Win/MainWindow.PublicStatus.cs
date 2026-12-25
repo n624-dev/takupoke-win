@@ -279,7 +279,7 @@ public sealed partial class MainWindow
         var heading = Text(title); heading.IsTextSelectionEnabled = false;
         var key = service + ":" + incident.StartedAt?.ToUnixTimeSeconds() + ":" + incident.Title;
         var header = Panel(heading, StatusLabel(state)); header.Spacing = 4; header.Padding = new Thickness(0, 8, 0, 8);
-        var report = new Expander { Header = header, Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = _expandedIncidents.Contains(key) };
+        var report = new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = header, Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = _expandedIncidents.Contains(key) };
         report.Expanding += (_, _) => _expandedIncidents.Add(key); report.Collapsed += (_, _) => _expandedIncidents.Remove(key);
         AutomationProperties.SetName(report, Trf($"{title}、{state.Title}"));
         return report;
