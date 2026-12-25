@@ -101,7 +101,7 @@ public sealed partial class MainWindow
             var shared = Panel(SettingsSectionTitle(Tr("共通の変更の適用先")), Text(ClassNames(others.Prepend(change).Select(item => item.DisplayClassName))));
             // The lesson that a change replaces can differ between the classes.
             foreach (var other in others)
-                shared.Children.Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Trf($"{ClassSelection.Display(other.DisplayClassName)}の適用内容"), HorizontalAlignment = HorizontalAlignment.Stretch,
+                shared.Children.Add(new Expander { Header = Trf($"{ClassSelection.Display(other.DisplayClassName)}の適用内容"), HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Panel([.. ComparisonSections(other)]) });
             panel.Children.Add(Card(shared));
         }
