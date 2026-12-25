@@ -182,6 +182,38 @@ public static partial class PdfScheduleParser
         return classCell.Top;
     }
 
+    /// <summary>
+    /// The table row of every class. The label can stand in one part of a divided cell: the blank parts belong to the
+    /// same class until a rule crosses every period column. Without this their lessons would disappear unnoticed.
+    /// </summary>
+    private static IReadOnlyList<PdfBox> ReturnRows(PdfPageLayout page, PdfGrid grid, IReadOnlyList<Run> classes, IReadOnlyList<PdfGlyph> periods)
+    {
+        var rows = classes.Select(run => grid.Box(run.Cx, run.Cy)).ToArray();
+        var rules = page.Lines.Where(l => l.Horizontal).ToArray();
+        // Rules at the class label, which can end a part of its cell.
+        IEnumerable<double> Edges(Run run) => rules.Where(l => l.X1 - 0.8 <= run.Cx && run.Cx <= l.X2 + 0.8).Select(l => l.Y1).Distinct().Order();
+        bool EndsRow(double y)
+        {
+            var reached = periods[0].Cx;
+            // Files interrupt a border at the thick lines between the days.
+            foreach (var rule in rules.Where(l => Math.Abs(l.Y1 - y) <= 0.5).OrderBy(l => l.X1))
+                if (rule.X1 <= reached + 2) reached = Math.Max(reached, rule.X2);
+            return reached >= periods[^1].Cx;
+        }
+        for (var index = 0; index < rows.Length - 1; index++)
+        {
+            var (upper, lower) = (rows[index], rows[index + 1]);
+            if (lower.Top - upper.Bottom < 2) continue;
+            var borders = Edges(classes[index]).Where(y => upper.Bottom - 0.5 <= y && y <= lower.Top + 0.5 && EndsRow(y)).ToArray();
+            if (borders.Length == 0) throw new PdfParseException("P14", 1);
+            rows[index] = upper with { Bottom = borders[0] }; rows[index + 1] = lower with { Top = borders[^1] };
+        }
+        // Below the last label only the parts of its own cell can follow.
+        var last = rows[^1];
+        if (!EndsRow(last.Bottom) && Edges(classes[^1]).Where(y => y > last.Bottom + 0.5 && EndsRow(y)).ToArray() is [var end, ..]) rows[^1] = last with { Bottom = end };
+        return rows;
+    }
+
     private static ParsedSpecialPage ReturnPage(PdfPageLayout page, int year, PdfTimes times, CancellationToken token)
     {
         var periods = PeriodHeader(page, "12345678", 5, 1); var headerY = periods[0].Cy; var step = periods[1].Cx - periods[0].Cx;
@@ -202,11 +234,11 @@ public static partial class PdfScheduleParser
         var classes = new HashSet<string>(); var lessons = new List<SpecialLesson>(); var grid = new PdfGrid(page);
         var contentTop = ReturnContentTop(page, classRuns[0], grid.Box(classRuns[0].Cx, classRuns[0].Cy), periods, token);
         var owners = ReturnGrades(grades, classRuns, page) ?? throw new PdfParseException("P15", 1);
-        foreach (var (run, grade) in classRuns.Zip(owners))
+        var rows = ReturnRows(page, grid, classRuns, periods);
+        foreach (var (run, grade, row) in classRuns.Zip(owners, rows))
         {
             var name = grade.Text == "AI" ? "AI_" + run.Text : grade.Text + "_" + run.Text;
             if (!classes.Add(name)) throw new PdfParseException("P16", 1);
-            var row = grid.Box(run.Cx, run.Cy);
             for (var dayIndex = 0; dayIndex < dates.Length; dayIndex++)
             {
                 var dayTimes = dayIndex == 0 ? times : ordinary; var day = dates[dayIndex].Day!.Value;

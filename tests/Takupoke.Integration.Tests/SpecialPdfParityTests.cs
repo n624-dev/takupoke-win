@@ -187,6 +187,36 @@ public sealed class SpecialPdfParityTests
             Assert.All(pair, l => Assert.Equal(date == "2026-04-01" ? new("10:30", "11:50") : new TimeRange("12:50", "14:20"), result.TimeFor(l)));
         }
     }
+    /// <summary>Divides the class cell of 5_ES and its first period. The label stays in the upper or the lower part.</summary>
+    private static PdfPageLayout DividedClassCell(bool labelBelow, bool complete = true)
+    {
+        var page = ReturnPage(); static double Moved(double y) => y >= 470 ? y + 25 : y;
+        var glyphs = page.Glyphs.Select(g => g with { Y = labelBelow && g.X >= 110 && g.Y == 457 ? g.Y + 25 : Moved(g.Y) });
+        var border = labelBelow ? 445 : 495;
+        // Real files interrupt the border between two days.
+        var lines = page.Lines.Select(l => l with { Y1 = Moved(l.Y1), Y2 = Moved(l.Y2) }).SelectMany(l => l.Horizontal && l.Y1 == border
+            ? new[] { l with { X2 = 459.5 }, l with { X1 = complete ? 460.5 : 500 } } : [l]).Append(new(110, 470, 180, 470));
+        var b = new Builder(false, 4); b.Write("架空上段科目", 142, 450, 3); b.Write("架空下段科目", 142, 475, 3);
+        return page with { Glyphs = [.. glyphs, .. b.Glyphs], Lines = [.. lines] };
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BlankPartOfADividedClassCellBelongsToTheSameClass(bool labelBelow)
+    {
+        var plain = PdfScheduleParser.Special([ReturnPage()], MaterialKind.ExamReturn);
+        var result = PdfScheduleParser.Special([DividedClassCell(labelBelow)], MaterialKind.ExamReturn);
+        var added = result.Lessons.Where(l => l.Names.Subject is "架空上段科目" or "架空下段科目").ToArray();
+        Assert.Equal(["架空上段科目", "架空下段科目"], added.Select(l => l.Names.Subject));
+        Assert.All(added, l => Assert.Equal(("2026-04-01", "5_ES", 1), (l.Date, l.ClassName, l.Period)));
+        Assert.Equal(plain.Lessons.Count + 2, result.Lessons.Count);
+        Assert.Equal(17, result.CoveredClasses.Count); Assert.True(result.ValidScopes());
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BlankClassCellWithoutACompleteBorderIsRefused(bool labelBelow) => Assert.Equal("P14",
+        Assert.Throws<PdfParseException>(() => PdfScheduleParser.Special([DividedClassCell(labelBelow, complete: false)], MaterialKind.ExamReturn)).Stage);
     [Fact]
     public void MissingSpecialTimeCannotBeReplacedByOrdinaryTime()
     {
