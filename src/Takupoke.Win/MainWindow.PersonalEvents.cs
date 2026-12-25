@@ -262,6 +262,11 @@ public sealed partial class MainWindow
             SettingsDescription(Trf($"自分のカレンダーの予定を時間割に重ねて表示します。{PersonalNote}オフにすると、読み取った予定をこのPCから削除します。")))));
         if (!settings.Enabled) return;
 
+        Add(SettingsSectionTitle(Tr("表示する場所")));
+        Add(Card(Panel(PersonalToggle(Tr("時間割に重ねる"), settings.ShowsInTimetable, "personal-timetable", (current, value) => current with { ShowsInTimetable = value }),
+            SettingsDescription(Tr("オフにすると、終日の予定と開始時刻だけを日付の下に表示します。")),
+            PersonalToggle(Tr("ホームに今日の予定を表示"), settings.ShowsOnHome, "personal-home", (current, value) => current with { ShowsOnHome = value }))));
+
         Add(SettingsSectionTitle(Tr("カレンダー")));
         if (settings.Calendars.Count > 0)
             Add(SettingsGroup(settings.Calendars.Select(calendar =>
@@ -287,10 +292,7 @@ public sealed partial class MainWindow
         var style = PreferenceControl(Identified(new ComboBox { ItemsSource = new[] { Tr("枠と名前"), Tr("塗りつぶし") }, SelectedIndex = (int)settings.ExactStyle }, "personal-exact-style"));
         style.SelectionChanged += async (_, _) =>
         { if (style.IsLoaded && style.SelectedIndex is 0 or 1) await _model.SavePersonalCalendarsAsync(current => current with { ExactStyle = (PersonalEventExactStyle)style.SelectedIndex }); };
-        Add(Card(Panel(PersonalToggle(Tr("時間割に重ねる"), settings.ShowsInTimetable, "personal-timetable", (current, value) => current with { ShowsInTimetable = value }),
-            SettingsDescription(Tr("オフにすると、終日の予定と開始時刻だけを日付の下に表示します。")),
-            PersonalToggle(Tr("ホームに今日の予定を表示"), settings.ShowsOnHome, "personal-home", (current, value) => current with { ShowsOnHome = value }),
-            SettingField(Tr("授業とぴったりの予定"), style), SettingsDescription(Tr("授業の始まりから終わりまでと同じ時刻の予定の表示です。")))));
+        Add(Card(Panel(SettingField(Tr("授業とぴったりの予定"), style), SettingsDescription(Tr("授業の始まりから終わりまでと同じ時刻の予定の表示です。")))));
     }
     private async Task AddPersonalFile()
     {

@@ -198,7 +198,9 @@ public sealed partial class MainWindow
                 var state = _model.EventsSource(savedYear) is not { } source ? Tr("元PDFの更新状況は未確認です。") : source.Message
                     + (source is { LastSuccessfulMessage: { } previous, LastSuccessAt: { } at } && previous != source.Message ? Trf($"\n最終成功の結果：{previous}（{DisplayDateTime(at)}）") : "");
                 if (!_model.ChecksEventsAutomatically(savedYear)) state += Tr("\nこの年度の自動確認は終了しました。必要なときは上の「選んだ年度の行事を取得」で更新できます。");
-                Add(Card(Panel(SettingsSectionTitle(Trf($"{savedYear}年度の元PDF確認")), SettingsDescription(state))));
+                var check = Panel(SettingsSectionTitle(Trf($"{savedYear}年度の元PDF確認")), SettingsDescription(state));
+                if (_model.EventsSource(savedYear) is { } shown && (shown.UpdateWaiting || shown.ComparisonEnded)) check.Children.Add(EventsSourceLink(shown));
+                Add(Card(check));
             }
         }
     }

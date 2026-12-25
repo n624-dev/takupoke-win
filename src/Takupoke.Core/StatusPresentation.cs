@@ -10,8 +10,9 @@ public sealed record EventSourcePresentation(string Message, string? Warning, st
     DateTimeOffset? LastSuccessAt, DateTimeOffset? ReceivedAt, EventSourceEvidence Evidence,
     bool UpdateWaiting = false, Uri? OfficialSource = null)
 {
-    public static Uri? OfficialSourceFor(int year) =>
-        year == 2026 ? new("https://www.kagawa-nct.ac.jp/school_affairs/event/calender.pdf") : null;
+    /// <summary>Null until an answer about the saved events was received. An ended comparison also applies to later events of its year.</summary>
+    public EventSourceLink? SourceLink { get; init; }
+    public bool ComparisonEnded => SourceLink is { Ended: true };
 }
 
 /// <summary>Evidence shown to the user, independent of the color or page presenting it.</summary>

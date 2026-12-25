@@ -147,6 +147,7 @@ internal static partial class Program
         Wait(() => Identified("personal-calendar-").Any(row => row.Current.Name.Contains("架空カレンダー", StringComparison.Ordinal)), "the picked calendar file is registered");
         Require(!IsChecked("personal-home"), "Home does not show personal events unless the user wants it.");
         Toggle("personal-home"); Wait(() => Find("personal-home")?.Current.IsEnabled == true && Checked(WaitElement("personal-home")), "Home may show personal events");
+        RequireOrder("Personal events", "personal-enabled", "personal-timetable", "personal-calendar-", "personal-exact-style");
         Capture("New-personal");
         Invoke("personal-add-address"); Wait(() => Find("page-personal-add") is not null, "a calendar can be added by address");
         Enter("personal-address", "http://calendar.invalid/fictional.ics"); Invoke("personal-add");
@@ -208,7 +209,11 @@ internal static partial class Program
         foreach (var year in Enumerable.Range(0, 14).Select(monday.AddDays).GroupBy(day => day.SchoolYear()))
         {
             var rows = year.Select(day => new Takupoke.Infrastructure.Api.EventRow(day.Iso(), day.Iso(), day.SchoolWeekday() == 3 ? "架空休業日" : "架空行事", day.SchoolWeekday() == 3 ? "授業なし" : "行事")).ToArray();
-            new PublicEventsStore(root).SaveAsync(new(DateTimeOffset.UtcNow, new("v1", year.Key, new string('a', 64), null, rows), "\"fake-events\"")).GetAwaiter().GetResult();
+            var saved = new Takupoke.Infrastructure.Api.SavedEvents(DateTimeOffset.UtcNow, new("v1", year.Key, new string('a', 64), null, rows), "\"fake-events\"", "sha256-" + new string('b', 64));
+            new PublicEventsStore(root).SaveAsync(saved).GetAwaiter().GetResult();
+            // The server no longer compares these years with a PDF.
+            new PublicEventsStore(root).SaveSourceStatusAsync(new(DateTimeOffset.UtcNow, new("v1", year.Key, saved.DataVersion!, new string('a', 64), "unknown", null, null, null, null, false, true)
+                { SourceLink = EventSourceLink.None }, Takupoke.Infrastructure.Api.EventSourceTarget.From(saved))).GetAwaiter().GetResult();
         }
         Start(executable); Navigate("timetable");
         var lines = Read(() => Identified("timetable-week-events-") is { Length: 7 } found ? found.Select(line => line.Current.Name).ToArray() : null, "every day with an event has one line");
@@ -220,6 +225,9 @@ internal static partial class Program
         ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).SetScrollPercent(ScrollPattern.NoScroll, 100);
         Wait(() => ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticalScrollPercent > 95, "the page scrolls to the events");
         Capture("New-timetable-events-lines");
+        OpenSetting("events");
+        Wait(() => Find("events-no-source-link") is not null && Shows("この年度の元PDFへのリンクはありません。"), "a year without a comparison says that there is no link");
+        Require(Find("events-source-link") is null, "No other year's PDF is offered instead."); Capture("New-events-no-link");
     }
 
     private static void CheckEnglish(string executable)

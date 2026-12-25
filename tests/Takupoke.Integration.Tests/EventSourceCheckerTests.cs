@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using Takupoke.Core;
 using Takupoke.Infrastructure.Api;
 using Takupoke.Infrastructure.Storage;
 using Xunit;
@@ -77,6 +78,52 @@ public sealed class EventSourceCheckerTests
         Assert.True(observation.IsUpdateWaiting(Events()));
         Assert.StartsWith("更新待ち", observation.Warning(Events(), f.Clock.Now));
         Assert.False(observation.IsUpdateWaiting(Events(version: "sha256-" + new string('c', 64))));
+    }
+    [Fact]
+    public async Task AnEndedComparisonStopsTheWaitAndOffersNoLinkUntilItStartsAgain()
+    {
+        using var f = new Fixture(); var checker = f.Checker;
+        const string link = "https://www.kagawa-nct.ac.jp/fictional/2032.pdf";
+        f.Handler.Status = Matched() with { Status = "source_differs", LastSuccessfulStatus = "source_differs", SourceLink = new(link, false) };
+        var waiting = (await checker.CheckAsync(Events())).Present(Events(), false, f.Clock.Now);
+        Assert.True(waiting.UpdateWaiting); Assert.Equal(link, waiting.OfficialSource?.AbsoluteUri);
+        f.Handler.Status = Matched() with { Status = "unknown", LastSuccessfulStatus = null, LastSuccessAt = null, Stale = true, SourceLink = EventSourceLink.None };
+        Assert.Contains("\"sourceUrl\":null", System.Text.Encoding.UTF8.GetString(DataCodec.Encode(f.Handler.Status)));
+        await checker.CheckAsync(Events(), force: true);
+        // Another launch reads the ended comparison back, long after the last successful check.
+        f.Clock.Now += TimeSpan.FromHours(11); var calls = f.Handler.Calls;
+        var ended = await f.Checker.CheckAsync(Events()); Assert.Equal(calls, f.Handler.Calls);
+        foreach (var events in new[] { Events(), Events(version: "sha256-" + new string('c', 64)) })
+        {
+            var shown = ended.Present(events, false, f.Clock.Now + TimeSpan.FromDays(10));
+            Assert.True(shown.ComparisonEnded); Assert.False(shown.UpdateWaiting); Assert.Null(shown.Warning); Assert.Null(shown.OfficialSource);
+            Assert.False(ended.IsUpdateWaiting(events)); Assert.Null(ended.Warning(events, f.Clock.Now));
+        }
+        Assert.Contains("照合を行っていません", ended.Description(Events(), f.Clock.Now));
+        f.Clock.Now += TimeSpan.FromHours(1); f.Handler.Status = Matched() with { SourceLink = new(link, false) };
+        Assert.False((await f.Checker.CheckAsync(Events())).Present(Events(), false, f.Clock.Now).ComparisonEnded);
+    }
+    [Theory]
+    [InlineData("https://www.kagawa-nct.ac.jp/fictional/2032.pdf", true)]
+    [InlineData("HTTPS://WWW.kagawa-nct.ac.jp:443/a.pdf", true)]
+    [InlineData("http://www.kagawa-nct.ac.jp/a.pdf", false)]
+    [InlineData("https://example.invalid/a.pdf", false)]
+    [InlineData("https://kagawa-nct.ac.jp.example.invalid/a.pdf", false)]
+    [InlineData("https://www.kagawa-nct.ac.jp@example.invalid/a.pdf", false)]
+    [InlineData("https://user@www.kagawa-nct.ac.jp/a.pdf", false)]
+    [InlineData("https://@www.kagawa-nct.ac.jp/a.pdf", false)]
+    [InlineData("https://www.kagawa-nct.ac.jp:8443/a.pdf", false)]
+    [InlineData("https://www.kagawa-nct.ac.jp\\@example.invalid/a.pdf", false)]
+    [InlineData("https://www.kagawa-nct.ac.jp/架空.pdf", false)]
+    [InlineData("https:www.kagawa-nct.ac.jp/a.pdf", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("/a.pdf", false)]
+    [InlineData("", false)]
+    public void OnlyTheSchoolsOwnAddressIsOpened(string address, bool opened)
+    {
+        // The built-in address stands in only where the server sent none; no year borrows another year's.
+        Assert.Equal(opened, new EventSourceLink(address, false).For(2026) is not null);
+        Assert.NotNull(EventSourceLink.Unspecified.For(2026)); Assert.Null(EventSourceLink.Unspecified.For(2032)); Assert.Null(EventSourceLink.None.For(2026));
     }
     [Fact]
     public async Task VersionHashAndYearMustMatchBeforeAnObservationCanApply()

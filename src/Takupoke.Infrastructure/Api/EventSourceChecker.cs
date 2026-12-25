@@ -9,6 +9,10 @@ public sealed record EventSourceStatus(string Version, int SchoolYear, string Da
     [property: System.Text.Json.Serialization.JsonRequired] bool Checking,
     [property: System.Text.Json.Serialization.JsonRequired] bool Stale)
 {
+    [System.Text.Json.Serialization.JsonPropertyName("sourceUrl")]
+    [System.Text.Json.Serialization.JsonConverter(typeof(EventSourceLinkConverter))]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public EventSourceLink SourceLink { get; init; }
     public static bool ValidDataVersion(string? value) => value is { Length: 71 } &&
         value.StartsWith("sha256-", StringComparison.Ordinal) && ApiPayloads.HexDigest(value[7..]);
     public EventSourceStatus Validated(int year)
@@ -24,6 +28,20 @@ public sealed record EventSourceStatus(string Version, int SchoolYear, string Da
     }
     public bool Matches(SavedEvents saved) => SchoolYear == saved.Payload.SchoolYear &&
         AdoptedSourcePdfSha256 == saved.Payload.SourcePdfSha256 && DataVersion == saved.DataVersion;
+}
+
+/// <summary>A missing address and null have different meanings, so null is read here and a missing one stays unspecified.</summary>
+internal sealed class EventSourceLinkConverter : System.Text.Json.Serialization.JsonConverter<EventSourceLink>
+{
+    public override bool HandleNull => true;
+    public override EventSourceLink Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options) => reader.TokenType switch
+    {
+        System.Text.Json.JsonTokenType.Null => EventSourceLink.None,
+        System.Text.Json.JsonTokenType.String => new(reader.GetString(), false),
+        _ => throw new System.Text.Json.JsonException()
+    };
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, EventSourceLink value, System.Text.Json.JsonSerializerOptions options)
+    { if (value.Ended) writer.WriteNullValue(); else writer.WriteStringValue(value.Address); }
 }
 
 public sealed record EventSourceTarget(int Year, string Hash, string? Version, string? Format = null)
@@ -63,6 +81,10 @@ public sealed record EventSourceObservation(SavedEventSourceStatus? Saved, bool 
     public EventSourcePresentation Present(SavedEvents events, bool checking, DateTimeOffset now)
     {
         var saved = Saved?.Response.Matches(events) == true ? Saved : null;
+        // New events for the same year do not bring the ended comparison or its link back.
+        var ended = ComparisonEnded(events);
+        if (ended && saved is not null)
+            return new(Failed ? Tr("元PDFの更新状況を確認できませんでした。") : EndedMessage, null, null, null, saved.ReceivedAt, EventSourceEvidence.Unknown) { SourceLink = EventSourceLink.None };
         var successful = saved?.Successful;
         var success = successful?.LastSuccessAt is { } at && at <= now ? at : (DateTimeOffset?)null;
         var differs = saved is not null && successful?.LastSuccessfulStatus == "source_differs" && successful.LastSuccessAt <= saved.ReceivedAt;
@@ -72,8 +94,8 @@ public sealed record EventSourceObservation(SavedEventSourceStatus? Saved, bool 
         var failed = Tr("元PDFの更新状況を確認できませんでした。");
         if (saved is null)
             return new(Failed ? failed : Saved is not null ? Tr("APIと保存済み行事の配信版が一致しないため、更新状況は未確認です。")
-                : checking ? Tr("元PDFの更新状況を確認中です。") : Tr("元PDFの更新状況は未確認です。"), warning, null, null, null,
-                checking && !Failed ? EventSourceEvidence.Checking : EventSourceEvidence.Unknown);
+                : checking ? Tr("元PDFの更新状況を確認中です。") : Tr("元PDFの更新状況は未確認です。"), ended ? null : warning, null, null, null,
+                checking && !Failed ? EventSourceEvidence.Checking : EventSourceEvidence.Unknown) { SourceLink = ended ? EventSourceLink.None : null };
         var value = saved.Response; var fresh = saved.IsFresh(now);
         var old = value.Stale || !fresh || success is not { } confirmed || now - confirmed >= TimeSpan.FromHours(24);
         var message = Failed ? failed
@@ -89,8 +111,10 @@ public sealed record EventSourceObservation(SavedEventSourceStatus? Saved, bool 
             : value.Status == "matched" ? EventSourceEvidence.Matched
             : value.Status == "source_differs" ? EventSourceEvidence.Differs : EventSourceEvidence.Unknown;
         return new(message, warning, success is null ? null : Describe(successful!.LastSuccessfulStatus!), success, saved.ReceivedAt, evidence,
-            successful?.LastSuccessfulStatus == "source_differs" && warning is not null, EventSourcePresentation.OfficialSourceFor(value.SchoolYear));
+            successful?.LastSuccessfulStatus == "source_differs" && warning is not null, value.SourceLink.For(value.SchoolYear)) { SourceLink = value.SourceLink };
     }
+    private static string EndedMessage => Tr("この年度は、学校の元PDFとの照合を行っていません。保存済みの行事を表示しています。");
+    private bool ComparisonEnded(SavedEvents events) => Saved?.Response is { SourceLink.Ended: true } response && response.SchoolYear == events.Payload.SchoolYear;
     private static string Describe(string status) => status == "matched" ? Tr("学校の元PDFと配信データの内容は一致しています。")
         : Tr("学校の元PDFと配信データに差異があるため、配信元の更新待ちです。端末で再取得しても解消しません。");
 
@@ -115,6 +139,7 @@ public sealed record EventSourceObservation(SavedEventSourceStatus? Saved, bool 
     {
         if (Saved is null) return Failed ? Tr("元PDFの状態APIに接続できませんでした。保存済み行事は表示しています。") : Tr("元PDFの更新状況は未確認です。");
         var response = Saved.Response;
+        if (ComparisonEnded(events)) return null;
         if (!response.Matches(events)) return Tr("APIと保存済み行事の年度・元PDF・配信版が一致しません。学校行事を更新してください。");
         if (IsUpdateWaiting(events)) return Tr("更新待ち。学校の元PDFと採用原本に差異があり、保存済みの行事を表示しています。");
         if (Failed) return Tr("元PDFの状態APIを確認できませんでした。前回の成功結果と保存済み行事は保持しています。");
@@ -130,7 +155,7 @@ public sealed record EventSourceObservation(SavedEventSourceStatus? Saved, bool 
     }
     public string Description(SavedEvents events, DateTimeOffset now)
     {
-        var text = Warning(events, now) ?? Tr("元PDFの本文は登録元と一致しています。");
+        var text = Warning(events, now) ?? (ComparisonEnded(events) ? EndedMessage : Tr("元PDFの本文は登録元と一致しています。"));
         if (Saved?.Response.Matches(events) == true && Saved.Successful is { LastSuccessAt: { } at } success)
             text += Trf($" 最終成功の結果：{(success.LastSuccessfulStatus == "matched" ? Tr("登録元と一致") : Tr("元PDFに差異あり"))}。最終成功確認：{DateText.DateTime(at)}（日本時間）。");
         return text;
@@ -163,7 +188,8 @@ public sealed class EventSourceChecker(ApiClient api, PublicEventsStore store, T
             {
                 var response = await api.DownloadEventSourceStatusAsync(year, saved.Payload.IdentifiedEvents is not null, token);
                 var prior = previous?.Successful;
-                if (prior is null || prior.SchoolYear != response.SchoolYear || prior.AdoptedSourcePdfSha256 != response.AdoptedSourcePdfSha256
+                // A comparison that ended must not keep reporting the last difference it found.
+                if (prior is null || response.SourceLink.Ended || prior.SchoolYear != response.SchoolYear || prior.AdoptedSourcePdfSha256 != response.AdoptedSourcePdfSha256
                     || prior.DataVersion != response.DataVersion || response.LastSuccessAt >= prior.LastSuccessAt) prior = null;
                 var result = new SavedEventSourceStatus(_clock.GetUtcNow(), response, EventSourceTarget.From(saved), prior);
                 await store.SaveSourceStatusAsync(result, token);

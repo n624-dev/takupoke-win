@@ -187,12 +187,17 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>The year's own PDF on the school's site, or a line that says there is none. Another year's PDF is never offered in its place.</summary>
+    private static UIElement EventsSourceLink(EventSourcePresentation source) => source.OfficialSource is { } original
+        ? Identified(new HyperlinkButton { Content = Tr("学校の元PDFを見る"), NavigateUri = original }, "events-source-link")
+        : Identified(SettingsDescription(Tr("この年度の元PDFへのリンクはありません。")), "events-no-source-link");
+
     private void BuildEventsStatus()
     {
         TitleText(Tr("学校行事の確認状況"), "page-status-events"); BackToStatus();
         var year = _model.Today.SchoolYear(); var source = _model.EventsSource(year);
         var current = Panel(StatusField(Tr("学校行事"), _model.EventsStatus(year), "status-events-detail", Trf($"{year}年度")));
-        if (source is { UpdateWaiting: true, OfficialSource: { } original }) current.Children.Add(new HyperlinkButton { Content = Tr("学校の元PDFを見る"), NavigateUri = original });
+        if (source is { UpdateWaiting: true } or { ComparisonEnded: true }) current.Children.Add(EventsSourceLink(source));
         Add(Card(current));
         if (_model.EventRecords.TryGetValue(year, out var saved))
             Add(Card(Panel(SettingsSectionTitle(Tr("日時")), DataField(Tr("行事データの更新確認"), DisplayDateTime(saved.FetchedAt)))));

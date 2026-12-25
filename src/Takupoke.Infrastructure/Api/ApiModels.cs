@@ -22,10 +22,23 @@ public sealed record SavedMapping(string Revision, string Version, int SchemaVer
     string ArchiveSha256, string PublishedAt, DateTimeOffset FetchedAt, MappingRules Rules);
 public sealed record SavedTimes(string Revision, DateTimeOffset FetchedAt, ScheduleTimes Data);
 public sealed record SavedSyllabus(string Revision, DateTimeOffset FetchedAt, SyllabusData Data);
-public sealed record EventRow(string StartDate, string EndDate, string Title, string Tag);
+public sealed record EventRow(string StartDate, string EndDate, string Title, string Tag)
+{
+    /// <summary>Carried over from the v2 event this date range belongs to; v1 has no such field.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TimetableInstruction? Timetable { get; init; }
+}
+/// <summary>How the timetable changes on the event's dates, separate from the event's title. Only a weekday is known. Any other instruction
+/// makes the whole response invalid, so that the previously saved events stay in use instead of a guess.</summary>
+public sealed record TimetableInstruction(string Type, int? Weekday)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? ReplacementWeekday => Type == "weekday" && Weekday is >= 1 and <= 5 ? Weekday : null;
+}
 public sealed record EventDates(string StartDate, string EndDate);
 /// <summary>An event of format v2: one stable ID for all of its separate date ranges.</summary>
-public sealed record IdentifiedEvent(string EventId, string Title, string Tag, IReadOnlyList<EventDates> Ranges);
+public sealed record IdentifiedEvent(string EventId, string Title, string Tag, IReadOnlyList<EventDates> Ranges,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] TimetableInstruction? Timetable = null);
 /// <summary>Published events. v2 adds event IDs; <see cref="Events"/> always lists one row per date range.</summary>
 [System.Text.Json.Serialization.JsonConverter(typeof(EventsPayloadConverter))]
 public sealed record EventsPayload(string Version, int SchoolYear, string SourcePdfSha256, string? SourcePdfETag, IReadOnlyList<EventRow> Events)
@@ -34,13 +47,15 @@ public sealed record EventsPayload(string Version, int SchoolYear, string Source
     public IReadOnlyList<IdentifiedEvent>? IdentifiedEvents { get; private init; }
     public static EventsPayload WithIds(int schoolYear, string sourcePdfSha256, string? sourcePdfETag, IReadOnlyList<IdentifiedEvent> events) =>
         new(Identified, schoolYear, sourcePdfSha256, sourcePdfETag, events is null ? null! : events.SelectMany(e => e?.Ranges is null ? []
-            : e.Ranges.Select(r => r is null ? null! : new EventRow(r.StartDate, r.EndDate, e.Title, e.Tag))).ToArray()) { IdentifiedEvents = events };
+            : e.Ranges.Select(r => r is null ? null! : new EventRow(r.StartDate, r.EndDate, e.Title, e.Tag) { Timetable = e.Timetable })).ToArray()) { IdentifiedEvents = events };
     public static IReadOnlySet<string> Tags { get; } = new HashSet<string>
     { "授業なし", "曜日振替", "補講日", "行事（授業なし）", "行事（授業あり）", "行事", "行事（時間割変更）", "テスト", "テスト返却", "行事メモ" };
     private static int? OverrideDay(string value) => value.Trim() switch
     { "月曜日授業" => 1, "火曜日授業" => 2, "水曜日授業" => 3, "木曜日授業" => 4, "金曜日授業" => 5, _ => null };
-    private static bool ValidTitle(string? title, string? tag) => !string.IsNullOrWhiteSpace(title) && title.Length <= 200
-        && tag is not null && Tags.Contains(tag) && (tag != "曜日振替" || OverrideDay(title) is not null);
+    /// <summary>The instruction decides when there is one, even an unusable one. The title is read only for events without it.</summary>
+    private static int? ReplacementWeekday(string title, TimetableInstruction? timetable) => timetable is null ? OverrideDay(title) : timetable.ReplacementWeekday;
+    private static bool ValidContent(string? title, string? tag, TimetableInstruction? timetable) => !string.IsNullOrWhiteSpace(title) && title.Length <= 200
+        && tag is not null && Tags.Contains(tag) && (tag == "曜日振替" ? ReplacementWeekday(title, timetable) is not null : timetable is null);
     public EventsPayload Validated(int requestedYear)
     {
         if (Version is not ("v1" or Identified) || (Version == Identified) != (IdentifiedEvents is not null)
@@ -48,13 +63,13 @@ public sealed record EventsPayload(string Version, int SchoolYear, string Source
             || SourcePdfETag is not null && !ApiPayloads.SourceETag(SourcePdfETag) || Events is null || Events.Count > 2000
             || Version == "v1" && Events.Count == 0) throw new ApiException(ApiFailure.InvalidResponse);
         if (IdentifiedEvents is { } identified && (identified.Count > 2000 || identified.Any(e => e is null || !CountdownEventReference.ValidEventId(e.EventId)
-                || !ValidTitle(e.Title, e.Tag) || e.Ranges is not { Count: > 0 } || e.Ranges.Any(r => r is null)
+                || !ValidContent(e.Title, e.Tag, e.Timetable) || e.Ranges is not { Count: > 0 } || e.Ranges.Any(r => r is null)
                 || e.Ranges.Zip(e.Ranges.Skip(1)).Any(pair => string.CompareOrdinal(pair.First.EndDate, pair.Second.StartDate) >= 0))
             || identified.Select(e => e.EventId).Distinct().Count() != identified.Count)) throw new ApiException(ApiFailure.InvalidResponse);
         foreach (var row in Events)
             if (row is null || !SchoolDate.TryParse(row.StartDate, out var start) || !SchoolDate.TryParse(row.EndDate, out var end)
                 || start < new DateOnly(SchoolYear, 4, 1) || start > end || end > new DateOnly(SchoolYear + 1, 3, 31)
-                || !ValidTitle(row.Title, row.Tag)) throw new ApiException(ApiFailure.InvalidResponse);
+                || !ValidContent(row.Title, row.Tag, row.Timetable)) throw new ApiException(ApiFailure.InvalidResponse);
         return this;
     }
     /// <summary>The events a countdown can follow. Call only on a validated payload.</summary>
@@ -65,7 +80,7 @@ public sealed record EventsPayload(string Version, int SchoolYear, string Source
         row.EndDate == row.StartDate ? null : row.EndDate, row.Tag switch
         { "授業なし" => EventClassification.NoClass, "曜日振替" => EventClassification.WeekdayOverride,
             "補講日" => EventClassification.Supplementary, "行事（授業なし）" => EventClassification.SchoolEventNoClass, _ => EventClassification.None },
-        OverrideDay(row.Title))).ToArray();
+        row.Tag == "曜日振替" ? ReplacementWeekday(row.Title, row.Timetable) : null)).ToArray();
 }
 public sealed record SavedEvents(DateTimeOffset FetchedAt, EventsPayload Payload, string? ApiETag, string? ResponseDataVersion = null)
 {

@@ -28,7 +28,7 @@ CIはpushのbefore、PRのbase、手動実行ではHEADの親を比較する。
 | [時間割変更・曜日・行除外・原文保持](test-catalog/xlsx.md) | 53 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [原本取得・更新・保存・監視](test-catalog/material.md) | 73 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [暗号化DB・原子保存・設定・年度期限](test-catalog/storage.md) | 71 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [API・年度別行事・更新失敗](test-catalog/api.md) | 62 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [API・年度別行事・更新失敗](test-catalog/api.md) | 64 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [OIDC・実認証・取消](test-catalog/auth.md) | 7 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [リンク・検索・名称対応](test-catalog/links.md) | 22 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [シラバス・学科・科目の照合](test-catalog/syllabus.md) | 3 | Linux／Windows .NET（WinUI操作はWindows限定） |
@@ -40,7 +40,7 @@ CIはpushのbefore、PRのbase、手動実行ではHEADの親を比較する。
 | [時間割・授業名・時刻・日付](test-catalog/timetable.md) | 52 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [Strict PDF・文字・罫線・試験・返却](test-catalog/pdf.md) | 58 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [PDFの復旧・原文検証・採用](test-catalog/pdf-recovery.md) | 14 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [固定iOS参照・独立期待値](test-catalog/parity.md) | 36 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [固定iOS参照・独立期待値](test-catalog/parity.md) | 37 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [WinUI画面・行選択・表示領域・実操作・再起動](test-catalog/app-ui.md) | 55 | Windows WinUI x64。Linuxクロスビルドは操作成功に数えない |
 | [配布パッケージ・ライセンス・公開情報](test-catalog/release.md) | 22 | Linux Python／Windows包装・導入検証 |
 | [テスト一覧・対象検索・宣言整合性・CI接続](test-catalog/test-catalog.md) | 14 | Linux Python（隔離Gitリポジトリ） |

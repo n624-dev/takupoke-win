@@ -16,7 +16,7 @@ public sealed class EventEvidenceParityTests
     private static void Same(JsonNode? expected, EventSourcePresentation? actual, string context)
     {
         var value = actual is null ? null : JsonSerializer.SerializeToNode(new { message = actual.Message, warning = actual.Warning, lastMessage = actual.LastSuccessfulMessage,
-            lastAt = actual.LastSuccessAt?.ToUnixTimeSeconds(), evidence = actual.Evidence.ToString().ToLowerInvariant(), waiting = actual.UpdateWaiting, official = actual.OfficialSource?.AbsoluteUri }, Web);
+            lastAt = actual.LastSuccessAt?.ToUnixTimeSeconds(), evidence = actual.Evidence.ToString().ToLowerInvariant(), waiting = actual.UpdateWaiting, official = actual.OfficialSource?.AbsoluteUri, ended = actual.ComparisonEnded }, Web);
         Assert.True(JsonNode.DeepEquals(expected, value), $"{context}\nSwift {expected?.ToJsonString()}\nC# {value?.ToJsonString()}");
     }
 
@@ -32,6 +32,26 @@ public sealed class EventEvidenceParityTests
             var status = response is null ? null : new SavedEventSourceStatus(At(row["received"])!.Value, response, EventSourceTarget.From(saved), row["previous"]?.Deserialize<EventSourceStatus>(Web));
             var observation = new EventSourceObservation(status, row["failed"]!.GetValue<bool>(), FirstFailureAt: At(row["first"]));
             Same(row["expected"], observation.Present(saved, row["checking"]!.GetValue<bool>(), Now), row.ToJsonString());
+        }
+    }
+
+    [Fact]
+    public void TheWeekdayInstructionIsUsedAndRefusedLikeSwift()
+    {
+        var rows = Reference["instructions"]!.AsArray(); Assert.Contains(rows, row => row!["weekdays"] is null); Assert.Contains(rows, row => row!["weekdays"] is not null);
+        foreach (var row in rows)
+        {
+            var body = Encoding.UTF8.GetBytes(row!["body"]!.ToJsonString()); int?[]? actual = null;
+            try
+            {
+                var payload = ApiPayloads.Events(body, 2032);
+                actual = payload.Project().Select(value => value.ScheduleDay).ToArray();
+                // The saved copy is encoded again, so the instruction must survive that.
+                Assert.Equal(payload.Project(), Takupoke.Infrastructure.Storage.DataCodec.Decode<EventsPayload>(Takupoke.Infrastructure.Storage.DataCodec.Encode(payload)).Validated(2032).Project());
+            }
+            // The client reports both as an invalid response.
+            catch (Exception error) when (error is JsonException || error is ApiException { Failure: ApiFailure.InvalidResponse }) { }
+            Assert.True(JsonNode.DeepEquals(row["weekdays"], JsonSerializer.SerializeToNode(actual)), row.ToJsonString());
         }
     }
 
@@ -53,6 +73,8 @@ public sealed class EventEvidenceParityTests
                     "result" => new("架空の結果", null, null, At(step["deviceAt"]), null, EventSourceEvidence.Unknown),
                     _ => null
                 };
+                if (device is not null) device = device with { SourceLink = step["link"]!.GetValue<string>() switch
+                { "unspecified" => EventSourceLink.Unspecified, "ended" => EventSourceLink.None, _ => new("https://www.kagawa-nct.ac.jp/fictional/a.pdf", false) } };
                 // What another launch reads back from the file.
                 var restored = new EventPublisherStatus();
                 restored.Restore(Takupoke.Infrastructure.Storage.DataCodec.Decode<PublicEventObservation?[]>(Takupoke.Infrastructure.Storage.DataCodec.Encode(publisher.Archive)));

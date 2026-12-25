@@ -3,7 +3,7 @@
   "references": [
     {
       "name": "rules",
-      "commit": "77f487aef8f30474dad94bf7833c8022f5177b3f",
+      "commit": "65c8bbc08f7a03c95162122de06af0ce3d55008c",
       "exporter": [
         "ParitySupport.swift",
         "ExportParity.swift",
@@ -61,11 +61,11 @@
         "Takupoke/SpecialScheduleRecord.swift": "558ceaa56134cfe018845d7821262259cebd91a74a55e98e12e2edf99ec51d44",
         "Takupoke/TimetableRenderCache.swift": "674ec40171e1cd5b2ca122055e5660a5aef7d7224ec7963a2bfa8b497e33597c",
         "Takupoke/BackgroundRefreshStatus.swift": "30622d75d79e20fc6806211ef185cc2237069f9ee470e446929be9d8fc0abb8c",
-        "Takupoke/SchoolEventsSourceStatus.swift": "f7222f7f7489de8174b1a0595060c7b7ac52419d1128c744e6b6acbba51ee44c",
-        "Takupoke/SchoolEventsAPI.swift": "9d6e7979a1dfa716bc0b2e0b602c4f2a86938aef371cfff67509951f414a900f",
+        "Takupoke/SchoolEventsSourceStatus.swift": "6960572a21503ca5aa81dc11156802fff7428fc7a31657a5dbf46c028ec4c1f4",
+        "Takupoke/SchoolEventsAPI.swift": "389b418348e881aa0c923c2759586c7176d52c053f5f1aeb20bdd21bdab3a0e5",
         "Takupoke/Countdown.swift": "bd998b50b5bc002932f4dbe537bedc642ce9a3120dbfc045e66e57668bfec693",
         "Takupoke/FileCheckRun.swift": "a24a284c8631371a7d20826719dad7c0757999db7e85fa8a3e429dfab440e600",
-        "Takupoke/ServiceStatus.swift": "be9fcc9b39d2a68961691597dc7caa8a5c730c24fae32df19f372d43dc385260",
+        "Takupoke/ServiceStatus.swift": "4b09636091771602cf3d7f01aba13d9c71a0042a410e17cc94b20f275f19f43d",
         "Takupoke/SyllabusData.swift": "33763743e18fe6acba4fbf5821929bc2b8b01a5b30d6c45e9d1517c8dfb0a0cd",
         "Takupoke/PersonalEvents.swift": "479cec4fdc44daac6cc936eb2a6a463c453091ad65ba263508ae0bfc7a44c949",
         "Takupoke/SpecialScheduleParser.swift": "0fe4f80f8c6ca76d6f7beb88fcbe8cb1a1a35009ca66f4c4ee64386f84879d98",
