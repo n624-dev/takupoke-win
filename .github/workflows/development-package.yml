@@ -6,6 +6,10 @@ on:
         description: 'Development version (for example 0.1.0-dev.1)'
         required: true
         type: string
+      publish:
+        description: 'Publish the release after every check. Turn off to only build and test the installers.'
+        default: true
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -54,6 +58,7 @@ jobs:
       - name: Test the x64 installer and installed app
         run: ./scripts/test-development-package.ps1 -Version $env:DISTRIBUTION_VERSION
       - name: Publish verified development release
+        if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/publish-development-release.ps1 -Version $env:DISTRIBUTION_VERSION

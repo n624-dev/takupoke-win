@@ -42,7 +42,8 @@ InfoBeforeFile=development-info.txt
 SetupIconFile={#PublishDir}\Assets\takupoke.ico
 UninstallDisplayName=たくポケ
 UninstallDisplayIcon={app}\takupoke.exe
-CloseApplications=yes
+; Versions up to 0.1.0-dev.10463 refuse to end while they stay in the notification area.
+CloseApplications=force
 RestartApplications=no
 SetupLogging=yes
 

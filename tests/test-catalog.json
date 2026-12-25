@@ -468,6 +468,7 @@
         "src/Takupoke.Win/MainWindow.xaml.cs",
         "src/Takupoke.Win/Platform/BrowserAuthenticator.cs",
         "src/Takupoke.Win/Platform/DesktopIntegration.cs",
+        "src/Takupoke.Win/Platform/InstallerCloseRequest.cs",
         "src/Takupoke.Win/Platform/OfflineTestNetwork.cs",
         "src/Takupoke.Win/Program.cs",
         "src/Takupoke.Win/ProtocolActivation.cs",

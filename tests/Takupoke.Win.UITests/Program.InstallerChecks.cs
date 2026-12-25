@@ -66,6 +66,23 @@ internal static partial class Program
             if (!process.HasExited) { process.Kill(true); process.WaitForExit(5000); }
         }
     }
+    /// <summary>Uses a file of the installed app and answers like versions up to 0.1.0-dev.10463 in the notification area: agrees, hides and stays.</summary>
+    private static int RefuseToClose(string usedFile)
+    {
+        using var file = new FileStream(usedFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var window = new HidingWindow { Text = "Fictional app that stays open" };
+        System.Windows.Forms.Application.Run(window); return 0;
+    }
+    private sealed class HidingWindow : System.Windows.Forms.Form
+    {
+        protected override void WndProc(ref System.Windows.Forms.Message message)
+        {
+            if (message.Msg == 0x0011) { message.Result = 1; return; }
+            if (message.Msg == 0x0016) return;
+            if (message.Msg == 0x0010) { Hide(); return; }
+            base.WndProc(ref message);
+        }
+    }
     private static HashSet<uint> DescendantProcesses(uint root)
     {
         var owners = new HashSet<uint> { root }; var parents = new List<(uint Id, uint Parent)>();

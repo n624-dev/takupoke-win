@@ -1,7 +1,7 @@
 # WinUI画面・行選択・表示領域・実操作・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`640f92b8c7e02dec35173269f64336a96736205d42b0b42843b23013c2fa54a0`
+`136244cf9588876748418cbe4d37a330b35aab651bb246dd19f9eca15d3d7bb6`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -35,6 +35,7 @@
 - [src/Takupoke.Win/MainWindow.xaml.cs](../../src/Takupoke.Win/MainWindow.xaml.cs)
 - [src/Takupoke.Win/Platform/BrowserAuthenticator.cs](../../src/Takupoke.Win/Platform/BrowserAuthenticator.cs)
 - [src/Takupoke.Win/Platform/DesktopIntegration.cs](../../src/Takupoke.Win/Platform/DesktopIntegration.cs)
+- [src/Takupoke.Win/Platform/InstallerCloseRequest.cs](../../src/Takupoke.Win/Platform/InstallerCloseRequest.cs)
 - [src/Takupoke.Win/Platform/OfflineTestNetwork.cs](../../src/Takupoke.Win/Platform/OfflineTestNetwork.cs)
 - [src/Takupoke.Win/Program.cs](../../src/Takupoke.Win/Program.cs)
 - [src/Takupoke.Win/ProtocolActivation.cs](../../src/Takupoke.Win/ProtocolActivation.cs)
