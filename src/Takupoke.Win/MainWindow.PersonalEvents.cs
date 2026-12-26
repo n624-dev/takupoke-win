@@ -140,10 +140,10 @@ public sealed partial class MainWindow
 
     /// <summary>The margin of a lesson card inside its cell.</summary>
     private const double CardMargin = 3, CardRadius = 10;
-    private void DrawPersonalBoxes(Canvas canvas, DateOnly day, IReadOnlyList<PersonalEventBox> boxes, double columnWidth, double scale)
+    private void DrawPersonalBoxes(Canvas canvas, DateOnly day, IReadOnlyList<PersonalEventBox> boxes, double scale)
     {
         canvas.Children.Clear();
-        var width = columnWidth - CardMargin * 2;
+        var width = canvas.ActualWidth - CardMargin * 2;
         if (width <= 0) return;
         void Place(FrameworkElement element, double x, double y, double elementWidth, double height)
         {
@@ -164,7 +164,14 @@ public sealed partial class MainWindow
             {
                 case PersonalEventBoxStyle.Outline outline:
                     // In place of the lesson card's own line. The event's start is shown below the date.
-                    Place(Line(line, 1, outline.Index * 2), outline.Index * 2, top + outline.Index * 2, width - outline.Index * 4, height - outline.Index * 4);
+                    var border = Line(line, 1, outline.Index * 2);
+                    if (_model.OfflineTest)
+                    {
+                        // Let UI Automation measure the actual outline without announcing decorative lines in the app.
+                        AutomationProperties.SetAccessibilityView(border, AccessibilityView.Control);
+                        AutomationProperties.SetAutomationId(border, "personal-event-outline-" + day.Iso() + "-" + number);
+                    }
+                    Place(border, outline.Index * 2, top + outline.Index * 2, width - outline.Index * 4, height - outline.Index * 4);
                     break;
                 case PersonalEventBoxStyle.Frame frame:
                 {
