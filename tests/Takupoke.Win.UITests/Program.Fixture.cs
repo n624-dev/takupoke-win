@@ -16,6 +16,51 @@ namespace Takupoke.Win.UITests;
 
 internal static partial class Program
 {
+    // Saving a year replaces all its events. Keep today's substitution alongside
+    // the review memo or the two weeks of events, and only in its own school year.
+    private static EventsPayload SchoolEvents(DateOnly today, int year, IEnumerable<EventRow> rows)
+    {
+        if (today.SchoolWeekday() > 5 && today.SchoolYear() == year)
+            rows = rows.Append(new EventRow(today.Iso(), today.Iso(), "月曜日授業", "曜日振替"));
+        return new("v1", year, new string('a', 64), null, rows.ToArray());
+    }
+
+    // Keep Monday through Friday in the seeded term. On a weekend at the end
+    // of term, stop before today's substitution could add a sixth column.
+    private static DateOnly LessonWeekStart(DateOnly today)
+    {
+        var start = today.DisplayWeekStart();
+        var term = SchoolDataPeriod.FromInstant(today.AtJapanTime());
+        if (start.AddDays(4).AtJapanTime() >= term.EndsAt) return today.Monday().AddDays(-7);
+        return SchoolDataPeriod.FromInstant(start.AtJapanTime()) != term ? start.AddDays(7) : start;
+    }
+
+    // Keep both the mixed and holiday weeks away from Home. The review screenshots
+    // also need their Monday makeup lesson to leave today's normal lesson alone.
+    private static DateOnly EventWeekStart(DateOnly today)
+    {
+        var next = today.Monday().AddDays(7);
+        return next.AddDays(4).AtJapanTime() < SchoolDataPeriod.FromInstant(today.AtJapanTime()).EndsAt
+            ? next : today.Monday().AddDays(-14);
+    }
+
+    // Start from the launch week. Returning from settings retains the chosen week.
+    private static void OpenLessonWeek(DateOnly? target = null)
+    {
+        Navigate("timetable");
+        var today = SchoolDate.InJapan(DateTimeOffset.UtcNow);
+        var monday = target ?? LessonWeekStart(today);
+        var start = today.DisplayWeekStart();
+        WaitElement("timetable-day-" + start.Iso());
+        while (start != monday)
+        {
+            var forward = start < monday;
+            Invoke(forward ? "timetable-next" : "timetable-previous");
+            start = start.AddDays(forward ? 7 : -7);
+            WaitElement("timetable-day-" + start.Iso());
+        }
+    }
+
     /// <summary>
     /// An old syllabus, so that a run on kept data downloads it again like the other data sets.
     /// Screens that start without a syllabus use the plain seed.
