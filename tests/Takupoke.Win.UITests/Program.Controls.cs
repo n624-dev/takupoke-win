@@ -203,18 +203,44 @@ internal static partial class Program
         Wait(() => (select = Find(buttonId))?.Current.IsEnabled == true, "file selection is ready");
         if (select!.TryGetCurrentPattern(ScrollItemPattern.Pattern, out var scroll)) ((ScrollItemPattern)scroll).ScrollIntoView();
         Invoke(select);
-        AutomationElement? dialog = null;
-        Wait(() => (dialog = _window!.FindAll(TreeScope.Descendants, dialogs).Cast<AutomationElement>().FirstOrDefault(e => !existing.Contains(e.Current.NativeWindowHandle))) is not null, "native file picker opens");
-        if (path is not null)
+        var dialog = Read(() => _window!.FindAll(TreeScope.Descendants, dialogs).Cast<AutomationElement>()
+            .FirstOrDefault(e => !existing.Contains(e.Current.NativeWindowHandle)), "native file picker opens");
+        var handle = new PropertyCondition(AutomationElement.NativeWindowHandleProperty, dialog.Current.NativeWindowHandle);
+        AutomationElement? PickerControl(ControlType type, string id) => dialog.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, type), new PropertyCondition(AutomationElement.AutomationIdProperty, id)));
+
+        try
         {
-            var edit = dialog!.FindFirst(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.AutomationIdProperty, "1148"), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)));
-            if (edit is null) throw new InvalidOperationException("Native file-name field was not found.");
-            ((ValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern)).SetValue(path);
+            var button = Read(() => PickerControl(ControlType.Button, path is null ? "2" : "1"), "native file picker action");
+            if (path is not null)
+            {
+                var edit = Read(() => PickerControl(ControlType.Edit, "1148"), "native file-name field");
+                edit.SetFocus();
+                Wait(() => edit.Current.HasKeyboardFocus, "native file-name field has focus");
+                var name = (ValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern);
+                var fullPath = Path.GetFullPath(path);
+                name.SetValue(fullPath);
+                Wait(() => button.Current.IsEnabled && edit.Current.HasKeyboardFocus && name.Current.Value == fullPath,
+                    "Open is ready with the full path in the focused file-name field");
+            }
+            else Wait(() => button.Current.IsEnabled, "Cancel is ready");
+            ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            Wait(() => _window!.FindFirst(TreeScope.Descendants, handle) is null, "native file picker closes");
         }
-        var button = dialog!.FindFirst(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button), new PropertyCondition(AutomationElement.AutomationIdProperty, path is null ? "2" : "1")));
-        if (button is null) throw new InvalidOperationException("Native file picker action was not found.");
-        Invoke(button);
-        Wait(() => { try { return !dialog.Current.IsEnabled || dialog.Current.NativeWindowHandle == 0; } catch (ElementNotAvailableException) { return true; } }, "native file picker closes");
+        catch (TimeoutException error)
+        {
+            string? name = null, folder = null;
+            try
+            {
+                if (PickerControl(ControlType.Edit, "1148")?.TryGetCurrentPattern(ValuePattern.Pattern, out var value) == true)
+                    name = ((ValuePattern)value).Current.Value;
+                // Include the address toolbar without matching a localized "Address" prefix.
+                folder = string.Join(" | ", dialog.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ToolBar))
+                    .Cast<AutomationElement>().Select(bar => bar.Current.Name).Where(text => text.Length > 0).DefaultIfEmpty("<unavailable>"));
+            }
+            catch (ElementNotAvailableException) { }
+            throw new TimeoutException($"{error.Message} (file name='{name ?? "<unavailable>"}', folder/toolbars='{folder ?? "<unavailable>"}')", error);
+        }
     }
     private static void PointerClick(AutomationElement element)
     {
