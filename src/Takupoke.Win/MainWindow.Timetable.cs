@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Takupoke.Core;
 
@@ -151,6 +152,20 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(changeList, "timetable-change-list");
         changeList.Expanding += (_, _) => _changesExpanded = true; changeList.Collapsed += (_, _) => _changesExpanded = false; Add(changeList);
     }
+    private sealed partial class TimetableTestGrid : Grid
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
+    }
+
+    // A Border has no automation peer. Stretch it to the grid's exact bounds and keep margins outside.
+    private FrameworkElement TimetableBorder(Border border, string id)
+    {
+        if (!_model.OfflineTest) return border;
+        var grid = new TimetableTestGrid { IsHitTestVisible = border.IsHitTestVisible, Children = { border } };
+        AutomationProperties.SetAccessibilityView(grid, AccessibilityView.Control);
+        return Identified(grid, id);
+    }
+
     private void BuildWeekGrid(DateOnly start)
     {
         var classes = _model.Preferences.SelectedClasses; var engine = _model.Engine;
@@ -186,11 +201,11 @@ public sealed partial class MainWindow
             AutomationProperties.SetAutomationId(clockLabel, "timetable-clock-label-" + period);
             foreach (var label in new[] { periodLabel, clockLabel }) { label.TextAlignment = TextAlignment.Center; label.TextWrapping = TextWrapping.NoWrap; texts.Children.Add(label); }
             var timeCell = new Border { Child = texts, Padding = new Thickness(12, 10, 12, 10) };
-            AutomationProperties.SetAutomationId(timeCell, "timetable-time-" + period);
-            AutomationProperties.SetName(timeCell, Trf($"{period}限の時刻"));
+            var cell = TimetableBorder(timeCell, "timetable-time-" + period);
+            AutomationProperties.SetName(cell, Trf($"{period}限の時刻"));
             texts.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
             timeWidth = Math.Max(timeWidth, Math.Ceiling(texts.DesiredSize.Width) + 24);
-            timeLabels.Add(timeCell); Grid.SetRow(timeCell, RowOf(period)); grid.Children.Add(timeCell);
+            timeLabels.Add(timeCell); Grid.SetRow(cell, RowOf(period)); grid.Children.Add(cell);
         }
         AddOpening();
         if (!allNoClass)
@@ -212,7 +227,7 @@ public sealed partial class MainWindow
             var day = days[dayIndex]; var plan = engine.Plan(day); var fullDay = engine.FullDayEventTitle(day, classes);
             // The date, the weekday, today and then the events, centered one below the other as on iOS. Only today has a box.
             var header = Panel(CenteredText(DateText.Numeric(day), 16, bold: true), CenteredText(DateText.NumericWeekday(day), 12)); header.Spacing = 2;
-            var dayHeader = new Border { Child = header, Padding = new Thickness(6), Margin = new Thickness(3, 0, 3, 6), CornerRadius = new CornerRadius(10) };
+            var dayHeader = new Border { Child = header, Padding = new Thickness(6), CornerRadius = new CornerRadius(10) };
             if (day == _model.Today)
             {
                 header.Children.Add(CenteredText(Tr("今日"), 12, bold: true));
@@ -230,8 +245,9 @@ public sealed partial class MainWindow
             var pending = _model.Preferences.IncludesChanges ? engine.PendingTargets(classes, day) : [];
             foreach (var schoolEvent in plan.HeaderEvents(fullDay is not null)) header.Children.Add(CenteredText(DisplayText.FullWidthKana(schoolEvent.Title), 12));
             if (PersonalHeader(day) is { } personalHeader) header.Children.Add(personalHeader);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dayHeader, "timetable-day-" + day.ToString("yyyy-MM-dd"));
-            Grid.SetColumn(dayHeader, dayIndex + 1); grid.Children.Add(dayHeader);
+            var heading = TimetableBorder(dayHeader, "timetable-day-" + day.Iso());
+            heading.Margin = new Thickness(3, 0, 3, 6);
+            Grid.SetColumn(heading, dayIndex + 1); grid.Children.Add(heading);
             if (fullDay is not null)
             {
                 var title = Text(fullDay, 14); title.FontWeight = Microsoft.UI.Text.FontWeights.Bold; title.TextAlignment = TextAlignment.Center;
@@ -252,7 +268,7 @@ public sealed partial class MainWindow
                 var button = LessonButton(day, place.Card, showTime: block.StartPeriod != block.EndPeriod || engine.CommonPeriodTime(block.StartPeriod, days, classes) is null, lane: place.Lane, index: index); button.VerticalAlignment = VerticalAlignment.Stretch;
                 NamePersonalOverlaps(button, day, place.Card); lessonCards.Add((button, cellGrid, place.Width / layout.LaneCount));
                 var background = LessonBox(); background.IsHitTestVisible = false;
-                AutomationProperties.SetAccessibilityView(background, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+                AutomationProperties.SetAccessibilityView(background, AccessibilityView.Raw);
                 var firstColumn = Array.IndexOf(edges, Math.Round(place.Start, 6)); var columnSpan = Array.IndexOf(edges, Math.Round(place.End, 6)) - firstColumn;
                 foreach (var element in new FrameworkElement[] { background, button })
                 {

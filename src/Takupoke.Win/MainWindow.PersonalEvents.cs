@@ -164,13 +164,7 @@ public sealed partial class MainWindow
             {
                 case PersonalEventBoxStyle.Outline outline:
                     // In place of the lesson card's own line. The event's start is shown below the date.
-                    var border = Line(line, 1, outline.Index * 2);
-                    if (_model.OfflineTest)
-                    {
-                        // Let UI Automation measure the actual outline without announcing decorative lines in the app.
-                        AutomationProperties.SetAccessibilityView(border, AccessibilityView.Control);
-                        AutomationProperties.SetAutomationId(border, "personal-event-outline-" + day.Iso() + "-" + number);
-                    }
+                    var border = TimetableBorder(Line(line, 1, outline.Index * 2), "personal-event-outline-" + day.Iso() + "-" + number);
                     Place(border, outline.Index * 2, top + outline.Index * 2, width - outline.Index * 4, height - outline.Index * 4);
                     break;
                 case PersonalEventBoxStyle.Frame frame:
