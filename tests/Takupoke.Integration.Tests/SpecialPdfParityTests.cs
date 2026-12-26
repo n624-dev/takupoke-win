@@ -232,6 +232,25 @@ public sealed class SpecialPdfParityTests
             [page with { Glyphs = [.. page.Glyphs, .. b.Glyphs], Lines = [.. lines, .. b.Lines] }], MaterialKind.ExamReturn)).Stage);
     }
 
+    [Fact]
+    public void FirstReturnClassAllowsPeriodNumbersCenteredAboveTheRule()
+    {
+        var page = ReturnPage();
+        var glyphs = page.Glyphs.Select(g => g.Y == 100 ? g with { Y = 117 } : g).ToArray();
+        var result = PdfScheduleParser.Special([page with { Glyphs = glyphs }], MaterialKind.ExamReturn);
+        Assert.Equivalent(PdfScheduleParser.Special([page], MaterialKind.ExamReturn), result, strict: true);
+    }
+
+    [Fact]
+    public void FirstReturnClassIgnoresNotesBeyondTheLastColumn()
+    {
+        var page = ReturnPage(); var b = new Builder(false, 4);
+        b.Write("備考", 1750, 112, 3);
+        var lines = page.Lines.Select(l => l.Horizontal && l.Y1 == 120 ? l with { X2 = 456 } : l).Append(new(464, 120, 1740, 120));
+        var result = PdfScheduleParser.Special([page with { Glyphs = [.. page.Glyphs, .. b.Glyphs], Lines = [.. lines] }], MaterialKind.ExamReturn);
+        Assert.Equivalent(PdfScheduleParser.Special([page], MaterialKind.ExamReturn), result, strict: true);
+    }
+
     /// <summary>Divides the class cell of 5_ES and its first period. The label stays in the upper or the lower part.</summary>
     private static PdfPageLayout DividedClassCell(bool labelBelow, bool complete = true)
     {
