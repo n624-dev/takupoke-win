@@ -34,21 +34,109 @@ public sealed record PdfPageLayout(double Width, double Height, IReadOnlyList<Pd
             || Lines.Any(l => !new[] { l.X1, l.Y1, l.X2, l.Y2 }.All(double.IsFinite))) throw new PdfParseException("limit", page);
     }
 }
-public sealed class PdfGrid(PdfPageLayout page)
+public sealed class PdfGrid(PdfPageLayout page, CancellationToken token = default)
 {
     public static string Key(string text) => Regex.Replace(text.Normalize(NormalizationForm.FormKC), @"\s", "");
+    private long _remaining = 64_000_000;
+    private PdfRule[]? _vertical, _horizontal;
+    private readonly Dictionary<double, double[]> _edges = [];
+    internal void Charge(long count)
+    {
+        token.ThrowIfCancellationRequested();
+        if ((_remaining -= count) < 0) throw new PdfParseException("limit");
+    }
+
+    // Bridge only gaps with printed segments on both sides. Extending the end
+    // of a line would manufacture a separator in a neighbouring merged cell.
+    private PdfRule[] Join(bool vertical)
+    {
+        Charge(page.Lines.Count);
+        var output = new List<PdfRule>();
+        var ordered = page.Lines.Where(l => vertical ? l.Vertical : l.Horizontal)
+            .OrderBy(l => vertical ? l.X1 : l.Y1).ThenBy(l => vertical ? l.Y1 : l.X1).ToArray();
+        // Two halves of the same vertical can land just to either side
+        // of the printed axis. Sweep from top to bottom within each band.
+        if (vertical)
+        {
+            var byTop = Comparer<PdfRule>.Create((a, b) => a.Y1.CompareTo(b.Y1));
+            for (var start = 0; start < ordered.Length;)
+            {
+                token.ThrowIfCancellationRequested();
+                var end = start + 1;
+                while (end < ordered.Length && ordered[end].X1 - ordered[start].X1 <= 0.8) end++;
+                if (end - start > 1) Array.Sort(ordered, start, end - start, byTop);
+                start = end;
+            }
+        }
+        var visits = 0;
+        foreach (var line in ordered)
+        {
+            if ((visits++ & 127) == 0) token.ThrowIfCancellationRequested();
+            if (output.Count > 0)
+            {
+                var last = output[^1];
+                if (vertical && line.Y1 <= last.Y2 + 3 && (line.X1 == last.X1
+                    || Math.Abs(line.X1 - last.X1) <= 0.8 && line.Y1 >= last.Y2 - 0.8))
+                { output[^1] = last with { Y2 = Math.Max(last.Y2, line.Y2) }; continue; }
+                if (!vertical && line.Y1 == last.Y1 && line.X1 <= last.X2 + 3)
+                { output[^1] = last with { X2 = Math.Max(last.X2, line.X2) }; continue; }
+            }
+            output.Add(line);
+        }
+        if (vertical) output.Sort((a, b) => a.X1.CompareTo(b.X1));
+        return [.. output];
+    }
+    internal IReadOnlyList<PdfRule> Vertical => _vertical ??= Join(true);
+    internal IReadOnlyList<PdfRule> Horizontal => _horizontal ??= Join(false);
+    // Horizontal rules are sorted by height. Limit the work at each corner
+    // to the nearby rules even when the page contains thousands of lines.
+    internal IEnumerable<PdfRule> AtHeight(double y, double tolerance)
+    {
+        var rules = Horizontal;
+        int low = 0, high = rules.Count;
+        while (low < high)
+        {
+            int mid = low + (high - low) / 2;
+            if (rules[mid].Y1 < y - tolerance) low = mid + 1; else high = mid;
+        }
+        for (var i = low; i < rules.Count && rules[i].Y1 <= y + tolerance; i++)
+        {
+            Charge(1);
+            yield return rules[i];
+        }
+    }
+    internal double[] Edges(double x)
+    {
+        if (_edges.TryGetValue(x, out var known)) return known;
+        Charge(Horizontal.Count);
+        return _edges[x] = [.. Horizontal.Where(l => l.X1 - 0.8 <= x && x <= l.X2 + 0.8).Select(l => l.Y1).Distinct()];
+    }
+    internal (double Left, double Right) Column(double x, double y)
+    {
+        Charge(Vertical.Count);
+        var left = double.NegativeInfinity;
+        foreach (var line in Vertical)
+        {
+            if (line.Y1 - 0.8 > y || line.Y2 + 0.8 < y) continue;
+            if (line.X1 < x - 0.5) left = line.X1;
+            if (line.X1 > x + 0.5 && double.IsFinite(left)) return (left, line.X1);
+        }
+        throw new PdfParseException("P08");
+    }
     public PdfBox Box(double x, double y)
     {
-        var vertical = page.Lines.Where(l => l.Vertical && l.Y1 - 0.8 <= y && y <= l.Y2 + 0.8).ToArray();
-        var horizontal = page.Lines.Where(l => l.Horizontal && l.X1 - 0.8 <= x && x <= l.X2 + 0.8).ToArray();
-        var left = vertical.Where(l => l.X1 < x - 0.5).Select(l => l.X1).DefaultIfEmpty(double.NaN).Max();
-        var right = vertical.Where(l => l.X1 > x + 0.5).Select(l => l.X1).DefaultIfEmpty(double.NaN).Min();
-        var top = horizontal.Where(l => l.Y1 < y - 0.5).Select(l => l.Y1).DefaultIfEmpty(double.NaN).Max();
-        var bottom = horizontal.Where(l => l.Y1 > y + 0.5).Select(l => l.Y1).DefaultIfEmpty(double.NaN).Min();
-        if (!new[] { left, right, top, bottom }.All(double.IsFinite)) throw new PdfParseException("P08");
+        var (left, right) = Column(x, y);
+        var edges = Edges(x); Charge(edges.Length);
+        var top = edges.LastOrDefault(edge => edge < y - 0.5, double.NaN);
+        var bottom = edges.FirstOrDefault(edge => edge > y + 0.5, double.NaN);
+        if (!double.IsFinite(top) || !double.IsFinite(bottom)) throw new PdfParseException("P08");
         return new(left, top, right, bottom);
     }
-    public IReadOnlyList<PdfGlyph> Glyphs(PdfBox box) => page.Glyphs.Where(g => box.Left + 0.3 < g.Cx && g.Cx < box.Right - 0.3 && box.Top + 0.3 < g.Cy && g.Cy < box.Bottom - 0.3).ToArray();
+    public IReadOnlyList<PdfGlyph> Glyphs(PdfBox box)
+    {
+        Charge(page.Glyphs.Count);
+        return [.. page.Glyphs.Where(g => box.Left + 0.3 < g.Cx && g.Cx < box.Right - 0.3 && box.Top + 0.3 < g.Cy && g.Cy < box.Bottom - 0.3)];
+    }
     public static IReadOnlyList<IReadOnlyList<PdfGlyph>> Rows(IEnumerable<PdfGlyph> glyphs)
     {
         var rows = new List<List<PdfGlyph>>();
@@ -102,10 +190,22 @@ public sealed class PdfGrid(PdfPageLayout page)
         }
         return bands.Select(band => string.Concat(band.OrderBy(f => f.Left).SelectMany(f => f.Glyphs).Select(g => g.Text))).ToArray();
     }
+    // Work from consecutive physical edges, including the part of a merged
+    // cell outside the label row. A midpoint lookup loses very short parts.
     public IReadOnlyList<PdfBox> Slices(PdfBox row, double x)
     {
-        var edges = new[] { row.Top }.Concat(page.Lines.Where(l => l.Horizontal && l.X1 - 0.5 <= x && x <= l.X2 + 0.5 && row.Top + 1 < l.Y1 && l.Y1 < row.Bottom - 1)
-            .Select(l => Math.Round(l.Y1 * 100) / 100).Distinct().Order()).Append(row.Bottom).ToArray();
-        return edges.Zip(edges.Skip(1)).Where(p => p.Second - p.First >= 2).Select(p => Box(x, (p.First + p.Second) / 2)).Distinct().ToArray();
+        var edges = Edges(x); Charge(edges.Length);
+        var cells = new List<PdfBox>();
+        if (edges.Length < 2 || edges[0] > row.Top + 0.8 || edges[^1] < row.Bottom - 0.8)
+            throw new PdfParseException("P08");
+        for (var i = 1; i < edges.Length; i++)
+        {
+            var top = edges[i - 1]; var bottom = edges[i];
+            if (bottom <= row.Top + 0.3 || top >= row.Bottom - 0.3 || bottom - top <= 0.6) continue;
+            var (left, right) = Column(x, (top + bottom) / 2);
+            cells.Add(new(left, top, right, bottom));
+        }
+        if (cells.Count == 0) throw new PdfParseException("P08");
+        return cells;
     }
 }

@@ -65,6 +65,8 @@ public sealed record RecoveryRowProof(int Version, IReadOnlyList<string> SourceI
             && source.Box == new RecoveryBox(left, top, pieces.Max(p => p.Box.Right) - left, pieces.Max(p => p.Box.Bottom) - top);
     }
 }
+/// <summary>One class served by a physical cell of a split or shared timetable slot.</summary>
+public sealed record RecoveryClassPart(string ClassName, IReadOnlyList<string> HeaderIds, RecoveryHeaderRegion Region, double Top, double Bottom);
 public sealed record RecoveryCell(string Id, int Page, RecoveryBox Box, IReadOnlyList<RecoverySlot> Slots)
 {
     public IReadOnlyList<string> SourceIds { get; init; } = [];
@@ -81,6 +83,8 @@ public sealed record RecoveryCell(string Id, int Page, RecoveryBox Box, IReadOnl
     public RecoveryBindingMode BindingMode { get; init; }
     public IReadOnlyList<RecoveryRoleScope> RoleScopes { get; init; } = [];
     public Dictionary<RecoveryRole, string> ParallelSeparators { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RecoveryClassPart>? ClassParts { get; init; }
     public RecoveryRowProof? OrderedRows { get; init; }
 }
 /// <summary>
@@ -128,7 +132,7 @@ public sealed record RecoveryMetadata(string Provider, string ModelId, string Mo
     int SchemaVersion, int ValidatorVersion, string RecoveryVersion)
 {
     /// <summary>Only the written rules read the table on Windows; no language model or character recognition takes part.</summary>
-    public static RecoveryMetadata Rules { get; } = new("rule", "rules", "3", "3", "1", RecoveryValidator.SchemaVersion, RecoveryValidator.Version, "2");
+    public static RecoveryMetadata Rules { get; } = new("rule", "rules", "4", "4", "1", RecoveryValidator.SchemaVersion, RecoveryValidator.Version, "3");
 }
 public sealed record RecoveryResult(string PdfHash, RecoveryKind Kind, int SchoolYear, string? Term, IReadOnlyList<RecoveredCell> Cells, RecoveryMetadata Metadata);
 /// <summary>What the user confirmed: the hashes of the original file, the result and the table it was read from.</summary>

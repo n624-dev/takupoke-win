@@ -12,8 +12,8 @@ namespace Takupoke.Infrastructure.Recovery;
 /// </summary>
 public static class RecoveryValidator
 {
-    public const int SchemaVersion = 2;
-    public const int Version = 9;
+    public const int SchemaVersion = 3;
+    public const int Version = 10;
 
     public static IReadOnlyList<string> Validate(RecoveryDocument document, RecoveryResult result, CancellationToken token = default) =>
         Validate(document, result, new RecoveryWork(token));
@@ -30,8 +30,10 @@ public static class RecoveryValidator
     /// <summary>An adoption stays valid only for the same file, unchanged saved data and the present checks.</summary>
     public static bool CanReuse(RecoveryAdopted adopted, string hash, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var (document, result, acceptance) = adopted;
-        if (document is null || result is null || acceptance is null || document.PdfHash != hash || acceptance.PdfHash != hash || acceptance.Metadata != result.Metadata
+        if (document is null || result is null || acceptance is null || result.Metadata != RecoveryMetadata.Rules
+            || document.PdfHash != hash || acceptance.PdfHash != hash || acceptance.Metadata != result.Metadata
             || acceptance.ResultHash != Fingerprint(result) || acceptance.ScopeHash != Fingerprint(document)) return false;
         try { return Validate(document, result, token).Count == 0; }
         catch (RecoveryException) { return false; }
@@ -61,7 +63,7 @@ public static class RecoveryValidator
         {
             if (doc.SchoolYear is < 1900 or > 9998 || doc.Classes.Count is < 1 or > 64 || doc.Days.Count is < 1 or > 31 || doc.Cells.Count is < 1 or > 20000
                 || doc.Sources.Count > 100000 || result.Cells.Count > 20000 || doc.Annotations.Count > 20000 || doc.ClockBindings.Count > 20000 || doc.ClockReplicas.Count > 20000
-                || doc.Cells.Any(c => c.RoleScopes.Count > 12 || c.LessonBindings.Count > 4) || result.Cells.Any(c => c.Lessons.Count > 4)) return ["inputLimit"];
+                || doc.Cells.Any(c => c.ClassParts is { Count: > 64 } || c.RoleScopes.Count > 12 || c.LessonBindings.Count > 4) || result.Cells.Any(c => c.Lessons.Count > 4)) return ["inputLimit"];
             if (result.Cells.SelectMany(c => c.Lessons).SelectMany(l => l.Fields).Any(f => f.Value.Length > 1024)) return ["fieldLimit"];
             ChargeReferences();
             _index = new(doc.Sources, work);
@@ -79,7 +81,7 @@ public static class RecoveryValidator
         }
         private void ChargeReferences()
         {
-            work.Charge(doc.Cells.Sum(c => 1L + c.SourceIds.Count + c.Slots.Count + c.ClassHeaderIds.Count + c.DayHeaderIds.Count + c.PeriodHeaderIds.Count
+            work.Charge(doc.Cells.Sum(c => 1L + c.SourceIds.Count + c.Slots.Count + (c.ClassParts?.Sum(p => 1L + p.HeaderIds.Count) ?? 0L) + c.ClassHeaderIds.Count + c.DayHeaderIds.Count + c.PeriodHeaderIds.Count
                 + c.RoleScopes.Sum(s => s.LabelSourceIds.Count) + c.LessonBindings.Sum(b => b.Subject.Count + b.Teacher.Count + b.Room.Count)));
             work.Charge(doc.DayEvidence.Values.Concat(doc.ClassEvidence.Values).Concat(doc.PeriodEvidence.Values).Concat(doc.ClockEvidence.Values).Sum(ids => 1L + ids.Count)
                 + doc.Annotations.Sum(a => 1L + a.SourceIds.Count) + doc.ClockBindings.Values.Concat(doc.ClockReplicas.Values.SelectMany(b => b)).Sum(b => 1L + b.PeriodHeaderIds.Count)
@@ -126,10 +128,34 @@ public static class RecoveryValidator
             var required = expected.ToHashSet(); RecoverySlot[] slots = [.. doc.Cells.SelectMany(c => c.Slots)];
             Require(required.Count == expected.Length, "duplicatePageScope");
             Require(doc.RequiredSlots.Count == required.Count && required.SetEquals(doc.RequiredSlots), "requiredScope");
-            Require(slots.Length == required.Count && required.SetEquals(slots), "coverage");
+            Require(required.SetEquals(slots) && (doc.Cells.Any(c => c.ClassParts is not null)
+                ? doc.Kind == RecoveryKind.Timetable && CompleteParts() : slots.Length == required.Count), "coverage");
             Require(Unique([.. doc.Cells.Select(c => c.Id)]) && _index.ById.Count == doc.Sources.Count, "duplicateIds");
             Require(Unique([.. result.Cells.Select(c => c.CellId)]), "duplicateCells");
             Require(Same(result.Cells.Select(c => c.CellId), doc.Cells.Select(c => c.Id)), "resultCoverage");
+        }
+
+        // A shared cell owns its text once. Repeated slots are legal only
+        // for contiguous physical parts of the same proven column and class.
+        private bool CompleteParts()
+        {
+            foreach (var group in doc.Cells.SelectMany(cell => cell.Slots.Select(slot => (Slot: slot, Cell: cell))).GroupBy(pair => pair.Slot))
+            {
+                var cells = group.Select(p => p.Cell).OrderBy(c => c.Box.Y).ToArray();
+                if (cells.Length == 1 && cells[0].ClassParts is null) continue;
+                var previous = cells[0].Box.Y;
+                foreach (var cell in cells)
+                {
+                    work.Charge(1 + (cell.ClassParts?.Count ?? 0));
+                    var part = cell.ClassParts?.FirstOrDefault(p => p.ClassName == group.Key.ClassName);
+                    if (part is null || cell.Page != cells[0].Page || part.Top != cells[0].Box.Y
+                        || Math.Abs(part.Bottom - cells[^1].Box.Bottom) > 0.001 || Math.Abs(previous - cell.Box.Y) > 0.001
+                        || !cell.PeriodRegions.TryGetValue(group.Key.Period, out var region)
+                        || region != cells[0].PeriodRegions.GetValueOrDefault(group.Key.Period)) return false;
+                    previous = cell.Box.Bottom;
+                }
+            }
+            return true;
         }
 
         /// <summary>Different, existing and allowed sources whose text is the given value.</summary>
@@ -196,7 +222,8 @@ public static class RecoveryValidator
 
         private void CheckCoverage()
         {
-            foreach (var cls in doc.Classes) Require(Same(doc.ClassEvidence.GetValueOrDefault(cls) ?? [], doc.Cells.Where(c => c.Slots.Count > 0 && c.Slots[0].ClassName == cls).SelectMany(c => c.ClassHeaderIds)), "classEvidence");
+            foreach (var cls in doc.Classes) Require(Same(doc.ClassEvidence.GetValueOrDefault(cls) ?? [], doc.Cells.Where(c => c.Slots.Any(slot => slot.ClassName == cls))
+                .SelectMany(c => c.ClassParts?.FirstOrDefault(p => p.ClassName == cls)?.HeaderIds ?? c.ClassHeaderIds)), "classEvidence");
             foreach (var day in doc.Days) Require(Same(doc.DayEvidence.GetValueOrDefault(day) ?? [], doc.Cells.Where(c => c.Slots.Count > 0 && c.Slots[0].Day == day).SelectMany(c => c.DayHeaderIds)), "dayHeaderCoverage");
             var clocks = doc.ClockBindings.Where(p => (p.Value.SpanStart == p.Value.SpanEnd ? doc.Times : doc.SpanTimes).TryGetValue(p.Key, out var clock) && ClockBound(p.Value.Day, p.Value.SpanStart, p.Value.SpanEnd, clock))
                 .SelectMany(p => (doc.ClockReplicas.GetValueOrDefault(p.Key) ?? []).Prepend(p.Value)).ToArray();
@@ -342,12 +369,24 @@ public static class RecoveryValidator
             if (cell.Slots.Count > 0)
             {
                 var slot = cell.Slots[0];
-                Require(Heading(cell.ClassHeaderIds, doc.ClassEvidence.GetValueOrDefault(slot.ClassName) ?? [], ClassLabels(slot.ClassName), cell.Page, cell.Box, cell.ClassRegion), "classBinding");
+                if (cell.ClassParts is null)
+                    Require(Heading(cell.ClassHeaderIds, doc.ClassEvidence.GetValueOrDefault(slot.ClassName) ?? [], ClassLabels(slot.ClassName), cell.Page, cell.Box, cell.ClassRegion), "classBinding");
                 Require(Heading(cell.DayHeaderIds, doc.DayEvidence.GetValueOrDefault(slot.Day) ?? [], DayLabels(slot.Day), cell.Page, cell.Box, cell.DayRegion), "dayBinding");
                 Require(cell.Slots.All(s => Heading(Members(cell.PeriodHeaderIds, s.Period), _periodIds.GetValueOrDefault(s.Period) ?? [], PeriodLabels(s.Period), cell.Page, cell.Box, cell.PeriodRegions.GetValueOrDefault(s.Period))), "periodBinding");
             }
-            int[] periods = [.. cell.Slots.Select(s => s.Period).Order()];
-            Require(periods.Length > 0 && cell.Slots.Select(s => (s.ClassName, s.Day)).Distinct().Count() == 1 && periods.Zip(periods.Skip(1)).All(p => p.Second == p.First + 1), "span");
+            int[] periods = [.. cell.Slots.Select(s => s.Period).Distinct().Order()];
+            if (cell.ClassParts is { } classes)
+            {
+                Require(doc.Kind == RecoveryKind.Timetable && classes.Count > 0 && cell.Slots.Count > 0
+                    && classes[0].ClassName == cell.Slots[0].ClassName && classes[0].Region == cell.ClassRegion
+                    && classes[0].HeaderIds.SequenceEqual(cell.ClassHeaderIds) && classes.Select(p => p.ClassName).Distinct().Count() == classes.Count
+                    && cell.Slots.SequenceEqual(classes.SelectMany(p => periods.Select(period => new RecoverySlot(p.ClassName, cell.Slots[0].Day, period))))
+                    && classes.All(p => double.IsFinite(p.Top) && double.IsFinite(p.Bottom) && p.Top < p.Bottom
+                        && p.Region is { Axis: RecoveryHeaderAxis.Left } && Heading(p.HeaderIds, doc.ClassEvidence.GetValueOrDefault(p.ClassName) ?? [],
+                            ClassLabels(p.ClassName), cell.Page, new(cell.Box.X, p.Top, cell.Box.Width, p.Bottom - p.Top), p.Region)), "classBinding");
+            }
+            else Require(cell.Slots.Count == periods.Length && cell.Slots.Select(s => (s.ClassName, s.Day)).Distinct().Count() == 1, "span");
+            Require(periods.Length > 0 && periods.Zip(periods.Skip(1)).All(p => p.Second == p.First + 1), "span");
             if (doc.Kind != RecoveryKind.Timetable && periods.Length > 1)
             {
                 var day = cell.Slots[0].Day; var known = doc.SpanTimes.TryGetValue($"{day}:{periods[0]}-{periods[^1]}", out var clock);

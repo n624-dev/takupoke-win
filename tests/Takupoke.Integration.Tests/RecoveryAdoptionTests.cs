@@ -109,6 +109,50 @@ public sealed class RecoveryAdoptionTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EarlierGridRulesRequireFreshConfirmationAfterRestart(bool manual)
+    {
+        Assert.Equal(15, PdfScheduleParser.TimetableVersion);
+        Assert.Equal(14, PdfScheduleParser.SpecialVersion);
+        var oldRules = new RecoveryMetadata("rule", "rules", "3", "3", "1", 2, 9, "2");
+        await using (var store = Store())
+        {
+            var coordinator = await Refused(store);
+            var preview = await coordinator.RecoverAsync(Kind, () => true);
+            var oldResult = preview.Result with { Metadata = oldRules };
+            var acceptance = RecoveryValidator.Accept(preview.Document, oldResult, _clock.Now);
+            var source = (await Read<SourceRecord>(store, "selection"))!;
+            var saved = RecoveryConversion.Analysis(source, new(preview.Document, oldResult, acceptance)) with { ParserVersion = 13 };
+            await store.SaveAnalysisAsync(await store.BeginAsync(), saved);
+        }
+        await using var reopened = Store();
+        var next = Coordinator(reopened);
+        var previous = (await Read<MaterialAnalysis>(reopened, "analysis"))!;
+        Assert.Equal(oldRules, previous.Recovery!.Result.Metadata);
+        Assert.False(RecoveryValidator.CanReuse(previous.Recovery, previous.SourceDigest));
+        var check = manual ? await next.ReparseAsync(Kind, 2026) : await next.RefreshAsync(Kind, 2026);
+        Assert.False(check.Parsed);
+        Assert.Equal("P03", (await Read<MaterialAttempt>(reopened, "attempt"))!.Failure);
+        var fresh = await next.RecoverAsync(Kind, () => true);
+        Assert.NotEqual(oldRules, fresh.Result.Metadata);
+        using var stopped = new CancellationTokenSource();
+        stopped.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => next.AdoptAsync(fresh, () => true, stopped.Token));
+        Sql("CREATE TRIGGER fictional_reject BEFORE INSERT ON entry WHEN NEW.key='analysis.ExamReturn' BEGIN SELECT RAISE(ABORT,'fictional'); END;");
+        Assert.Equal(RecoveryCode.NotSaved, await Refusal(() => next.AdoptAsync(fresh, () => true)));
+        Sql("DROP TRIGGER fictional_reject");
+        Assert.Equal(DataCodec.Encode(previous), DataCodec.Encode((await Read<MaterialAnalysis>(reopened, "analysis"))!));
+        await next.AdoptAsync(fresh, () => true);
+        var current = (await Read<MaterialAnalysis>(reopened, "analysis"))!;
+        Assert.Equal(PdfScheduleParser.SpecialVersion, current.ParserVersion);
+        Assert.True(RecoveryValidator.CanReuse(current.Recovery!, current.SourceDigest));
+        _clock.Now = _clock.Now.AddMonths(manual ? 12 : 6);
+        Assert.Equal(RecoveryCode.NeedsAnalysis, await Refusal(() => next.AdoptAsync(fresh, () => true)));
+        Assert.Null(await Read<MaterialAnalysis>(reopened, "analysis"));
+    }
+
+    [Theory]
     [InlineData("lesson")]
     [InlineData("result")]
     [InlineData("table")]

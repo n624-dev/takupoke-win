@@ -1,7 +1,7 @@
 # PDFの復旧・原文検証・採用
 
 対応関係・宣言名・実行方法のSHA-256：
-`437b7334b9c72e5931b03771a05a57c4353ec6ddf2518eca15856ed82ba7334e`
+`e1977bf46efdae29bf2fb9614efb6b40b95fa3eb5468a6523227adaf1db3637a`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -38,6 +38,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 - `PagesDatedInTheCurrentHalfAreRecoveredAndOthersAreNot`
 - `AdoptedResultIsUsedAndKeptWhileTheSameFileIsSelected`
+- `EarlierGridRulesRequireFreshConfirmationAfterRestart`
 - `AlteredAdoptionIsNotUsedAgain`
 - `RefusesWithoutConsentOutsideThePeriodOrAfterAnyChange`
 - `ADocumentOfAnotherHalfYearIsNotOffered`
@@ -45,6 +46,31 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `OnlyThePresentFailureOfTheSelectedPdfIsRecoverable`
 - `PreviewShowsEveryCellThatWouldBeAdopted`
 - `PreviewNamesTheDepartmentClassALessonIsSavedTo`
+
+## [tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs](../../tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs)
+
+- `CombinedRuledTablesMatchEveryPrintedLesson`
+- `OffsetHeadingEdgesRetainTheWholeUpperLesson`
+- `SharedPartSurvivesShortRowsAndNeighbouringDividers`
+- `LastPeriodHeightDeterminesWhetherTheThirdIsShared`
+- `BottomFrameCannotAppendNotesToTheLastFullWidthLesson`
+- `RecoveryKeepsFirstPeriodUpperPartAndBottomExtension`
+- `SharedRecoveryTextIsClaimedOnceAndShownToBothClasses`
+- `ShortBreaksPreserveExamAndReturnPeriodsInBothReaders`
+- `ExamSpacerMustBeEmptyInBothReaders`
+- `DistantReturnDatesCanShareTheirRowWithAClassHeading`
+- `SegmentedKomaBandStopsBeforeTheSharedLessonDivider`
+- `PartialSingleDayKomaBorderIsNotALesson`
+- `ReturnCannotDropAnUnlabelledLessonBetweenBorders`
+- `ThinStrokeUsesItsPrintedWidthAndStillRejectsCoveringInk`
+- `DenseBottomRulesAreBoundedAndGridLookupsCanBeCancelled`
+- `AdjacentThirdsTakePrecedenceOverADisplacedLine`
+- `RecoveryBindsAMergedLowerPartToBothPeriodsOnly`
+- `TimeAndNotesAboveTheFirstReturnClassAreOutsideTheLessons`
+- `LongClassColumnDoesNotTurnTheFollowingFrameIntoLessons`
+- `ShortBreakInTheSavedPdfSurvivesExtractionAndRecovery`
+- `OffsetHalvesOfABrokenSideStillCloseTheMergedBottom`
+- `RecoveryDoesNotClassifyAnEntireUpperTierAsNotes`
 
 ## [tests/Takupoke.Integration.Tests/RecoveryParityTests.cs](../../tests/Takupoke.Integration.Tests/RecoveryParityTests.cs)
 

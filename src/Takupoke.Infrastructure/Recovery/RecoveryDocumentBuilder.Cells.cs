@@ -20,31 +20,72 @@ public sealed partial class RecoveryDocumentBuilder
 
     private void ReadCells(Sheet sheet)
     {
-        var (page, grid) = (sheet.Page, sheet.Grid);
-        var references = grid.LessonBoxes(sheet.Vertical.Select(v => v.Row!.Value), [.. sheet.Periods.Select(g => g.Cx)]);
-        foreach (var vertical in sheet.Vertical)
-        {
-            var row = vertical.Row!.Value;
-            for (var group = 0; group < sheet.Horizontal.Count; group++)
+        var grid = sheet.Grid.Geometry;
+        var rows = sheet.Vertical.Select(v => v.Row!.Value).ToArray();
+        var timetable = _kind == RecoveryKind.Timetable && !_ruled;
+        var boxes = timetable
+            ? new PdfTimetableGrid(grid, sheet.Periods).Cells(rows, sheet.HeaderBottom, sheet.Vertical[0].Position)
+            : new IReadOnlyList<PdfBox>[rows.Length, sheet.Periods.Count];
+        var owners = new Dictionary<PdfBox, HashSet<int>>();
+        for (var r = 0; r < rows.Length; r++)
+            for (var c = 0; c < sheet.Periods.Count; c++)
             {
-                var horizontal = sheet.Horizontal[group]; var centers = Columns(sheet, group); var seen = new HashSet<PdfBox>();
-                foreach (var x in centers)
+                var row = rows[r];
+                boxes[r, c] ??= grid.Slices(row, sheet.Periods[c].Cx);
+                foreach (var part in boxes[r, c])
+                {
+                    _work.Charge();
+                    if (!timetable && (part.Top < row.Top - 0.8 || part.Bottom > row.Bottom + 0.8)) throw Ambiguous("P08");
+                    if (!owners.TryGetValue(part, out var members)) owners[part] = members = [];
+                    members.Add(r);
+                    if (owners.Count > 10_000) throw new RecoveryException(RecoveryCode.Limit);
+                }
+            }
+        PdfBox[] references = [.. owners.Keys];
+        var seen = new HashSet<PdfBox>();
+        for (var r = 0; r < rows.Length; r++)
+            for (var column = 0; column < sheet.Periods.Count; column++)
+            {
+                var parts = boxes[r, column];
+                // Keep the established combined record for an ordinary divided
+                // cell. A shared part or changing span needs its own evidence.
+                var separate = timetable && parts.Any(part => owners[part].Count > 1
+                    || part.Left != parts[0].Left || part.Right != parts[0].Right);
+                foreach (var main in parts)
                 {
                     _work.Token.ThrowIfCancellationRequested();
-                    var main = grid.Box(x, vertical.Position);
                     if (!seen.Add(main)) continue;
-                    int[] covered = [.. Enumerable.Range(1, _count).Where(p => main.Left < centers[p - 1] && centers[p - 1] < main.Right)];
-                    if (covered.Length == 0) throw Ambiguous();
-                    var edges = page.Lines.Where(l => l.Horizontal && l.X1 <= x && x <= l.X2 && row.Top + 1 < l.Y1 && l.Y1 < row.Bottom - 1)
-                        .Select(l => l.Y1).Distinct().Order().Prepend(row.Top).Append(row.Bottom).ToArray();
-                    PdfBox[] parts = [.. edges.Zip(edges.Skip(1)).Select(p => grid.Box(x, (p.First + p.Second) / 2)).Distinct().OrderBy(b => b.Top)];
-                    var exam = _kind == RecoveryKind.Exam; var (cls, day) = exam ? (horizontal, vertical) : (vertical, horizontal);
-                    var draft = new Draft($"cell-{sheet.Number}-{_cells.Count}");
-                    foreach (var part in parts) ReadPart(sheet, draft, part, references, whole: covered.Length == 1 && parts.Length == 1, single: parts.Length == 1);
+                    var group = column / _count;
+                    var horizontal = sheet.Horizontal[group]; var centers = Columns(sheet, group);
+                    int[] covered = [.. Enumerable.Range(1, _count).Where(p => main.Left + 0.5 < centers[p - 1] && centers[p - 1] < main.Right - 0.5)];
+                    if (covered.Length == 0 || group > 0 && main.Left < sheet.Periods[group * _count - 1].Cx
+                        || group + 1 < sheet.Horizontal.Count && main.Right > sheet.Periods[(group + 1) * _count].Cx) throw Ambiguous("P08");
                     int[] heads = [.. covered.Select(p => group * _count + p - 1)];
-                    _cells.Add(new(draft.Id, sheet.Number, RecoveryBox.Of(new PdfBox(main.Left, row.Top, main.Right, row.Bottom)), [.. covered.Select(p => new RecoverySlot(cls.Value, day.Value, p))])
+                    var exam = _kind == RecoveryKind.Exam;
+                    var (cls, day) = exam ? (horizontal, sheet.Vertical[r]) : (sheet.Vertical[r], horizontal);
+                    IReadOnlyList<PdfBox> read = separate ? [main] : parts;
+                    var bounds = new PdfBox(main.Left, read[0].Top, main.Right, read[^1].Bottom);
+                    var draft = new Draft($"cell-{sheet.Number}-{_cells.Count}");
+                    foreach (var part in read)
                     {
-                        SourceIds = draft.SourceIds, BlankFields = draft.Blank, ConfirmedEmpty = draft.SourceIds.Count == 0,
+                        if (part.Left != main.Left || part.Right != main.Right || heads.Any(c => !boxes[r, c].Contains(part))) throw Ambiguous("P08");
+                        seen.Add(part);
+                        ReadPart(sheet, draft, part, references, whole: covered.Length == 1 && read.Count == 1, single: read.Count == 1);
+                    }
+                    RecoveryClassPart[]? classes = null;
+                    if (separate)
+                    {
+                        classes = [.. owners[main].Order().Select(index =>
+                        {
+                            var axis = sheet.Vertical[index]; var slot = boxes[index, column];
+                            if (heads.Any(c => !boxes[index, c].Contains(main))) throw Ambiguous("P08");
+                            return new RecoveryClassPart(axis.Value, axis.Ids, axis.Region, slot[0].Top, slot[^1].Bottom);
+                        })];
+                    }
+                    string[] names = classes is null ? [cls.Value] : [.. classes.Select(c => c.ClassName)];
+                    _cells.Add(new(draft.Id, sheet.Number, RecoveryBox.Of(bounds), [.. names.SelectMany(name => covered.Select(p => new RecoverySlot(name, day.Value, p)))])
+                    {
+                        ClassParts = classes, SourceIds = draft.SourceIds, BlankFields = draft.Blank, ConfirmedEmpty = draft.SourceIds.Count == 0,
                         ParallelCount = Math.Max(1, draft.Mode == RecoveryBindingMode.Fixed ? draft.Bindings.Count : draft.Scopes.Count / 3),
                         ClassHeaderIds = cls.Ids, DayHeaderIds = day.Ids, ClassRegion = cls.Region, DayRegion = day.Region,
                         PeriodHeaderIds = [.. heads.Select(i => sheet.PeriodIds[i])],
@@ -53,7 +94,6 @@ public sealed partial class RecoveryDocumentBuilder
                     });
                 }
             }
-        }
     }
 
     private string Own(Sheet sheet, Draft draft, IReadOnlyList<PdfGlyph> glyphs)

@@ -137,7 +137,7 @@ public sealed class PdfPaintVisibility(CancellationToken token = default, bool p
             if (Thin(rectangle)) _rules.Add(item);
         }
         if (!paint.Stroke) return;
-        var radius = Math.Max(1, _state.Width) * paint.StrokeScale / 2;
+        var radius = (_state.Width == 0 ? 1 : _state.Width) * paint.StrokeScale / 2;
         foreach (var path in paint.Paths)
             for (var index = 1; index < path.Count; index++)
             {

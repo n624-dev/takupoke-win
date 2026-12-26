@@ -27,8 +27,8 @@ python3 scripts/test_catalog.py check --base <元のコミット>  # 変更に�
 | [状況画面・更新の一括確認・サービス稼働状況](test-catalog/status.md) | 17 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [日本語・英語の表示・日時の表記・訳の不足](test-catalog/localization.md) | 16 | Linux／Windows .NET・Python（画面の表示はWindows限定） |
 | [時間割・授業名・時刻・日付](test-catalog/timetable.md) | 54 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [Strict PDF・文字・罫線・試験・返却](test-catalog/pdf.md) | 63 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [PDFの復旧・原文検証・採用](test-catalog/pdf-recovery.md) | 14 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [Strict PDF・文字・罫線・試験・返却](test-catalog/pdf.md) | 85 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [PDFの復旧・原文検証・採用](test-catalog/pdf-recovery.md) | 37 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [固定iOS参照・独立期待値](test-catalog/parity.md) | 44 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [WinUI画面・行選択・表示領域・実操作・再起動](test-catalog/app-ui.md) | 64 | Windows WinUI x64。Linuxクロスビルドは操作成功に数えない |
 | [配布パッケージ・ライセンス・公開情報](test-catalog/release.md) | 22 | Linux Python／Windows包装・導入検証 |

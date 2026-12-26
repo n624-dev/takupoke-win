@@ -8,8 +8,8 @@ namespace Takupoke.Infrastructure.Parsing;
 
 public static partial class PdfScheduleParser
 {
-    public const int TimetableVersion = 14;
-    public const int SpecialVersion = 13;
+    public const int TimetableVersion = 15;
+    public const int SpecialVersion = 14;
     private const int MaximumRecords = 10000;
     private static string Joined(IEnumerable<PdfGlyph> glyphs) => string.Concat(glyphs.Select(g => g.Text));
     private static string Heading(PdfPageLayout page, double fraction) => PdfGrid.Key(string.Concat(PdfGrid.Rows(page.Glyphs.Where(g => g.Cy < page.Height * fraction)).Select(Joined)));
@@ -31,28 +31,27 @@ public static partial class PdfScheduleParser
         var page = pages[0]; page.Validate(1); token.ThrowIfCancellationRequested();
         var heading = Heading(page, 1.0 / 8); var year = Year(heading, 1);
         if (!heading.Contains("時間割") || heading.Contains("前期") == heading.Contains("後期")) throw new PdfParseException("P04", 1);
-        var grid = new PdfGrid(page); var header = PeriodHeader(page, "12345678", 5, 0.2);
-        var first = grid.Box(header[0].Cx, header[0].Cy); var classBox = grid.Box(first.Left - 2, first.Bottom + 20);
-        var bodyBottom = page.Lines.Where(l => l.Vertical && Math.Abs(l.X1 - classBox.Right) < 0.3).Select(l => l.Y2).DefaultIfEmpty(double.NaN).Max();
-        if (!double.IsFinite(bodyBottom)) throw new PdfParseException("P06", 1);
-        var classRows = PdfGrid.Rows(page.Glyphs.Where(g => classBox.Left < g.Cx && g.Cx < classBox.Right && g.Cy > first.Bottom && g.Cy < bodyBottom));
+        var grid = new PdfGrid(page, token); var header = PeriodHeader(page, "12345678", 5, 0.2);
+        var first = grid.Box(header[0].Cx, header[0].Cy); var classBox = PdfTimetableGrid.ClassColumn(grid, first);
+        var classRows = PdfGrid.Rows(page.Glyphs.Where(g => classBox.Left < g.Cx && g.Cx < classBox.Right && g.Cy > first.Bottom && g.Cy < classBox.Bottom));
+        if (classRows.Count == 0) throw new PdfParseException("P04", 1);
+        var rows = classRows.Select(r => grid.Box((classBox.Left + classBox.Right) / 2, r.Average(g => g.Cy))).ToArray();
+        var cells = new PdfTimetableGrid(grid, header).Cells(rows, first.Bottom, classRows[0].Average(g => g.Cy));
         var classes = new HashSet<string>(); var output = new List<NormalLesson>();
         foreach (var (glyphs, classIndex) in classRows.Select((glyphs, index) => (glyphs, index)))
         {
             token.ThrowIfCancellationRequested();
             var label = PdfGrid.Key(Joined(glyphs));
             if (!Regex.IsMatch(label, "^(?:[1-9]|[A-Z]{2,8})$")) throw new PdfParseException("P14", 1);
-            var y = glyphs.Average(g => g.Cy); var row = grid.Box((classBox.Left + classBox.Right) / 2, y);
+            var y = glyphs.Average(g => g.Cy);
             var grade = PdfGrid.Key(string.Concat(grid.Text(grid.Box(classBox.Left - 2, y))));
             if (grade != "AI" && !Regex.IsMatch(grade, "^[1-9]$")) throw new PdfParseException("P15", 1);
             var name = ClassSelection.Canonical(grade + "_" + label);
             if (!classes.Add(name)) throw new PdfParseException("P16", 1);
-            if (classIndex == 0) row = row with { Top = FirstClassTop(page, header, first.Bottom, row.Top, y) };
             for (var column = 0; column < header.Count; column++)
-                foreach (var box in grid.Slices(row, header[column].Cx))
+                foreach (var box in cells[classIndex, column])
                 {
                     token.ThrowIfCancellationRequested();
-                    if (classIndex == 0 && box.Top < row.Top - 0.8) throw new PdfParseException("P08", 1);
                     var position = new PdfFailurePosition(classIndex + 1, column / 8 + 1, column % 8 + 1);
                     IReadOnlyList<string> lines;
                     try { lines = grid.TimetableText(box); }
@@ -77,29 +76,8 @@ public static partial class PdfScheduleParser
         return new(year, heading.Contains("前期") ? "前期" : "後期", output.Select(ClassAssignment.Assign).ToArray());
     }
 
-    private static double FirstClassTop(PdfPageLayout page, IReadOnlyList<PdfGlyph> periods, double headerBottom, double classTop, double labelY)
-    {
-        // A separate class cell already starts below the supplementary heading.
-        if (classTop > headerBottom + 0.8) return classTop;
-
-        // A spanning class cell needs a boundary shared by all periods. A rule
-        // inside just one or a few lesson cells must stay available to Slices.
-        var rules = page.Lines.Where(l => l.Horizontal && headerBottom + 0.8 < l.Y1 && l.Y1 < labelY - 0.5)
-            .OrderBy(l => l.Y1).ToArray();
-        var edges = new List<(double First, double Last)>();
-        foreach (var period in periods)
-        {
-            bool Crosses(PdfRule l) => l.X1 - 0.8 <= period.Cx && period.Cx <= l.X2 + 0.8;
-            if (rules.FirstOrDefault(Crosses) is not { } first) return headerBottom;
-            edges.Add((first.Y1, rules.Last(Crosses).Y1));
-        }
-        // The first boundary must agree across the table, and at least one
-        // column must establish it unambiguously before the class label.
-        var top = edges.Min(column => column.First);
-        if (edges.Any(column => column.First > top + 0.8) || edges.All(column => column.Last > top + 0.8))
-            throw new PdfParseException("P08", 1);
-        return top;
-    }
+    private static bool IsPeriodAnnotation(string text) =>
+        Regex.IsMatch(text, @"\A(?:[^\r\n]*見出し|[1-8](?:コマ|時限|限)目?(?:\([^\r\n]*\))?|[0-9]{1,2}:[0-9]{2}(?:[~〜][0-9]{1,2}:[0-9]{2})?)\z");
 
     public static string CollapseRoomMarks(string room)
     {
@@ -120,6 +98,13 @@ public static partial class PdfScheduleParser
     }
     private sealed record Run(string Text, PdfBox Box)
     { public double Cx => (Box.Left + Box.Right) / 2; public double Cy => (Box.Top + Box.Bottom) / 2; }
+    internal static bool HeadingStrip(IReadOnlyList<PdfGlyph> glyphs)
+    {
+        var runs = Runs(glyphs);
+        if (runs.All(run => !IsPeriodAnnotation(run.Text))) return false;
+        if (!runs.All(run => IsPeriodAnnotation(run.Text))) throw new PdfParseException("P08", 1);
+        return true;
+    }
     private static IReadOnlyList<Run> Runs(IEnumerable<PdfGlyph> glyphs)
     {
         var runs = new List<Run>();
@@ -218,10 +203,9 @@ public static partial class PdfScheduleParser
         var printed = match.Groups["weekday"];
         return printed.Success && printed.Value[0] != "月火水木金土日"[date.SchoolWeekday() - 1] ? null : date;
     }
-    private static SpecialLesson? SpecialCell(PdfGrid grid, PdfBox box, DateOnly day, string cls, int period, double[] xs, PdfTimes times, int page, double? contentTop = null)
+    private static SpecialLesson? SpecialCell(PdfGrid grid, PdfBox box, DateOnly day, string cls, int period, double[] xs, PdfTimes times, int page)
     {
-        var content = box with { Top = Math.Max(box.Top, contentTop ?? box.Top) };
-        var lines = grid.TimetableText(content).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+        var lines = grid.TimetableText(box).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
         if (lines.Length > 8 || lines.Sum(l => Encoding.UTF8.GetByteCount(l)) > 4096) throw new PdfParseException("P17", page);
         if (lines.Length == 0) return null;
         var covered = xs.Select((x, i) => (x, i)).Where(p => box.Left + 0.5 < p.x && p.x < box.Right - 0.5).Select(p => p.i + 1).ToArray();

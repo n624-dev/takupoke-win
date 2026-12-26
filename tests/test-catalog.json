@@ -351,6 +351,7 @@
         "src/Takupoke.Infrastructure/Parsing/BoundedXml.cs",
         "src/Takupoke.Infrastructure/Parsing/BoundedZip.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfLayout.cs",
+        "src/Takupoke.Infrastructure/Parsing/PdfTimetableGrid.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfPathEngine.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfPigLayoutReader.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Special.cs",
@@ -365,6 +366,7 @@
       ],
       "checks": [
         "tests/Takupoke.Integration.Tests/PdfParsingTests.cs",
+        "tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs",
         "tests/Takupoke.Integration.Tests/PdfVisibilityTests.cs"
       ]
     },
@@ -396,6 +398,7 @@
       "checks": [
         "tests/Takupoke.Integration.Tests/AppLifecycleTests.PdfRecovery.cs",
         "tests/Takupoke.Integration.Tests/RecoveryAdoptionTests.cs",
+        "tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs",
         "tests/Takupoke.Integration.Tests/RecoveryParityTests.cs"
       ]
     },
