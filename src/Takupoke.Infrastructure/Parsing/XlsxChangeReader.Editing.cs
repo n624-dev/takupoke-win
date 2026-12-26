@@ -33,7 +33,8 @@ public static partial class XlsxChangeReader
         var old = layout?.Sheet == name ? layout : null;
         var matches = old is null ? [] : Enumerable.Range(0, rows.Count).Where(index => Header(index).SequenceEqual(old.Original)).ToArray();
         if (requestedRow is { } row && (row < 1 || row > rows.Count)) throw new ChangeParseException(ChangeErrorCode.Headers);
-        var position = requestedRow - 1 ?? (matches.Length == 1 ? matches[0] : likely ?? Math.Max(0, Enumerable.Range(0, rows.Count).ToList().FindIndex(index => Width(index) > 0)));
+        var confirmed = confirmedDigest && old is not null && matches.Contains(old.HeaderRow - 1) ? old.HeaderRow - 1 : (int?)null;
+        var position = requestedRow - 1 ?? confirmed ?? (matches.Length == 1 ? matches[0] : likely ?? Math.Max(0, Enumerable.Range(0, rows.Count).ToList().FindIndex(index => Width(index) > 0)));
         var original = Header(position); var width = Enumerable.Range(position, rows.Count - position).Max(Width);
         IReadOnlyDictionary<int, string> sources = cells.Sources.GetValueOrDefault(position + 1) ?? [];
         var oldWidth = old is null ? 0 : old.PhysicalWidth ?? old.Original.Count;
@@ -43,8 +44,11 @@ public static partial class XlsxChangeReader
         var headers = original.Concat(Enumerable.Repeat("", width - original.Length)).ToList();
         // Columns the sheet lacks can be filled in by hand, so they are offered after the written ones.
         if (reuse) headers = old!.Headers.ToList();
-        else headers.AddRange(ChangeNormalizer.MissingHeaders(headers).Take(ChangeNormalizer.MaximumColumns - headers.Count));
-        for (var column = 0; column < headers.Count; column++) if (headers[column].Length == 0) headers[column] = "列" + (column + 1);
+        else
+        {
+            headers.AddRange(ChangeNormalizer.MissingHeaders(headers).Take(ChangeNormalizer.MaximumColumns - headers.Count));
+            for (var column = 0; column < headers.Count; column++) if (headers[column].Length == 0) headers[column] = "列" + (column + 1);
+        }
         var proposed = new ChangeColumnLayout(name, position + 1, original, headers, reuse ? oldWidth : width, sources.Count == 0 ? null : sources);
         var table = new ChangeEditTable(name, headers, rows, position + 1)
         {

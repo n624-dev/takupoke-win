@@ -9,6 +9,13 @@ namespace Takupoke.Integration.Tests;
 /// <summary>Independent real-font PDF input; no reader output or school data is used.</summary>
 public static class FictionalTimetablePdf
 {
+    public static byte[] ViewerPages(string root)
+    {
+        static PdfPageLayout Page(string text) => new(300, 300,
+            text.Select((c, i) => new PdfGlyph(c.ToString(), 20 + 12 * i, 20, 12, 17.376)).ToArray(), [new(10, 50, 290, 50)]);
+        return MakeSpecial(root, [Page("架空科目A"), Page("架空教員B"), Page("")]);
+    }
+
     /// Embed a separately named real CJK subset into fictional input layouts.
     /// The layouts are test inputs, never output from the production PDF reader.
     public static byte[] MakeSpecial(string root, IReadOnlyList<PdfPageLayout> layouts,

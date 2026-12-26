@@ -21,6 +21,55 @@ public sealed class ChangeCorrectionTests : IAsyncLifetime
     private string DataRoot => Path.Combine(_root, "data");
     private MaterialAnalysis _previous = null!;
 
+    [Theory]
+    [InlineData("時限", null)]
+    [InlineData("校 時", "4")]
+    [InlineData("月日", null)]
+    [InlineData("月日", "2032/7/14")]
+    public async Task WithdrawingOrReplacingACorrectionRemovesItsOldSlotEvenWhileAnotherRowIsPending(string header, string? replacement)
+    {
+        var date = header == "月日";
+        var column = date ? 2 : 4;
+        await File.WriteAllBytesAsync(FilePath, FictionalChangeWorkbook.Create(sheet =>
+        {
+            Remove(sheet, "3", "4");
+            var ns = FictionalChangeWorkbook.Namespace;
+            void Set(string cell, string value) => sheet.Descendants(ns + "c").Single(c => (string?)c.Attribute("r") == cell)
+                .Descendants(ns + "t").Single().Value = value;
+            Set("B2", "全"); Set("C2", "2032/7/17");
+            Set("E5", date ? "1" : "2");
+            if (!date) { Set("E1", header); Set("C5", "2032/7/17"); Set("D5", "土"); }
+        }));
+        await _coordinator.RefreshAsync(MaterialKind.Changes, 2032);
+        await Save(await Open(), new() { [5] = ChangeRowEdit.None.WithValue(column, date ? "2032/7/17" : "1", header) });
+        var corrected = (await Analysis())!;
+        Assert.Equal(2, Assert.Single(corrected.UnresolvedChanges!).SourceRow);
+        var old = Assert.Single(corrected.ScheduleChanges!);
+        Assert.Equal(("2032-07-17", "1"), (old.ChangeDate, old.Period));
+        await Save(await Open(), replacement is null ? [] : new() { [5] = ChangeRowEdit.None.WithValue(column, replacement, header) });
+        var current = Assert.Single((await Analysis())!.ScheduleChanges!);
+        Assert.Equal(date ? (replacement is null ? "2032-07-12" : "2032-07-14", "1") : ("2032-07-17", replacement ?? "2"),
+            (current.ChangeDate, current.Period));
+    }
+
+    [Fact]
+    public async Task ConfirmedBlankOptionalHeadingKeepsCorrectionsOnReanalysis()
+    {
+        var session = await Open();
+        var draft = new ChangeEditorDraft(session.Review, 2032);
+        var note = draft.Table.Headers.ToList().IndexOf("備考");
+        draft.SetHeader(note, "");
+        draft.SetExcluded(3, true); draft.SetExcluded(4, true);
+        draft.SetValue(2, 6, "架空科目B");
+        await _coordinator.SaveChangeEditsAsync(session, draft.Reviewed, draft.Edits, 2032);
+        var reopened = (await Open()).Review;
+        Assert.Equal("", reopened.Layout.Headers[note]); Assert.Empty(reopened.Previous);
+        Assert.Equal(draft.Edits, reopened.Edits);
+        Assert.True((await _coordinator.ReparseAsync(MaterialKind.Changes, 2032)).Parsed);
+        Assert.Equal("架空科目B", (await Analysis())!.Changes![0].AfterSubject);
+        Assert.Empty((await Source()).PersonalChanges!.History);
+    }
+
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(_root);

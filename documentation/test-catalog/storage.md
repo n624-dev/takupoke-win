@@ -1,7 +1,7 @@
 # 暗号化DB・原子保存・設定・年度期限
 
 対応関係・宣言名・実行方法のSHA-256：
-`d60fa5394c786c31396cbb171d343de69782fc83043fc842be32b580370625ac`
+`0d9d785e0f32d9d86357cb97f2daa6b43e85b30adf5c822afdea57048c9dec3e`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -53,6 +53,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs](../../tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs)
 
+- `WithdrawingOrReplacingACorrectionRemovesItsOldSlotEvenWhileAnotherRowIsPending`
+- `ConfirmedBlankOptionalHeadingKeepsCorrectionsOnReanalysis`
 - `SavedCorrectionsPersistWithTheAnalysisAndSurviveRefreshReparseAndRestart`
 - `AnUpdatedFileKeepsCorrectionsOfUnchangedRowsAndNeverRevivesAReplacedOne`
 - `CorrectionsBelongToOneYearAndOnePath`
@@ -80,6 +82,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `FailedYearSaveKeepsItsDraftAndSuccessfulUnchangedSaveClearsIt`
 - `UnlockDuringUnfinishedReadReloadsAfterCancellationWithEitherTraySetting`
 - `FinishingBeforeUnlockAndRemainingLockedNeverApplyTheCancelledSnapshot`
+- `UserStopSurvivesUnlockUntilTheAppReturns`
+- `UserStopSurvivesSleepUntilAnExplicitActionResumesChecks`
 - `ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume`
 - `QueuedUnlockUsesTheNewRetentionLeaseAndKeepsTheOriginalFile`
 - `SamePeriodStartupReconcilesPendingWithoutClearingAcceptedOsHistory`

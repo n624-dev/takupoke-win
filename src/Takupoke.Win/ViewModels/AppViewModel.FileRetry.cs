@@ -17,7 +17,7 @@ public sealed partial class AppViewModel
     {
         if (!result.Transient || made >= FileRetryLimit) { _fileRetries.Remove(result.Kind); return; }
         _fileRetries[result.Kind] = made;
-        if (_fileRetryStop is not null || _automaticPaused || Locked) return;
+        if (_fileRetryStop is not null || AutomaticRefreshPaused || Locked) return;
         var stop = _fileRetryStop = new(); _fileRetry = RetryFilesAsync(stop, PrivateEpoch, _operationGeneration);
     }
     private void StopFileRetry() { _fileRetries.Clear(); _fileRetryStop?.Cancel(); _fileRetryStop = null; }
@@ -28,7 +28,7 @@ public sealed partial class AppViewModel
             while (_fileRetries.Count > 0)
             {
                 await Task.Delay(FileRetryDelay, stop.Token);
-                if (Locked || _automaticPaused || epoch != PrivateEpoch || generation != _operationGeneration) return;
+                if (Locked || AutomaticRefreshPaused || epoch != PrivateEpoch || generation != _operationGeneration) return;
                 await RunAsync(async token =>
                 {
                     // A check that ran while this one waited may have read the file already.

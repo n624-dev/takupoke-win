@@ -1,7 +1,7 @@
 # WinUI画面・行選択・表示領域・実操作・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`a00e85c424800b1dc22115fca42348c60d8533496f4ac8ad1f85819019f40586`
+`c94fd49e784cfd069c1d2ee012b33171582272b4ce5cab7d67a3b11999eef58e`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -97,6 +97,8 @@
 - `FailedYearSaveKeepsItsDraftAndSuccessfulUnchangedSaveClearsIt`
 - `UnlockDuringUnfinishedReadReloadsAfterCancellationWithEitherTraySetting`
 - `FinishingBeforeUnlockAndRemainingLockedNeverApplyTheCancelledSnapshot`
+- `UserStopSurvivesUnlockUntilTheAppReturns`
+- `UserStopSurvivesSleepUntilAnExplicitActionResumesChecks`
 - `ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume`
 - `QueuedUnlockUsesTheNewRetentionLeaseAndKeepsTheOriginalFile`
 - `SamePeriodStartupReconcilesPendingWithoutClearingAcceptedOsHistory`
@@ -150,3 +152,4 @@
 - `CheckScrollingAcrossRedraws`
 - `CheckEnglish`
 - `CheckPdfRecovery`
+- `CheckSavedPdf`

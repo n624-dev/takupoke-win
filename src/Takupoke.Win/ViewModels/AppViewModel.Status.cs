@@ -345,6 +345,7 @@ public sealed partial class AppViewModel
     public async Task CheckStatusAsync()
     {
         if (StatusChecking || Locked) return;
+        if (_refreshPause == RefreshPause.User) ResumeFileMonitoring();
         var stop = _statusCheckStop = new();
         var files = StatusFiles = NewFileCheck(Enum.GetValues<MaterialKind>());
         var generation = _operationGeneration; var year = Today.SchoolYear();

@@ -29,6 +29,7 @@ internal static partial class Program
             CheckWeekEvents(executable, root);
             CheckEnglish(executable);
             CheckPdfRecovery(executable, root);
+            CheckSavedPdf();
         }
         catch
         {
@@ -300,6 +301,23 @@ internal static partial class Program
         var path = Path.Combine(root, "fictional-return.pdf"); var fixtures = Path.Combine(AppContext.BaseDirectory, "fixtures");
         await File.WriteAllBytesAsync(path, FictionalTimetablePdf.MakeSpecial(fixtures, FictionalPdfPages.RefusedReturn(fixtures, period)));
         await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
-        Require(!(await new MaterialCoordinator(store, new(new WindowsFileIdentity())).SelectAsync(MaterialKind.ExamReturn, path, period.SchoolYear)).Parsed, "The ordinary parser refuses the fictional PDF.");
+        var materials = new MaterialCoordinator(store, new(new WindowsFileIdentity()));
+        Require(!(await materials.SelectAsync(MaterialKind.ExamReturn, path, period.SchoolYear)).Parsed, "The ordinary parser refuses the fictional PDF.");
+        var exam = Path.Combine(root, "fictional-pages.pdf");
+        await File.WriteAllBytesAsync(exam, FictionalTimetablePdf.ViewerPages(fixtures));
+        await materials.SelectAsync(MaterialKind.Exam, exam, period.SchoolYear);
+    }
+
+    private static void CheckSavedPdf()
+    {
+        Navigate("settings"); Invoke("settings-materials"); Invoke("material-details-Exam");
+        Invoke("view-pdf-Exam");
+        void Page(string text) => Wait(() => Find("pdf-page")?.Current.Name == text, "the image exposes only the current page to UI Automation");
+        Page("架空科目A");
+        Invoke(ByName("次のページ")); Page("架空教員B");
+        Invoke(ByName("次のページ")); Page("このページから文字を読み取れませんでした。");
+        Invoke(ByName("前のページ")); Page("架空教員B");
+        Invoke(ByName("閉じる"));
+        Wait(() => Find("pdf-page") is null, "the PDF page is no longer accessible after closing");
     }
 }

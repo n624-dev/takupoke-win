@@ -1,7 +1,7 @@
 # 通知・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`370350713c8d41eebb43876abbbab9df041c9f5a1d06345345935c267cf0e58a`
+`c6f45f1fdb918e13fb3514ffee84d92dad1e1ff637f200624aafb1a015c73d89`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -78,6 +78,8 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `FailedYearSaveKeepsItsDraftAndSuccessfulUnchangedSaveClearsIt`
 - `UnlockDuringUnfinishedReadReloadsAfterCancellationWithEitherTraySetting`
 - `FinishingBeforeUnlockAndRemainingLockedNeverApplyTheCancelledSnapshot`
+- `UserStopSurvivesUnlockUntilTheAppReturns`
+- `UserStopSurvivesSleepUntilAnExplicitActionResumesChecks`
 - `ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume`
 - `QueuedUnlockUsesTheNewRetentionLeaseAndKeepsTheOriginalFile`
 - `SamePeriodStartupReconcilesPendingWithoutClearingAcceptedOsHistory`

@@ -20,7 +20,7 @@ public sealed record ChangeRowEdit
     {
         var edit = this with { Values = new Dictionary<int, string>(Values) { [column] = value } };
         return ChangeEditTable.IsWeekday(header) ? edit.WithWeekday(false)
-            : ChangeNormalizer.Token(header) == "月日" && !edit.KeepPrintedWeekday ? edit with { DeriveWeekday = true } : edit;
+            : ChangeNormalizer.Text(header) == "月日" && !edit.KeepPrintedWeekday ? edit with { DeriveWeekday = true } : edit;
     }
     public ChangeRowEdit WithoutValue(int column) => this with { Values = Values.Where(pair => pair.Key != column).ToDictionary() };
     public bool Equals(ChangeRowEdit? other) => other is not null && Excluded == other.Excluded && DeriveWeekday == other.DeriveWeekday

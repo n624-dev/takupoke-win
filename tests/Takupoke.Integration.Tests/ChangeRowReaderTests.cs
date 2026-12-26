@@ -146,6 +146,28 @@ public sealed class ChangeRowReaderTests
     }
 
     [Fact]
+    public void ConfirmedDuplicateHeadingRestoresTheChosenRowAndItsEditsOnlyForTheSameFile()
+    {
+        var bytes = FictionalChangeWorkbook.Create(sheet =>
+        {
+            var copy = new XElement(sheet.Descendants(Ns + "row").First());
+            copy.SetAttributeValue("r", 4);
+            foreach (var cell in copy.Elements(Ns + "c")) cell.SetAttributeValue("r", ((string)cell.Attribute("r")!)[0] + "4");
+            sheet.Descendants(Ns + "row").Single(row => (string?)row.Attribute("r") == "4").ReplaceWith(copy);
+        });
+        var draft = new ChangeEditorDraft(XlsxChangeReader.ReadEditable(bytes, headerRow: 4), 2032);
+        draft.ConfirmLayout(); draft.SetValue(5, 6, "架空科目B"); Verify(draft); Assert.True(draft.CanApply);
+        var saved = draft.Table.Save("架空資料", "digest", 2032, draft.Edits);
+        var personal = new PersonalChangeSettings(2032, draft.Layout, saved, [], "digest");
+        var restored = XlsxChangeReader.ReadEditable(bytes, personal.Layout, confirmedDigest: true).Restore(personal, "架空資料", "digest", 2032);
+        Assert.Equal(4, restored.Table.HeaderRow); Assert.False(restored.RequiresLayoutConfirmation);
+        Assert.Equal(draft.Edits, restored.Edits); Assert.Empty(restored.Previous);
+        var requested = XlsxChangeReader.ReadEditable(bytes, personal.Layout, headerRow: 1, confirmedDigest: true);
+        Assert.Equal(1, requested.Table.HeaderRow); Assert.True(requested.RequiresLayoutConfirmation);
+        Assert.True(XlsxChangeReader.ReadEditable(bytes, personal.Layout).RequiresLayoutConfirmation);
+    }
+
+    [Fact]
     public void AllRowIsNeverFilledFromTheClassesOfOtherRows()
     {
         var bytes = FictionalChangeWorkbook.Create(sheet =>

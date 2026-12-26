@@ -568,6 +568,57 @@ public sealed partial class AppLifecycleTests
         Assert.NotNull(model.Data.Changes);
     }
     [Fact]
+    public async Task UserStopSurvivesUnlockUntilTheAppReturns()
+    {
+        await using var fixture = new Fixture(); var model = await ReadyChanges(fixture, tray: true);
+        model.SuspendAutomaticRefresh();
+        var reads = fixture.Identity.Reads;
+        await model.SetLockedAsync(true);
+        await model.SetLockedAsync(false);
+        await model.RefreshAutomaticallyAsync(force: true);
+        Assert.True(model.AutomaticRefreshPaused);
+        Assert.Equal(reads, fixture.Identity.Reads);
+        Assert.NotNull(model.Data.Changes);
+        await model.ResumeAutomaticRefreshAsync();
+        Assert.False(model.AutomaticRefreshPaused); Assert.NotNull(model.Data.Changes);
+        Assert.True(fixture.Identity.Reads > reads);
+    }
+
+    [Theory]
+    [InlineData("manual")]
+    [InlineData("files")]
+    [InlineData("status")]
+    [InlineData("select")]
+    [InlineData("fetch")]
+    [InlineData("reparse")]
+    [InlineData("return")]
+    public async Task UserStopSurvivesSleepUntilAnExplicitActionResumesChecks(string action)
+    {
+        await using var fixture = new Fixture(); var model = await ReadyChanges(fixture);
+        var reads = fixture.Identity.Reads;
+        model.SuspendAutomaticRefresh();
+        model.Cancel(); // Windows suspended.
+        await model.ResumeAfterSystemPauseAsync();
+        Assert.True(model.AutomaticRefreshPaused); Assert.Equal(reads, fixture.Identity.Reads);
+        await (action switch
+        {
+            "manual" => model.RefreshAsync(),
+            "files" => model.CheckFilesAsync(),
+            "status" => model.CheckStatusAsync(),
+            "select" => model.SelectAsync(MaterialKind.Changes, Path.Combine(fixture.Root, "fictional.xlsx")),
+            "fetch" => model.CheckFileAsync(MaterialKind.Changes),
+            "reparse" => model.ReparseAsync(MaterialKind.Changes),
+            "return" => model.ResumeAutomaticRefreshAsync(refresh: false),
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        });
+        Assert.False(model.AutomaticRefreshPaused);
+        reads = fixture.Identity.Reads;
+        model.Cancel();
+        await model.ResumeAfterSystemPauseAsync();
+        Assert.False(model.AutomaticRefreshPaused); Assert.True(fixture.Identity.Reads > reads);
+    }
+
+    [Fact]
     public async Task ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume()
     {
         await using var fixture = new Fixture(); var model = await ReadyChanges(fixture);

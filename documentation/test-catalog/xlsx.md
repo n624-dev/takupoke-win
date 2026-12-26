@@ -1,7 +1,7 @@
 # 時間割変更・曜日・行除外・原文保持
 
 対応関係・宣言名・実行方法のSHA-256：
-`0e25116f39c1c9ddd8d838dd36e897b76fbafa9140f9f73209240b7500eb7d53`
+`350ba2be452484383f976963a83fccde273ddd8e28db05ed5ad8dcddb50ea2ac`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -52,6 +52,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs](../../tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs)
 
+- `WithdrawingOrReplacingACorrectionRemovesItsOldSlotEvenWhileAnotherRowIsPending`
+- `ConfirmedBlankOptionalHeadingKeepsCorrectionsOnReanalysis`
 - `SavedCorrectionsPersistWithTheAnalysisAndSurviveRefreshReparseAndRestart`
 - `AnUpdatedFileKeepsCorrectionsOfUnchangedRowsAndNeverRevivesAReplacedOne`
 - `CorrectionsBelongToOneYearAndOnePath`
@@ -72,6 +74,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AnUnreadableRowIsNamedAndCanBeExcluded`
 - `ProblemsOfOneCellAreReportedThereInsteadOfRejectingTheFile`
 - `AnotherSheetOrHeaderRowIsOnlyUsedAfterConfirmation`
+- `ConfirmedDuplicateHeadingRestoresTheChosenRowAndItsEditsOnlyForTheSameFile`
 - `AllRowIsNeverFilledFromTheClassesOfOtherRows`
 
 ## [tests/Takupoke.Integration.Tests/XlsxChangeReaderTests.cs](../../tests/Takupoke.Integration.Tests/XlsxChangeReaderTests.cs)
@@ -91,6 +94,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ACalculatedUpdateTimeIsLeftUnreadWithoutRejectingTheChange`
 - `RejectsUnsupportedOrAmbiguousStructures`
 - `DayNumbersFollowTheDateSystemOfTheWorkbook`
+- `OnlyTheExactDateHeadingUsesThe1904Epoch`
 - `CancellationStopsReading`
 - `ZipBoundsApplyBeforeReadingDocumentParts`
 - `WorkbookKindIsIndependentOfRemarksAndEscapesDecodeOnlyOnce`

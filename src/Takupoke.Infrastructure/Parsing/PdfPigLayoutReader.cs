@@ -3,6 +3,7 @@ using System.Text;
 using Takupoke.Core;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 using UglyToad.PdfPig.Graphics.Operations;
 using UglyToad.PdfPig.Graphics.Operations.TextShowing;
 using UglyToad.PdfPig.Graphics.Operations.TextState;
@@ -14,6 +15,21 @@ namespace Takupoke.Infrastructure.Parsing;
 /// <summary>Opens bytes locally. Ordinary timetables use a separate, strict drawing interpreter and verify its text against PdfPig.</summary>
 public static class PdfPigLayoutReader
 {
+    /// <summary>Reads one page for accessibility, independently of whether the timetable layout is supported.</summary>
+    public static string? PageText(Stream source, int pageNumber, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        using var document = PdfDocument.Open(source, new ParsingOptions { MaxStackDepth = 64, UseActualText = true });
+        if (document.IsEncrypted || document.NumberOfPages is < 1 or > 12) return null;
+        token.ThrowIfCancellationRequested();
+        var page = document.GetPage(pageNumber);
+        if (page.Letters.Count is < 1 or > 100000 || page.Text.Length > 100000) return null;
+        token.ThrowIfCancellationRequested();
+        var text = ContentOrderTextExtractor.GetText(page, false).Trim();
+        token.ThrowIfCancellationRequested();
+        return text.Length == 0 ? null : text;
+    }
+
     /// <param name="keepSpaces">Keeps the drawn spaces of a timetable, which only the recovery uses.</param>
     public static IReadOnlyList<PdfPageLayout> Read(byte[] bytes, MaterialKind kind, CancellationToken token = default, bool keepSpaces = false)
     {

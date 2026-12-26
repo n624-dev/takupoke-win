@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
 using Takupoke.Core;
+using Takupoke.Infrastructure.Parsing;
 using Windows.Data.Pdf;
 using Windows.Storage.Streams;
 
@@ -80,10 +81,11 @@ public sealed partial class MainWindow
     {
         if (_dialogOpen || _model.Locked) return;
         var owner = new object(); _dialogOwner = owner;
-        Image? image = null; ContentDialog? dialog = null;
+        Image? image = null; ContentDialog? dialog = null; var closed = false;
         try
         {
             var epoch = _model.PrivateEpoch;
+            bool Current() => !closed && epoch == _model.PrivateEpoch && !_model.Locked;
             var bytes = await _model.ReadPdfAsync(kind, accepted);
             using var source = new InMemoryRandomAccessStream();
             try
@@ -95,48 +97,81 @@ public sealed partial class MainWindow
             var document = await PdfDocument.LoadFromStreamAsync(source);
             if (epoch != _model.PrivateEpoch || _model.Locked) return;
             if (document.PageCount is < 1 or > 12) { if (ReferenceEquals(_dialogOwner, owner)) _dialogOwner = null; await Message(Tr("PDFを表示できません"), Tr("ページ数が対応範囲外です。")); return; }
-            image = new Image(); AutomationProperties.SetName(image, Tr("保存した資料のPDFページ。読み取った内容は解析結果から確認できます。"));
+            image = new Image(); AutomationProperties.SetAutomationId(image, "pdf-page");
             _pdfImage = image;
             var label = Text(""); var pageNumber = 0u; var zoom = new Slider { Header = Tr("表示幅"), Minimum = 300, Maximum = 1600, Value = 700 };
             var rendering = false; var pending = false;
+            async Task DescribePage(uint requestedPage, CancellationToken token)
+            {
+                string? text = null;
+                try
+                {
+                    // Read the exact bytes being displayed, with an independent stream position.
+                    using var copy = source.CloneStream();
+                    copy.Seek(0);
+                    text = await Task.Run(() =>
+                    {
+                        using var input = copy.AsStreamForRead();
+                        return PdfPigLayoutReader.PageText(input, (int)requestedPage + 1, token);
+                    }, token);
+                }
+                catch (Exception) { /* The bitmap remains usable. Never report PDF contents or parser errors. */ }
+                if (Current() && !token.IsCancellationRequested && requestedPage == pageNumber)
+                    AutomationProperties.SetName(image, text ?? Tr("このページから文字を読み取れませんでした。"));
+            }
             async Task RenderPage()
             {
-                if (epoch != _model.PrivateEpoch || _model.Locked) return;
+                if (!Current()) return;
                 pending = true; if (rendering) return; rendering = true;
                 try
                 {
-                    while (pending && epoch == _model.PrivateEpoch && !_model.Locked)
+                    while (pending && Current())
                     {
-                    pending = false; var requestedPage = pageNumber; var requestedWidth = (uint)zoom.Value;
-                    using var page = document.GetPage(requestedPage); using var rendered = new InMemoryRandomAccessStream();
-                    await page.RenderToStreamAsync(rendered, new PdfPageRenderOptions { DestinationWidth = requestedWidth });
-                    rendered.Seek(0); var bitmap = new BitmapImage(); await bitmap.SetSourceAsync(rendered);
-                    if (epoch != _model.PrivateEpoch || _model.Locked) return;
-                    if (requestedPage != pageNumber || requestedWidth != (uint)zoom.Value) { pending = true; continue; }
-                    image.Source = bitmap;
-                    label.Text = Trf($"{requestedPage + 1} / {document.PageCount}ページ");
+                        pending = false; var requestedPage = pageNumber; var requestedWidth = (uint)zoom.Value;
+                        using var page = document.GetPage(requestedPage); using var rendered = new InMemoryRandomAccessStream();
+                        await page.RenderToStreamAsync(rendered, new PdfPageRenderOptions { DestinationWidth = requestedWidth });
+                        rendered.Seek(0); var bitmap = new BitmapImage(); await bitmap.SetSourceAsync(rendered);
+                        if (!Current()) return;
+                        if (requestedPage != pageNumber || requestedWidth != (uint)zoom.Value) { pending = true; continue; }
+                        image.Source = bitmap;
+                        label.Text = Trf($"{requestedPage + 1} / {document.PageCount}ページ");
+                        if (_pdfTextRead is null)
+                        {
+                            _pdfTextRead = new();
+                            AutomationProperties.SetName(image, Tr("このページの文字を読み取っています。"));
+                            _ = DescribePage(requestedPage, _pdfTextRead.Token);
+                        }
                     }
                 }
                 finally { rendering = false; }
             }
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            controls.Children.Add(Button(Tr("前のページ"), async () => { if (pageNumber > 0) { pageNumber--; await RenderPage(); } })); controls.Children.Add(label);
-            controls.Children.Add(Button(Tr("次のページ"), async () => { if (pageNumber + 1 < document.PageCount) { pageNumber++; await RenderPage(); } }));
+            controls.Children.Add(Button(Tr("前のページ"), async () => { if (Current() && pageNumber > 0) { pageNumber--; ClearPdfPage(); await RenderPage(); } })); controls.Children.Add(label);
+            controls.Children.Add(Button(Tr("次のページ"), async () => { if (Current() && pageNumber + 1 < document.PageCount) { pageNumber++; ClearPdfPage(); await RenderPage(); } }));
             zoom.ValueChanged += async (_, _) => await RenderPage();
             await RenderPage();
             if (epoch != _model.PrivateEpoch || _model.Locked) return;
             dialog = new ContentDialog { XamlRoot = RootGrid.XamlRoot, Title = Tr("保存したPDF"), CloseButtonText = Tr("閉じる"),
                 Content = Panel(controls, zoom, new ScrollViewer { Content = image, MaxHeight = 450, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto }) };
             _pdfDialog = dialog;
+            dialog.Closing += (_, _) => { closed = true; ClearPdfPage(); };
             await dialog.ShowAsync();
         }
         finally
         {
-            if (image != null) image.Source = null;
-            if (ReferenceEquals(_pdfImage, image)) _pdfImage = null;
+            closed = true;
+            if (ReferenceEquals(_pdfImage, image)) { ClearPdfPage(); _pdfImage = null; }
             if (ReferenceEquals(_pdfDialog, dialog)) _pdfDialog = null;
             if (ReferenceEquals(_dialogOwner, owner)) _dialogOwner = null;
             Render();
         }
+    }
+    private CancellationTokenSource? _pdfTextRead;
+    private void ClearPdfPage()
+    {
+        _pdfTextRead?.Cancel(); _pdfTextRead?.Dispose(); _pdfTextRead = null;
+        if (_pdfImage is not { } image) return;
+        AutomationProperties.SetName(image, "");
+        image.Source = null;
     }
 }

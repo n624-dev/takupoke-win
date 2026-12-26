@@ -1,7 +1,7 @@
 # Strict PDF・文字・罫線・試験・返却
 
 対応関係・宣言名・実行方法のSHA-256：
-`1eaee217f0a275ec83f26777504552c7cf8b45ff0e83a3492201473203cada13`
+`e77be1bb79153ef1f22ecab487d21c9160529486c72cc5039ad16e05b84fb22a`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -41,10 +41,15 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ContentOrderSurvivesOverlappingCharacterBounds`
 - `DisjointFragmentsMergeButContainedOrBackwardsFragmentsAreRejected`
 - `MixedHeightTimetableLinesKeepEstablishedVerticalOrder`
+- `LaterClassKeepsTheUpperLessonsAcrossColumnsWhenPeriodOneIsSplit`
+- `SplitFirstPeriodKeepsUpperLessonsAndSkipsOnlyTheSupplementaryHeading`
+- `AmbiguousFirstRowBoundariesRejectThePage`
+- `MissingBoundaryBelowTheHeadingDoesNotTurnItIntoALesson`
 - `TimetablePreservesParallelLessonsAndEmptyRoom`
 - `TimetableRejectsAmbiguousParallelPairing`
 - `CollapsesOnlyRepeatedVoicingMarksFollowingHalfwidthKana`
 - `PaintedThinRectanglesProvideRulesWithoutBroadHighlightEdges`
+- `SavedPdfTextIsReadOnlyForTheRequestedPageEvenWithoutATimetableGrid`
 - `ReaderVerifiesACompleteSyntheticPdfWithExplicitUnicodeAndFontMetrics`
 - `ReaderRejectsMissingMappingAndFormObjects`
 
