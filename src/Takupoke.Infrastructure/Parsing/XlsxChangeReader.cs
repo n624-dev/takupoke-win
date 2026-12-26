@@ -10,7 +10,7 @@ public sealed record ChangeTable(IReadOnlyList<IReadOnlyList<string>> Rows, IRea
 /// <summary>Reads only bounded XML parts in memory. Formulas are never run and links are never followed.</summary>
 public static partial class XlsxChangeReader
 {
-    public const int Version = ClassCatalog.Version + 1;
+    public const int Version = ClassCatalog.Version + 2;
     public const string SheetName = "時間割変更";
     private const string SpreadsheetNamespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private const string RelationshipNamespace = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -126,23 +126,24 @@ public static partial class XlsxChangeReader
         {
             token.ThrowIfCancellationRequested();
             if (formula.Row < header) { rows[formula.Row - 1][formula.Column] = ""; continue; }
-            if (formula.Row > header && formula.Column < headers.Length && ChangeNormalizer.IsUpdatedHeader(headers[formula.Column]))
+            if (formula.Row > header && formula.Column < headers.Length && (ChangeNormalizer.IsUpdatedHeader(headers[formula.Column]) || ChangeEditTable.IsWeekday(headers[formula.Column])))
             {
                 cellIssues[formula.Row] = new Dictionary<int, ChangeErrorCode>(cellIssues.GetValueOrDefault(formula.Row) ?? new Dictionary<int, ChangeErrorCode>()) { [formula.Column] = ChangeErrorCode.Formula };
                 continue;
             }
-            if (formula.Row == header || formula.Column >= headers.Length || !ChangeEditTable.IsWeekday(headers[formula.Column])) throw new ChangeParseException(ChangeErrorCode.Formula, formula.Row);
+            throw new ChangeParseException(ChangeErrorCode.Formula, formula.Row);
         }
-        var warnings = WeekdayWarnings(rows, content.Formulas, header, headers, date, schoolYear, token);
         foreach (var merge in Merges(opened.Sheet)) if (merge.End.Row >= header) throw new ChangeParseException(ChangeErrorCode.MergedCells, merge.End.Row);
-        return new(rows, warnings, new(opened.Name, content.Rows[header - 1], content.Rows, header)
+        var workbook = new ChangeEditTable(opened.Name, content.Rows[header - 1], content.Rows, header)
         {
+            CellSources = content.Sources.ToDictionary(pair => pair.Key, pair => (IReadOnlyDictionary<int, string>)pair.Value),
             CellIssues = cellIssues, Uses1904 = opened.Uses1904, NumericCells = content.NumericCells, DateCells = content.DateCells, FormattedDates = content.FormattedDates
-        });
+        };
+        return new(rows, WeekdayWarnings(rows, content.Formulas, header, headers, date, schoolYear, workbook, token), workbook);
     }
 
     private static List<ChangeParseException> WeekdayWarnings(IReadOnlyList<IReadOnlyList<string>> rows, IReadOnlyList<(int Row, int Column, bool HasCache)> formulas,
-        int header, string[] headers, int date, int year, CancellationToken token)
+        int header, string[] headers, int date, int year, ChangeEditTable workbook, CancellationToken token)
     {
         var warnings = new List<ChangeParseException>();
         var columns = Enumerable.Range(0, headers.Length).Where(column => ChangeEditTable.IsWeekday(headers[column])).ToArray();
@@ -157,7 +158,7 @@ public static partial class XlsxChangeReader
             if (row.Skip(headers.Length).Any(value => ChangeNormalizer.Text(value).Length > 0)) throw new ChangeParseException(ChangeErrorCode.Headers, number);
             var printed = weekday < row.Count ? row[weekday] : "";
             if (!caches.ContainsKey(number) && string.IsNullOrWhiteSpace(printed)) continue;
-            if (!row.Where((value, index) => index != weekday && ChangeNormalizer.Text(value).Length > 0).Any()) { warnings.Add(new(ChangeErrorCode.WeekdayOnly, number, weekday)); continue; }
+            if (workbook.IsWrittenWeekdayOnly(number, year)) { warnings.Add(new(ChangeErrorCode.WeekdayOnly, number, weekday)); continue; }
             if (date >= row.Count) throw new ChangeParseException(ChangeErrorCode.Date, number, date);
             string day;
             try { day = ChangeNormalizer.Date(row[date], year); }

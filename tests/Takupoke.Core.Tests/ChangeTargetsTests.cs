@@ -76,4 +76,41 @@ public sealed class ChangeTargetsTests
         Assert.Equal("架空科目B", TimetableEngine.EffectiveChange([retained, Change("2_CN", "1")])!.AfterSubject);
         Assert.Equal("架空科目C", TimetableEngine.EffectiveChange([retained])!.AfterSubject);
     }
+
+    [Fact]
+    public void PendingRowCannotInheritAnOlderInterpretationOfTheSameFile()
+    {
+        var current = new ChangeResolution([], [Pending("1", "2")]);
+        var old = Edition("same", Change("2_CN", "1", row: 9), Change("2_ES", "1", row: 4));
+        var other = Edition("earlier", Change("2_ZZ", "1", row: 9));
+        var kept = ChangeRetention.Retain(current, "same", null, false, old, [old, other],
+            ChangeWithdrawals.None, parserVersion: ClassCatalog.Version + 1);
+        Assert.Equal(["2_ES", "2_ZZ"], kept.Editions.SelectMany(e => e.Records).Select(row => row.ClassName));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WithdrawalsCompareCellsEvenWhenOriginalTextCollides(bool exclude)
+    {
+        string[] headings = ["学 年", "学科・クラス", "月日", "時限", "X", "Y"];
+        ChangeEditTable Table(string x, string y) => new("架空", headings, [headings, ["2", "ZZ", Day.Iso(), "1", x, y]], 1);
+        var old = Table("a | Y:b", "");
+        var other = Table("a", "b");
+        ScheduleChange Read(ChangeEditTable table) => Assert.Single(table.Resolve(new Dictionary<int, ChangeRowEdit>(), 2027).Records);
+        var row = Read(old) with { PersonallyEdited = true };
+        Assert.Equal(row.RawText, Read(other).RawText);
+        var edition = Edition("old", row) with { SourceIdentity = "file", Personal = true };
+        var pending = new ChangeResolution([], [Pending("1", "2")]);
+        ChangeRetentionResult Apply(ChangeEditTable table)
+        {
+            var before = new Dictionary<int, ChangeRowEdit> { [2] = ChangeRowEdit.None.WithValue(3, "1", "時限") };
+            var after = new Dictionary<int, ChangeRowEdit>();
+            if (exclude) { before.Clear(); after[2] = new() { Excluded = true }; }
+            var withdrawals = ChangeWithdrawals.Create(table, before, after, pending, true, []);
+            return ChangeRetention.Retain(pending, "new", "file", true, edition, null, withdrawals);
+        }
+        Assert.Single(Apply(other).Editions);
+        Assert.Empty(Apply(old).Editions);
+    }
 }

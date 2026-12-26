@@ -206,4 +206,49 @@ public sealed class ChangeRowReaderTests
         .Single(cell => (string?)cell.Attribute("r") == reference);
     private static void Reject(ChangeErrorCode code, byte[] bytes) =>
         Assert.Equal(code, Assert.Throws<ChangeParseException>(() => XlsxChangeReader.Parse(bytes, 2032)).Code);
+
+    [Theory]
+    [InlineData("str", "-")]
+    [InlineData("e", "#N/A")]
+    [InlineData("n", "48000")]
+    [InlineData("formula", "2032/07/10")]
+    public void UnreadableUpdateCellsDoNotCompeteOrHideWeekdayOnlyRows(string type, string value)
+    {
+        byte[] Workbook(bool withWarnings, bool conflict = false) => FictionalChangeWorkbook.Create(sheet =>
+        {
+            void AddCell(int row, string column, string kind, string text)
+            {
+                var cell = new XElement(Ns + "c", new XAttribute("r", column + row), new XAttribute("t", kind == "formula" ? "str" : kind),
+                    kind == "formula" ? new XElement(Ns + "f", "A1") : null, new XElement(Ns + "v", text));
+                sheet.Descendants(Ns + "row").Single(item => (string?)item.Attribute("r") == row.ToString()).Add(cell);
+            }
+            AddCell(1, "H", "str", "更新日時"); AddCell(1, "I", "str", "最終更新日時");
+            if (conflict) AddCell(2, "H", "str", "2032/07/08"); else AddCell(2, "H", type, value);
+            AddCell(2, "I", "str", "2032/07/09");
+            if (withWarnings) AddCell(4, "H", type, value);
+            else sheet.Descendants(Ns + "row").Where(row => (string?)row.Attribute("r") is "3" or "4").Remove();
+        });
+        Assert.Equal("2032/07/09", XlsxChangeReader.Parse(Workbook(false), 2032)[0].Updated!.Display);
+        Reject(ChangeErrorCode.ConflictingColumns, Workbook(false, conflict: true));
+        var bytes = Workbook(true);
+        var strict = XlsxChangeReader.ReadTable(bytes, 2032);
+        Assert.Contains(strict.Warnings, warning => warning.Row == 4 && warning.Code == ChangeErrorCode.WeekdayOnly);
+        var editable = XlsxChangeReader.ReadEditable(bytes).Table;
+        foreach (var table in new[] { strict.Workbook, editable })
+        {
+            Assert.True(table.IsWrittenWeekdayOnly(4, 2032));
+            var result = table.Resolve(table.LegacyExclusions([3, 4]), 2032);
+            Assert.Equal("2032/07/09", result.Records[0].Updated!.Display);
+        }
+    }
+
+    [Fact]
+    public void LateSheetAndHeaderReadsCannotReplaceTypingOrANewerRequest()
+    {
+        var draft = new ChangeEditorDraft(XlsxChangeReader.ReadEditable(FictionalChangeWorkbook.Valid()), 2032);
+        var first = draft.BeginReload(); var second = draft.BeginReload();
+        Assert.False(first()); Assert.True(second());
+        draft.SetValue(2, 6, "架空の入力"); Assert.False(second());
+        var third = draft.BeginReload(); draft.SetHeader(4, "校 時"); Assert.False(third());
+    }
 }

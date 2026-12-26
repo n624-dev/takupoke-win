@@ -82,9 +82,17 @@ public sealed class PersonalCalendarStore(string root, IKeyProtector protector)
         var complete = true;
         try
         {
-            foreach (var pattern in new[] { "*.calendar*", "settings.bin.*.tmp", "key.bin.*.tmp" })
-                foreach (var file in Directory.EnumerateFiles(_root, pattern))
-                    if (!names.Contains(Path.GetFileName(file))) complete &= TryDelete(file);
+            foreach (var file in Directory.EnumerateFiles(_root))
+            {
+                var name = Path.GetFileName(file);
+                if (names.Contains(name)) continue;
+                var parts = name.Split('.');
+                if (parts is [_, _, var temporary, "tmp"] && Guid.TryParseExact(temporary, "N", out _))
+                    parts = parts[..2];
+                if (parts is [var id, "calendar"] && Guid.TryParseExact(id, "N", out _)
+                    || parts is ["settings" or "key", "bin"] && name.EndsWith(".tmp", StringComparison.Ordinal))
+                    complete &= TryDelete(file);
+            }
         }
         catch (DirectoryNotFoundException) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }

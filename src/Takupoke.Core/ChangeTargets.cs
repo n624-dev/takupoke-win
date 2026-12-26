@@ -33,7 +33,7 @@ public sealed record RetainedChangeEdition(ChangeEditionProvenance Provenance, I
 
 /// <summary>What the user took back or excluded, so that a kept earlier row does not bring it back.</summary>
 /// <param name="UndoneRows">Rows whose corrected class, date or period was withdrawn or replaced.</param>
-/// <param name="UndoneOriginals">The text of those rows that is unique in the file, for matching earlier versions.</param>
+/// <param name="UndoneOriginals">The cell keys of those rows that are unique in the file, for matching earlier versions.</param>
 /// <param name="ExcludedOriginals">The same for excluded rows.</param>
 /// <param name="Fingerprints">Rows already taken back while this same file was in use.</param>
 public sealed record ChangeWithdrawals(IReadOnlySet<int> ExcludedRows, IReadOnlySet<int> UndoneRows, IReadOnlySet<string> UndoneOriginals,
@@ -44,12 +44,13 @@ public sealed record ChangeWithdrawals(IReadOnlySet<int> ExcludedRows, IReadOnly
     /// <param name="before">The corrections that were in effect before this save.</param>
     /// <param name="manual">The user saved the corrections, as opposed to a new file reusing them.</param>
     public static ChangeWithdrawals Create(ChangeEditTable table, IReadOnlyDictionary<int, ChangeRowEdit> before, IReadOnlyDictionary<int, ChangeRowEdit> after,
-        ChangeResolution resolution, bool manual, IReadOnlyList<string> fingerprints, CancellationToken token = default)
+        ChangeResolution resolution, bool manual, IReadOnlyList<string> fingerprints, CancellationToken token = default,
+        IReadOnlyList<string>? previousHeaders = null)
     {
-        var date = table.DateColumn;
-        var targets = Enumerable.Range(0, table.Headers.Count)
-            .Where(column => column == date || ChangeNormalizer.Text(table.Headers[column]) is "学 年" or "学科・クラス")
-            .Concat(ChangeNormalizer.Columns(table.Headers)[ChangeNormalizer.Field.Period]).ToArray();
+        static IEnumerable<int> Targets(IReadOnlyList<string> headers) => Enumerable.Range(0, headers.Count)
+            .Where(column => ChangeNormalizer.Text(headers[column]) is "月日" or "学 年" or "学科・クラス")
+            .Concat(ChangeNormalizer.Columns(headers)[ChangeNormalizer.Field.Period]);
+        var targets = Targets(table.Headers).Union(Targets(previousHeaders ?? table.Headers)).ToArray();
         var undone = manual ? before.Where(pair => targets.Any(column => pair.Value.Values.TryGetValue(column, out var old)
                 && after.GetValueOrDefault(pair.Key)?.Values.GetValueOrDefault(column) != old))
             .Select(pair => pair.Key).ToHashSet() : [];
@@ -58,8 +59,8 @@ public sealed record ChangeWithdrawals(IReadOnlySet<int> ExcludedRows, IReadOnly
         var counts = new Dictionary<ChangeOriginalRow, int>();
         foreach (var row in table.RowIds()) { token.ThrowIfCancellationRequested(); var original = table.Original(row); counts[original] = counts.GetValueOrDefault(original) + 1; }
         bool Unique(int row) => counts.GetValueOrDefault(table.Original(row)) == 1;
-        string Original(int row) => ChangeNormalizer.OriginalText(table.Rows[row - 1], table.OriginalHeaders ?? table.Headers);
-        return new(excluded, undone, undone.Where(Unique).Select(Original).ToHashSet(), excluded.Where(Unique).Select(Original).ToHashSet(), fingerprints);
+        HashSet<string> Keys(IEnumerable<int> rows) => rows.Where(Unique).Select(table.OriginalKey).OfType<string>().ToHashSet();
+        return new(excluded, undone, Keys(undone), Keys(excluded), fingerprints);
     }
 }
 public sealed record ChangeRetentionResult(IReadOnlyList<RetainedChangeEdition> Editions, IReadOnlyList<string> Undone);
@@ -119,30 +120,34 @@ public static class ChangeRetention
     /// </summary>
     public static ChangeRetentionResult Retain(ChangeResolution current, string sourceDigest, string? sourceIdentity, bool personal,
         RetainedChangeEdition? previous, IReadOnlyList<RetainedChangeEdition>? previousRetained,
-        ChangeWithdrawals withdrawals, CancellationToken cancellationToken = default)
+        ChangeWithdrawals withdrawals, CancellationToken cancellationToken = default, int? parserVersion = null)
     {
         if (current.Unresolved.Count == 0 || previous is null) return new([], []);
         var undone = previous.Provenance.SourceDigest == sourceDigest ? withdrawals.Fingerprints.ToHashSet() : [];
         var coverage = new PendingChangeCoverage(current.Unresolved);
+        var pendingRows = current.Unresolved.Select(target => target.SourceRow).ToHashSet();
         var currentRows = current.Records.Select(NotificationDiff.Fingerprint).ToHashSet();
         var seenPeriods = new Dictionary<ChangeFingerprint, HashSet<int>>();
         var seenUndated = new HashSet<ChangeFingerprint>();
         var result = new List<RetainedChangeEdition>();
         foreach (var edition in new[] { previous }.Concat(previousRetained ?? []))
         {
+            var superseded = parserVersion is not null && edition.Provenance.ParserVersion != parserVersion
+                && edition.Provenance.SourceDigest == sourceDigest;
             var kept = new List<ScheduleChange>(); var sameSource = sourceIdentity is not null && edition.SourceIdentity == sourceIdentity;
-            var rowsByText = edition.Records.Where(record => record.SourceRow is not null && (withdrawals.ExcludedOriginals.Contains(record.RawText) || withdrawals.UndoneOriginals.Contains(record.RawText)))
-                .GroupBy(record => record.RawText).ToDictionary(group => group.Key, group => group.Select(record => record.SourceRow).Distinct().Count());
+            var rowsByKey = edition.Records.Where(record => record.SourceRow is not null && record.OriginalRowKey is not null && (withdrawals.ExcludedOriginals.Contains(record.OriginalRowKey) || withdrawals.UndoneOriginals.Contains(record.OriginalRowKey)))
+                .GroupBy(record => record.OriginalRowKey!).ToDictionary(group => group.Key, group => group.Select(record => record.SourceRow).Distinct().Count());
             foreach (var record in edition.Records)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!coverage.Includes(record)) continue;
+                if (superseded && (record.SourceRow is null || pendingRows.Contains(record.SourceRow.Value))) continue;
                 var identity = NotificationDiff.Fingerprint(record);
                 var sameRow = edition.Provenance.SourceDigest == sourceDigest && record.SourceRow is { } row
                     && (withdrawals.ExcludedRows.Contains(row) || record.PersonallyEdited && withdrawals.UndoneRows.Contains(row));
-                var unique = sameSource && rowsByText.GetValueOrDefault(record.RawText) == 1;
-                if (sameRow || unique && (withdrawals.ExcludedOriginals.Contains(record.RawText)
-                    || personal && edition.Personal && record.PersonallyEdited && withdrawals.UndoneOriginals.Contains(record.RawText)))
+                var unique = sameSource && record.OriginalRowKey is not null && rowsByKey.GetValueOrDefault(record.OriginalRowKey) == 1;
+                if (sameRow || unique && record.OriginalRowKey is not null && (withdrawals.ExcludedOriginals.Contains(record.OriginalRowKey)
+                    || personal && edition.Personal && record.PersonallyEdited && withdrawals.UndoneOriginals.Contains(record.OriginalRowKey)))
                 { undone.Add(identity.Fingerprint); continue; }
                 if (undone.Contains(identity.Fingerprint) || currentRows.Contains(identity)) continue;
                 if (coverage.AffectedPeriods(record) is not { } affected)

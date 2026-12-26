@@ -1,7 +1,7 @@
 namespace Takupoke.Core;
 
 public enum FileCheckStep { Acquiring, CheckingDigest, Parsing, Saving }
-public enum FileCheckOutcome { Pending, WaitingForPrevious, Running, Unchanged, Reanalyzed, Updated, Failed, Cancelled, Replaced }
+public enum FileCheckOutcome { Pending, WaitingForPrevious, Running, Unchanged, Reanalyzed, Updated, Failed, Cancelled, Replaced, TimedOut }
 
 /// <summary>One user-requested update check of the selected timetable files. It keeps its own progress and
 /// result, so a later automatic check or another operation never rewrites them.</summary>
@@ -26,8 +26,11 @@ public sealed class FileCheckRun
         outcome is not (FileCheckOutcome.Pending or FileCheckOutcome.WaitingForPrevious or FileCheckOutcome.Running);
     private static bool IsChecked(FileCheckOutcome outcome) =>
         outcome is FileCheckOutcome.Unchanged or FileCheckOutcome.Reanalyzed or FileCheckOutcome.Updated;
-    public FileCheckOutcome Outcome(MaterialKind kind) => _outcomes.GetValueOrDefault(kind);
-    public int CompletedCount => Kinds.Count(kind => IsFinished(Outcome(kind)));
+    // While a retry is due the last attempt failed, but the request has no final answer yet.
+    private readonly HashSet<MaterialKind> _retrying = [];
+    public void AwaitRetry(MaterialKind kind) => _retrying.Add(kind);
+    public FileCheckOutcome Outcome(MaterialKind kind) => _retrying.Contains(kind) ? FileCheckOutcome.Failed : _outcomes.GetValueOrDefault(kind);
+    public int CompletedCount => Kinds.Count(kind => IsFinished(_outcomes[kind]));
 
     /// <summary>The earlier operation ended and this check can start.</summary>
     public void Begin()
@@ -37,13 +40,15 @@ public sealed class FileCheckRun
     public void Report(MaterialKind kind, FileCheckStep step)
     {
         if (Finished || !_outcomes.TryGetValue(kind, out var outcome) || IsFinished(outcome)) return;
+        _retrying.Remove(kind);
         _outcomes[kind] = FileCheckOutcome.Running; _steps[kind] = step;
     }
     public void Finish(MaterialKind kind, FileCheckOutcome outcome, DateTimeOffset at)
     {
         if (Finished || !_outcomes.TryGetValue(kind, out var current) || IsFinished(current) || !IsFinished(outcome)) return;
+        _retrying.Remove(kind);
         _outcomes[kind] = outcome;
-        if (Kinds.All(item => IsFinished(Outcome(item)))) FinishedAt = at;
+        if (Kinds.All(item => IsFinished(_outcomes[item]))) FinishedAt = at;
     }
     /// <summary>Files without an answer end the same way, so the check never waits forever.</summary>
     public void FinishRemaining(FileCheckOutcome outcome, DateTimeOffset at)
@@ -56,7 +61,7 @@ public sealed class FileCheckRun
         MaterialKind.Timetable => Tr("通常時間割"), MaterialKind.Changes => Tr("時間割変更"), MaterialKind.Exam => Tr("試験時間割"), _ => Tr("試験返却時間割")
     };
     private static string List(IEnumerable<MaterialKind> kinds) => string.Join(Tr("、"), kinds.Select(Title));
-    private MaterialKind[] Of(FileCheckOutcome outcome) => Kinds.Where(kind => Outcome(kind) == outcome).ToArray();
+    private MaterialKind[] Of(FileCheckOutcome outcome) => Kinds.Where(kind => _outcomes[kind] == outcome).ToArray();
 
     public string ProgressTitle => Trf($"更新を確認中 — {CompletedCount}/{Kinds.Count}ファイル完了");
     /// <summary>The files being worked on and their step, or the files that wait for an earlier operation.</summary>
@@ -90,10 +95,11 @@ public sealed class FileCheckRun
             if (unchanged > 0) text.Add(text.Count == 0 && failed.Length == 0
                 ? Trf($"{unchanged}ファイルを確認しました。変更はありません。") : Trf($"ほか{unchanged}ファイルに変更はありません。"));
             if (failed.Length > 0) text.Add(Trf($"{List(failed)}は確認できませんでした。"));
+            if (Of(FileCheckOutcome.TimedOut) is { Length: > 0 } expired) text.Add(Trf($"{List(expired)}の確認が時間切れになりました。"));
             if (replaced.Length > 0) text.Add(Trf($"{List(replaced)}は選び直したため、確認を取りやめました。"));
             return string.Join(IsEnglish ? " " : "", text);
         }
     }
-    public StatusTone ResultTone => Of(FileCheckOutcome.Failed).Length > 0 ? StatusTone.Attention
+    public StatusTone ResultTone => Of(FileCheckOutcome.Failed).Length + Of(FileCheckOutcome.TimedOut).Length > 0 ? StatusTone.Attention
         : Of(FileCheckOutcome.Cancelled).Length + Of(FileCheckOutcome.Replaced).Length > 0 ? StatusTone.Neutral : StatusTone.Good;
 }

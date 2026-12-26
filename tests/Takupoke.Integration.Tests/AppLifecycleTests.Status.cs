@@ -263,4 +263,183 @@ public sealed partial class AppLifecycleTests
         Assert.Equal([DataSet.Syllabus], f.Model.SharedUpdateResults.Where(result => result.Updated).Select(result => result.Kind)); Assert.IsType<SyllabusDestination.Subject>(Open());
         await f.Model.SavePreferencesAsync(current => current with { SyllabusDepartment = "" }); Assert.DoesNotContain("syllabusDepartment", await File.ReadAllTextAsync(file));
     }
+
+    [Fact]
+    public async Task LaterRevisionFailureDoesNotChangeAnEarlierStatusAnswer()
+    {
+        await using var f = new StatusFixture(); await f.Fill();
+        f.Server.StatusRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var check = f.Model.CheckStatusAsync();
+        try
+        {
+            await Until(() => !f.Model.Busy && f.Model.RevisionCheckedAt(DataSet.Links) is not null && f.Model.StatusFiles!.Finished);
+            f.Server.RevisionsFail = true;
+            await f.Model.CheckLinkRevisionAsync(force: true);
+            Assert.Contains(DataSet.Links, f.Model.RevisionFailures.Keys);
+        }
+        finally { f.Server.StatusRelease.TrySetResult(); }
+        await check.WaitAsync(Soon);
+        Assert.Equal(StatusTone.Good, f.Model.StatusResult!.Tone);
+        Assert.DoesNotContain(f.Model.StatusResult.Details, line => line.Contains("リンク一覧"));
+    }
+
+    [Fact]
+    public async Task QueuedStatusCancellationAndAnotherSelectionFinishBeforeTheProviderReturns()
+    {
+        await using var f = new StatusFixture(); await f.Fill(); using var gate = f.Hold();
+        var earlier = f.Model.RefreshAsync(); await gate.Entered.Task.WaitAsync(Soon);
+        try
+        {
+            var check = f.Model.CheckStatusAsync();
+            f.Model.CancelStatusCheck(); await check.WaitAsync(Soon);
+            Assert.False(f.Model.StatusChecking); Assert.True(f.Model.ReadingFile(MaterialKind.Changes));
+            await f.Model.SelectAsync(MaterialKind.Exam, Path.Combine(f.App.Root, "missing.pdf")).WaitAsync(Soon);
+            Assert.NotNull(f.Model.Materials[MaterialKind.Exam].AcquisitionAttempt!.Failure);
+            Assert.False(earlier.IsCompleted);
+        }
+        finally { gate.Release(); await earlier.WaitAsync(Soon); }
+    }
+
+    [Fact]
+    public async Task FileTimeoutLeavesTheProviderBusyButCannotPublishItsLateResult()
+    {
+        await using var f = new StatusFixture(); await f.Fill(); using var gate = f.Hold();
+        f.Model.FileReadTimeout = TimeSpan.FromSeconds(1);
+        var before = f.Model.Materials[MaterialKind.Changes].Source;
+        var check = f.Model.CheckFilesAsync(); await gate.Entered.Task.WaitAsync(Soon);
+        try
+        {
+            await check.WaitAsync(Soon);
+            Assert.Equal(FileCheckOutcome.TimedOut, f.Model.FileCheck!.Outcome(MaterialKind.Changes));
+            Assert.True(f.Model.ReadingFile(MaterialKind.Changes)); Assert.False(f.Model.Busy);
+        }
+        finally { gate.Release(); }
+        await Until(() => !f.Model.ReadingFile(MaterialKind.Changes));
+        Assert.Equal(before, f.Model.Materials[MaterialKind.Changes].Source);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WaitingCheckUsesTheExactReplacementResultEvenOnTheSamePath(bool valid)
+    {
+        await using var f = new StatusFixture(); await f.Fill();
+        if (!valid) await File.WriteAllBytesAsync(f.Workbook, Takupoke.Testing.FictionalChangeWorkbook.Create());
+        using var gate = f.Hold();
+        var replace = f.Model.SelectAsync(MaterialKind.Changes, f.Workbook); await gate.Entered.Task.WaitAsync(Soon);
+        var check = f.Model.CheckFileAsync(MaterialKind.Changes);
+        Assert.False(check.IsCompleted);
+        var reads = f.App.Identity.Reads;
+        gate.Release(); await Task.WhenAll(check, replace).WaitAsync(Soon);
+        Assert.Equal(valid ? FileCheckOutcome.Replaced : FileCheckOutcome.Failed, f.Model.SingleFileCheck(MaterialKind.Changes)!.Outcome(MaterialKind.Changes));
+        Assert.Equal(reads + 1, f.App.Identity.Reads);
+    }
+
+    [Fact]
+    public async Task CancellingACheckDiscardsOnlyEarlierPendingRefreshes()
+    {
+        await using var f = new StatusFixture(); await f.Fill(); using var gate = f.Hold();
+        var check = f.Model.CheckFilesAsync(); await gate.Entered.Task.WaitAsync(Soon);
+        await f.Model.RefreshAutomaticallyAsync(force: true);
+        f.Model.CancelFileCheck(f.Model.FileCheck!);
+        await check.WaitAsync(Soon); f.App.Dispatcher.Drain();
+        Assert.False(f.Model.Busy); Assert.False(f.Model.AutomaticRefreshPaused);
+        gate.Release(); await Until(() => !f.Model.ReadingFile(MaterialKind.Changes));
+        var reads = f.App.Identity.Reads;
+        await f.Model.RefreshAutomaticallyAsync(force: true);
+        Assert.True(f.App.Identity.Reads > reads);
+    }
+
+    [Fact]
+    public async Task CancelDoesNotPoisonTheNextEditorSession()
+    {
+        await using var f = new StatusFixture(); await f.Fill();
+        f.Model.Cancel();
+        Assert.Equal(2032, (await f.Model.OpenChangeEditorAsync()).SchoolYear);
+    }
+
+    [Fact]
+    public async Task PickerResultCannotCrossThePeriodEvenBeforeTheTimerTicks()
+    {
+        await using var f = new StatusFixture(); await f.Fill();
+        var opened = f.Model.SelectionContext;
+        f.Clock.Now = DateTimeOffset.Parse("2032-10-02T08:00:00+09:00");
+        await f.Model.SelectAsync(MaterialKind.Changes, f.Workbook, opened);
+        await f.Start(); Assert.Null(f.Model.Materials[MaterialKind.Changes].Source);
+    }
+
+    [Fact]
+    public async Task HomeSettingsAndStatusAgreeBeforeTheFirstDownloadAndAfterFailure()
+    {
+        await using var f = new StatusFixture(); await f.Start(); await f.Model.CheckStatusAsync();
+        Assert.All(Enum.GetValues<DataSet>(), kind => Assert.False(f.Model.HasUpdate(kind)));
+        BrowserAuthenticator.SignIn = () => "fake-offline-access";
+        await f.Model.UpdateSharedAsync([DataSet.Times]); f.Server.Publish(new('C', 43));
+        await f.Model.CheckStatusAsync();
+        Assert.Equal([DataSet.Times], Enum.GetValues<DataSet>().Where(f.Model.HasUpdate));
+        Assert.Contains(f.Model.StatusResult!.Details, line => line.Contains("授業時刻"));
+        f.Server.RevisionsFail = true; await f.Model.CheckStatusAsync();
+        Assert.True(f.Model.SharedCheckFailed); Assert.False(f.Model.HasUpdate(DataSet.Times));
+    }
+
+    [Fact]
+    public async Task ReplacementWaitingForAReadCannotEnterTheNewPeriod()
+    {
+        await using var f = new StatusFixture(); await f.Fill();
+        using var gate = f.Hold();
+        var read = f.Model.CheckFilesAsync();
+        await gate.Entered.Task.WaitAsync(Soon);
+        var select = f.Model.SelectAsync(MaterialKind.Changes, f.Workbook);
+        f.Clock.Now = f.Model.SelectionContext.Period.EndsAt;
+        gate.Release();
+        await Task.WhenAll(read, select).WaitAsync(Soon);
+        await f.Start();
+        Assert.Null(f.Model.Materials[MaterialKind.Changes].Source);
+        Assert.Null(f.Model.Data.Changes);
+        Assert.True(File.Exists(f.Workbook));
+    }
+
+    [Fact]
+    public async Task StoppingTheFirstRefreshDiscardsTheQueuedStartupReadAcrossClockRollback()
+    {
+        await using var f = new StatusFixture(); await f.Fill(); await f.Start();
+        using var gate = f.Hold();
+        var operation = f.Model.RefreshAutomaticallyAsync(force: true);
+        await gate.Entered.Task.WaitAsync(Soon);
+        await f.Model.RefreshAutomaticallyAsync(force: true);
+        var day = f.Model.Today;
+        var home = 0; var table = 0;
+        f.Model.ConfigureHomeClock([]); f.Model.HomeClockChanged += () => home++; f.Model.ClockChanged += () => table++;
+        f.Clock.Now = f.Clock.Now.AddDays(-1); f.App.Dispatcher.Timers.Last().Fire();
+        Assert.Equal(day.AddDays(-1), f.Model.Today); Assert.Equal(1, home); Assert.Equal(1, table);
+        f.Model.SuspendAutomaticRefresh();
+        await operation.WaitAsync(Soon);
+        gate.Release(); await Until(() => !f.Model.ReadingFile(MaterialKind.Changes));
+        var reads = f.App.Identity.Reads;
+        f.App.Dispatcher.Drain(); await f.Model.RefreshAutomaticallyAsync(force: true);
+        Assert.Equal(reads, f.App.Identity.Reads);
+        Assert.False(f.Model.Busy); Assert.True(f.Model.AutomaticRefreshPaused);
+    }
+
+    [Fact]
+    public async Task WaitingCheckReportsAReplacementWriteFailureAndKeepsThePreviousSelection()
+    {
+        await using var f = new StatusFixture(); await f.Fill(); f.App.Dispatcher.Drain();
+        var before = f.Model.Materials[MaterialKind.Changes].Source;
+        using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(f.App.Root, "school", "school.sqlite")};Pooling=False");
+        db.Open(); using var command = db.CreateCommand();
+        command.CommandText = "CREATE TRIGGER refuse_candidate BEFORE UPDATE ON entry " +
+            "WHEN NEW.key='analysis.Changes' BEGIN SELECT RAISE(ABORT,'fictional refusal'); END;";
+        command.ExecuteNonQuery();
+        var reading = false;
+        f.Model.StatusChanged += () => reading |= f.Model.ReadingFile(MaterialKind.Changes);
+        using var gate = f.Hold();
+        var replace = f.Model.SelectAsync(MaterialKind.Changes, f.Workbook);
+        await gate.Entered.Task.WaitAsync(Soon); f.App.Dispatcher.Drain();
+        Assert.True(reading);
+        var check = f.Model.CheckFileAsync(MaterialKind.Changes);
+        gate.Release(); await Task.WhenAll(check, replace).WaitAsync(Soon);
+        Assert.Equal(FileCheckOutcome.Failed, f.Model.SingleFileCheck(MaterialKind.Changes)!.Outcome(MaterialKind.Changes));
+        Assert.Equal(before, f.Model.Materials[MaterialKind.Changes].Source);
+    }
 }

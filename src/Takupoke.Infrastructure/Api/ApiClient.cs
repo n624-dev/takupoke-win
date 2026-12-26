@@ -28,7 +28,7 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
         await using var input = await response.Content.ReadAsStreamAsync(token);
         using var output = new MemoryStream(); var buffer = new byte[32 * 1024];
         int read;
-        while ((read = await input.ReadAsync(buffer, token)) > 0)
+        while ((read = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, maximum - output.Length + 1)), token)) > 0)
         { if (output.Length + read > maximum) throw new ApiException(ApiFailure.InvalidResponse); await output.WriteAsync(buffer.AsMemory(0, read), token); }
         return output.ToArray();
     }

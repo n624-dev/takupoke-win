@@ -168,7 +168,7 @@ public sealed partial class MainWindow
         Add(SettingsSectionTitle(Tr("表示・通知"))); Add(Card(settings));
 
         if (_model.CountdownMessage is { } message) Add(Card(Text(message)));
-        if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
+        if (_model.EventsUpdateFor(card.Reference?.Year) is { } eventFailure) Add(Card(Text(eventFailure)));
         if (_model.Countdown.Registrations.FirstOrDefault(r => r.Id == card.Id) is { } registration)
         {
             var actions = Panel(Button(Tr("編集"), () => EditCountdown(new(registration), "countdown.item"), "countdown-edit"));
@@ -179,9 +179,9 @@ public sealed partial class MainWindow
             }
             actions.Children.Add(Button(Tr("削除"), async () =>
             {
-                var visit = _pageVersion;
+                var visit = _pageVersion; var opened = _model.Countdown;
                 if (await Dialog(Tr("この予定を削除しますか？"), Text(card.Title), Tr("削除"), Tr("キャンセル")) != ContentDialogResult.Primary) return;
-                var deleted = await _model.DeleteCountdownAsync(card.Id);
+                var deleted = await _model.DeleteCountdownAsync(card.Id, opened);
                 if (visit != _pageVersion || _page != "countdown.item" || _countdownItem != card.Id || _countdownNoticeTarget != target)
                 {
                     if (!deleted) _model.ReportWriteFailure(Tr("予定を削除できませんでした"));

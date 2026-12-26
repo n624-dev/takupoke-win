@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Takupoke.Infrastructure.Api;
 using Takupoke.Core;
 using Takupoke.Win.ViewModels;
 using Takupoke.Win.Platform;
@@ -21,7 +22,7 @@ public sealed partial class MainWindow
             SettingsRow(Tr("時間割ファイル"), () => OpenPage("materials"), "settings-materials"),
             SettingsRow(Tr("学校行事"), () => OpenPage("events"), "settings-events"),
             SettingsRow(Tr("リンク・名称・授業時刻"), () => OpenPage("account"), "settings-account",
-                _model.RevisionFailures.Count > 0 ? Tr("要確認") : _model.Revisions.Values.Any(value => value.Changed) ? Tr("更新あり") : null)));
+                _model.SharedCheckFailed ? Tr("要確認") : Enum.GetValues<DataSet>().Any(_model.HasUpdate) ? Tr("更新あり") : null)));
         var initialMainColor = _model.Preferences.MainColor;
         var mainColor = PreferenceControl(new ComboBox { MinWidth = 155 });
         foreach (var key in UserPreferences.MainColors) mainColor.Items.Add(new ComboBoxItem { Content = UserPreferences.MainColorLabel(key), Tag = key });
@@ -154,7 +155,7 @@ public sealed partial class MainWindow
         var stop = Button(Tr("自動確認を中止"), () => { _model.SuspendAutomaticRefresh(); Render(); return Task.CompletedTask; }, "suspend-automatic-refresh");
         stop.IsEnabled = !_model.AutomaticRefreshPaused;
         var updates = Panel(SettingsSectionTitle(Tr("資料の更新確認")),
-            OperationButton(Tr("選択したファイルの更新を確認"), _model.CheckFilesAsync, "refresh-materials"));
+            MaterialButton(Tr("選択したファイルの更新を確認"), _model.CheckFilesAsync, "refresh-materials"));
         if (_model.FileCheck is { } check) AddFileCheck(updates, check, "file-check");
         updates.Children.Add(stop);
         if (_model.AutomaticRefreshPaused)
@@ -169,7 +170,7 @@ public sealed partial class MainWindow
         year.TextChanged += (_, _) => SetSchoolYearDraft(year.Text);
         var saveYear = Button(Tr("年度を保存"), async () =>
         {
-            if (year.Text.Trim().Length > 0 && (!int.TryParse(year.Text, out var value) || value is < 1900 or > 9998)) { await Message(Tr("年度を確認してください"), Tr("1900〜9998の学校年度を入力してください。")); return; }
+            if (ChangeNormalizer.EffectiveSchoolYear(year.Text, _model.Today) is null) { await Message(Tr("年度を確認してください"), Tr("1900〜9998の学校年度を入力してください。")); return; }
             var selectedYear = year.Text.Trim();
             await SaveSchoolYearAsync(selectedYear);
         });
@@ -260,7 +261,7 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(summary, "material-summary-" + kind);
         if (snapshot?.AcquisitionAttempt?.Failure is not null || snapshot?.ParseAttempt?.Failure is not null) summary.Foreground = WarningBrush;
         return Card(Panel(SettingsSectionTitle(AppViewModel.MaterialLabel(kind)), summary,
-            OperationButton(source is null ? Tr("資料を選択") : Tr("資料を選び直す"), () => SelectMaterial(kind), "select-material-" + kind),
+            MaterialButton(source is null ? Tr("資料を選択") : Tr("資料を選び直す"), () => SelectMaterial(kind), "select-material-" + kind),
             Button(Tr("詳細を見る"), () => OpenPage("material." + kind), "material-details-" + kind)));
     }
     private Task ShowAnalysis(MaterialKind kind) => OpenPage("analysis." + kind);

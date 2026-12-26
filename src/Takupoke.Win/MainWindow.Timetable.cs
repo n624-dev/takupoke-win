@@ -111,9 +111,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(displayOptions, "timetable-display-options"); AutomationProperties.SetName(displayOptions, Tr("時間割の表示設定"));
         displayOptions.HorizontalAlignment = HorizontalAlignment.Left; Add(Panel(classes, weekRow, displayOptions));
         AddMaterialWarnings();
-        if (_model.EventsWarning is { } eventWarning) Add(Card(Text(eventWarning)));
-        if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
-        if (_model.EventStorageMessage is { } storageFailure) Add(Card(Text(storageFailure)));
+        foreach (var eventWarning in _model.ScheduleEventWarnings(Enumerable.Range(0, 7).Select(offset => start.AddDays(offset).SchoolYear()))) Add(Card(Text(eventWarning)));
         if (_model.NoticeMessage is { } notice)
         {
             var explanation = Text(notice); AutomationProperties.SetAutomationId(explanation, "timetable-notice-message"); Add(Card(explanation));

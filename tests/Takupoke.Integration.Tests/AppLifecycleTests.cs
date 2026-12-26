@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
+using Takupoke.Infrastructure.Notifications;
 using Takupoke.Core;
 using Takupoke.Infrastructure.Materials;
 using Takupoke.Infrastructure.Storage;
@@ -175,7 +176,7 @@ public sealed partial class AppLifecycleTests
         }
         public AppViewModel Create(PublicEventsStore? events = null, HttpClient? network = null,
             Uri? apiBaseUri = null, TimeProvider? clock = null, Func<TimeSpan, CancellationToken, Task>? sourceDelay = null)
-        { var model = new AppViewModel(Dispatcher, Protector, Identity, events, network, apiBaseUri, clock, sourceDelay); _models.Add(model); return model; }
+        { var model = new AppViewModel(Dispatcher, Protector, Identity, events, network, apiBaseUri, clock, sourceDelay); WindowsNotifications.Latest!.Initialize(); _models.Add(model); return model; }
         public async Task Close(AppViewModel model) { _models.Remove(model); await model.DisposeAsync(); }
         public async Task Preferences(bool tray = false) => await new PreferencesStore(Root).SaveAsync(new()
         { SelectedClasses = ["3_IT"], DefaultSchoolYear = "2032", NotifySpecials = true, KeepInTray = tray });
@@ -193,7 +194,7 @@ public sealed partial class AppLifecycleTests
             await store.SaveAnalysisAsync(lease, new(source.Id, MaterialKind.Exam, MaterialCoordinator.ParserVersion(MaterialKind.Exam), digest, source.OriginalName, now, day.SchoolYear(), Special: special));
             await store.WriteAsync(lease, "notifications", new NotificationBaseline(SpecialDigests: new Dictionary<string, string> { ["exam"] = digest },
                 Pending: new Dictionary<string, PendingNotice> { ["exam"] = new(digest, 1) }));
-            if (accepted) WindowsNotifications.Delivered.Add(("exam", digest));
+            if (accepted) WindowsNotifications.Delivered.Add(("exam", WindowsNotice.Tag(digest)));
         }
         public void Trigger(bool create)
         {
@@ -369,11 +370,12 @@ public sealed partial class AppLifecycleTests
     public async Task UnrelatedEventFetchKeepsWarningsGeneratedByRealApiAndSourceChecks()
     {
         await using var fixture = new Fixture(); await fixture.Preferences();
+        var clock = new HomeClockProvider { Now = DateTimeOffset.Parse("2026-05-10T08:00:00+09:00") };
         var events = new PublicEventsStore(fixture.Root);
-        await events.SaveAsync(new(DateTimeOffset.UtcNow, new("v1", 2026, new string('a',64), "\"fictional-old-source\"",
+        await events.SaveAsync(new(clock.Now, new("v1", 2026, new string('a',64), "\"fictional-old-source\"",
             [new("2026-04-01", "2026-04-01", "架空保存行事", "行事メモ")]), "\"fictional-old-api\""));
-        using var handler = new EventStatusHandler(); using var network = new HttpClient(handler);
-        var model = fixture.Create(events, network, new("https://example.invalid/"));
+        using var handler = new EventStatusHandler { MetadataClock = clock }; using var network = new HttpClient(handler);
+        var model = fixture.Create(events, network, new("https://example.invalid/"), clock);
         await model.InitializeAsync();
         Assert.True(await model.CheckSavedEventsAsync());
         await model.CheckEventSourceAsync(2026);
@@ -381,6 +383,8 @@ public sealed partial class AppLifecycleTests
         var failure = Assert.IsType<string>(model.EventsUpdateMessage);
         Assert.Contains("2026", failure); Assert.Equal(1, handler.Metadata2026);
         await model.FetchEventsAsync(2032); await model.CheckEventSourceAsync(2032);
+        Assert.NotNull(model.EventsUpdateFor(2026)); Assert.Null(model.EventsUpdateFor(2032)); Assert.Null(model.EventsUpdateFor(null));
+        Assert.DoesNotContain(model.ScheduleEventWarnings([2032]), line => line.Contains("2026"));
         Assert.Equal(sourceWarning, model.EventSourceMessage);
         Assert.Equal(failure, model.EventsUpdateMessage); Assert.Equal(1, handler.Metadata2026);
         handler.FailedYears.Clear(); await model.FetchEventsAsync(2026); await model.CheckEventSourceAsync(2026);
@@ -840,4 +844,45 @@ public sealed partial class AppLifecycleTests
         Assert.DoesNotContain("前回", selected.AnalysisStatus(kind, model.Today.SchoolYear()));
     }
 
+
+    [Fact]
+    public async Task PastEventYearsStayOutOfAutomaticChecks()
+    {
+        await using var f = new StatusFixture(); await f.Start();
+        f.Server.Events.FailedYears.Clear(); await f.Model.FetchEventsAsync(2026);
+        var calls = f.Server.Events.EventCalls;
+        f.Server.Events.FailedYears.Add(2026);
+        Assert.False(await f.Model.CheckSavedEventsAsync());
+        Assert.Equal(calls, f.Server.Events.EventCalls); Assert.Null(f.Model.EventsUpdateFor(2026));
+        await f.Model.FetchEventsAsync(2026); Assert.NotNull(f.Model.EventsUpdateFor(2026));
+    }
+
+    [Fact]
+    public async Task SchoolYearSaveUsesTheParserRulesBeforeChangingPreferences()
+    {
+        await using var fixture = new Fixture(); await fixture.Preferences();
+        var model = fixture.Create(); await model.InitializeAsync(); var window = new MainWindow(model);
+        foreach (var text in new[] { "+2032", "２０３２", "1899", "9999" })
+        {
+            window.EditSchoolYear(text); await window.SaveSchoolYear(text);
+            Assert.Equal(text, window.SchoolYearDraft); Assert.Equal("2032", model.Preferences.DefaultSchoolYear);
+        }
+        await window.SaveSchoolYear(" 02033 ");
+        Assert.Equal("2033", (await new PreferencesStore(fixture.Root).LoadAsync()).DefaultSchoolYear);
+        await window.SaveSchoolYear(" "); Assert.Null(model.Preferences.DefaultSchoolYear);
+    }
+
+    [Fact]
+    public async Task OfflineNotificationsRespectRegistrationPermissionAndWindowsTagLength()
+    {
+        await using var fixture = new Fixture();
+        using var sink = new WindowsNotifications();
+        Assert.False(await sink.IsAllowedAsync(default));
+        sink.Initialize(); Assert.True(await sink.IsAllowedAsync(default));
+        var target = ScheduleNotice.Create("changes", new('a', 64), new('b', 64), [new(2032, 4, 6)]);
+        Assert.True(await sink.ShowAsync("changes", "0123456789abcdef1", 1, target, default));
+        Assert.True(await sink.ContainsAsync("changes", "0123456789abcdef2", default));
+        Assert.False(await sink.ContainsAsync("exam", "0123456789abcdef2", default));
+        sink.Enabled = false; Assert.False(await sink.IsAllowedAsync(default));
+    }
 }

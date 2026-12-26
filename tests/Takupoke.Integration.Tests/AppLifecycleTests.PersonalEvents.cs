@@ -372,4 +372,51 @@ public sealed partial class AppLifecycleTests
         for (var index = 1; index < PersonalCalendarSettings.MaximumCalendars; index++) await f.Add($"https://b.example.invalid/{index}.ics");
         Assert.Contains("10件", await f.Model.AddPersonalAddressAsync("https://b.example.invalid/more.ics", ""));
     }
+
+    [Fact]
+    public async Task HidingACalendarWhileReadingDiscardsThatRequestEvenAfterShowingItAgain()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true); var calendar = await f.Add();
+        var path = Assert.Single(Directory.GetFiles(f.Folder, "*.calendar")); var original = await File.ReadAllBytesAsync(path);
+        f.Server.Started = new(); f.Server.Release = new(); f.Server.Body = Feed("遅い結果"); f.Server.Tag = null;
+        f.Model.RefreshPersonalEvents(force: true); await f.Server.Started.Task.WaitAsync(Soon);
+        try
+        {
+            await f.Model.EditPersonalCalendarAsync(calendar.Id, item => item with { Shown = false });
+            await f.Model.EditPersonalCalendarAsync(calendar.Id, item => item with { Shown = true });
+        }
+        finally { f.Server.Release.TrySetResult(); }
+        await f.Model.PersonalSettled;
+        Assert.Equal(original, await File.ReadAllBytesAsync(path)); Assert.False(f.Model.PersonalStatus(calendar.Id).Updating);
+        await f.Start(); Assert.Equal(["架空の面談 09:00～10:00"], f.Titles());
+    }
+
+    [Fact]
+    public async Task CalendarCleanupLeavesUnrelatedNamesAndBackupsAlone()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true); var saved = await f.Add();
+        var names = new[] { "notes.calendar", "settings.bin.notes.tmp", saved.Id.ToString("N") + ".calendar.backup" };
+        foreach (var name in names) await File.WriteAllTextAsync(Path.Combine(f.Folder, name), "架空メモ");
+        var orphan = Path.Combine(f.Folder, Guid.NewGuid().ToString("N") + ".calendar." + Guid.NewGuid().ToString("N") + ".tmp");
+        await File.WriteAllTextAsync(orphan, "架空の一時データ");
+        await f.Model.RemovePersonalCalendarAsync(saved.Id);
+        Assert.False(File.Exists(orphan));
+        foreach (var name in names) Assert.Equal("架空メモ", await File.ReadAllTextAsync(Path.Combine(f.Folder, name)));
+    }
+
+    [Theory]
+    [InlineData("enabled")]
+    [InlineData("calendars")]
+    public async Task IncompleteCalendarSettingsDoNotAuthorizeDeletingTheSavedFeed(string field)
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true); await f.Add();
+        var path = Assert.Single(Directory.GetFiles(f.Folder, "*.calendar"));
+        var original = await File.ReadAllBytesAsync(path);
+        var settings = System.Text.Json.Nodes.JsonNode.Parse(DataCodec.Encode(f.Model.PersonalCalendars))!.AsObject();
+        Assert.True(settings.Remove(field));
+        using var cipher = new EnvelopeCipher(f.App.Protector.Unprotect(await File.ReadAllBytesAsync(Path.Combine(f.Folder, "key.bin"))));
+        await File.WriteAllBytesAsync(Path.Combine(f.Folder, "settings.bin"), cipher.Encrypt(DataCodec.Encode(settings), "personal-calendar-settings"));
+        await f.Start();
+        Assert.Equal(original, await File.ReadAllBytesAsync(path));
+    }
 }

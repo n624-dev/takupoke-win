@@ -1,5 +1,6 @@
 {
   "text": {
+    "編集中にカウントダウンが変更されました。開き直してください。": "This countdown changed while you were editing it. Open it again.",
     "\nWindows通知を送信しました。": "\nA Windows notification was sent.",
     "\nこの年度の自動確認は終了しました。必要なときは上の「選んだ年度の行事を取得」で更新できます。": "\nAutomatic checks for this year have ended. You can still update it with “Download Events for Selected Year” above.",
     "\n最終成功の結果：{0}（{1}）": "\nLast successful result: {0} ({1})",
@@ -84,6 +85,8 @@
     "{0}の選択を解除しました。": "The selection for {0} was cleared.",
     "{0}の選択を解除しますか？": "Clear the selection for {0}?",
     "{0}は前の処理の終了を待っています。": "{0}: waiting for the previous operation to finish.",
+    "{0}の確認が時間切れになりました。": "Checking {0} timed out.",
+    "ファイルの確認が時間切れになりました。": "The file check timed out.",
     "{0}は確認できませんでした。": "{0} could not be checked.",
     "{0}は選び直したため、確認を取りやめました。": "{0} was selected again, so its check was stopped.",
     "{0}は配信元の更新待ちです。": "{0} is awaiting an update from the data provider.",
@@ -402,7 +405,8 @@
     "今日から": "Starts Today",
     "今日の予定": "Today’s Timetable",
     "今日の個人予定": "Today’s Personal Events",
-    "今日は授業がありません。": "There are no lessons today.",
+    "授業はありません。": "There are no lessons.",
+    "補講の登録はありません。": "No make-up lessons are registered.",
     "今日以降": "Today Onward",
     "今週": "This Week",
     "他のデータの更新を確認中です。": "Other data is being checked for updates.",

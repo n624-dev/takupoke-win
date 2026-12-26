@@ -3,6 +3,12 @@ using Takupoke.Infrastructure.Storage;
 
 namespace Takupoke.Infrastructure.Notifications;
 
+public static class WindowsNotice
+{
+    public static string Tag(string fingerprint) => fingerprint[..Math.Min(16, fingerprint.Length)];
+    public static bool Allowed(bool registered, bool enabled) => registered && enabled;
+}
+
 public interface INotificationSink
 {
     Task<bool> IsAllowedAsync(CancellationToken token);

@@ -90,14 +90,16 @@ public sealed record UserPreferences
     { "default" => Tr("デフォルト"), "blue" => Tr("青"), "green" => Tr("緑"), "yellow" => Tr("黄色"), "orange" => Tr("オレンジ"), "red" => Tr("赤"), "pink" => Tr("ピンク"), "purple" => Tr("紫"), _ => Tr("デフォルト") };
     public UserPreferences Validated()
     {
-        if (TimetableAnalysisWeekday is < 0 or > 5 || SelectedClasses.Length > 2 || ChangeClasses.Length > 30 || !MainColors.Contains(MainColor) || !Languages.Contains(Language) || SyllabusDepartment is null
+        static bool Missing(IEnumerable<string>? values) => values is null || values.Any(value => value is null);
+        if (Missing(SelectedClasses) || Missing(ChangeClasses) || Missing(TimetableAnalysisClasses) || Missing(ChangeAnalysisClasses)
+            || Missing(FavoriteIds) || Missing(HiddenIds) || TimetableAnalysisWeekday is < 0 or > 5 || SelectedClasses.Length > 2 || ChangeClasses.Length > 30 || !MainColors.Contains(MainColor) || !Languages.Contains(Language) || SyllabusDepartment is null
             || LinkColors is null || LinkColors.Values.Any(string.IsNullOrWhiteSpace)) throw new InvalidDataException("個人設定の形式を確認できません。");
         return this;
     }
     /// <summary>A color saved by another version stays as it is until the user picks a new one; no other unknown color is accepted.</summary>
     public UserPreferences ValidatedChange(UserPreferences previous) =>
-        LinkColors.Any(pair => !LinksPayload.Colors.Contains(pair.Value) && previous.LinkColors.GetValueOrDefault(pair.Key) != pair.Value)
-            ? throw new InvalidDataException("リンクの色を確認できません。") : Validated();
+        Validated().LinkColors.Any(pair => !LinksPayload.Colors.Contains(pair.Value) && previous.LinkColors.GetValueOrDefault(pair.Key) != pair.Value)
+            ? throw new InvalidDataException("リンクの色を確認できません。") : this;
     /// <summary>The user's color of a link, or the link's own when there is none this version knows.</summary>
     public string LinkColor(LinkItem link) => LinkColors.GetValueOrDefault(link.Id) is { } own && LinksPayload.Colors.Contains(own) ? own : link.DisplayColor();
 }

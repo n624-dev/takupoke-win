@@ -312,4 +312,28 @@ public sealed class ApiClientTests
             }
         }
     }
+
+    private sealed class UnmeasuredBody(int length) : MemoryStream(new byte[length])
+    {
+        public override bool CanSeek => false;
+        public int Consumed { get; private set; }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var count = await base.ReadAsync(buffer, cancellationToken);
+            Consumed += count;
+            return count;
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(17)]
+    [InlineData(32768)]
+    public async Task UnknownLengthStopsAtTheFirstExcessByte(int limit)
+    {
+        using var input = new UnmeasuredBody(limit + 8192);
+        using var response = new HttpResponseMessage { Content = new StreamContent(input) };
+        await Assert.ThrowsAsync<ApiException>(() => ApiClient.ReadBoundedAsync(response, limit, CancellationToken.None));
+        Assert.Equal(limit + 1, input.Consumed);
+    }
 }

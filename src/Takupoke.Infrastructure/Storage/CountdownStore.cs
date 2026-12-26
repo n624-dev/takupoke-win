@@ -67,17 +67,19 @@ public sealed class CountdownStore(string root)
 }
 
 /// <summary>Progress origins of class exams. Stored with the encrypted school data, so they expire with it.</summary>
-public sealed record CountdownClassOrigins(IReadOnlyList<CountdownCustomOrigin> Entries)
+public sealed record CountdownClassOrigins(IReadOnlyList<CountdownCustomOrigin> Entries, Guid? Revision = null,
+    IReadOnlyList<CountdownCustomOrigin>? Pending = null)
 {
     public const string Key = "countdown.origins";
     /// <summary>The readable entries; null when the stored value cannot be used at all.</summary>
-    public static async Task<IReadOnlyList<CountdownCustomOrigin>?> LoadAsync(SchoolDataStore store, SchoolLease lease, CancellationToken token)
+    public static async Task<IReadOnlyList<CountdownCustomOrigin>?> LoadAsync(SchoolDataStore store, SchoolLease lease, CancellationToken token, Guid? committed = null)
     {
         try
         {
             var saved = await store.ReadAsync<CountdownClassOrigins>(lease, Key, token);
             if (saved is null) return [];
-            return CountdownCustomOrigin.AllValid(saved.Entries, isPrivate: true) ? saved.Entries : null;
+            var entries = saved.Revision is not null && saved.Revision == committed ? saved.Pending : saved.Entries;
+            return entries is not null && CountdownCustomOrigin.AllValid(entries, isPrivate: true) ? entries : null;
         }
         catch (SchoolDataStore.InvalidPayloadException) { return null; }
     }

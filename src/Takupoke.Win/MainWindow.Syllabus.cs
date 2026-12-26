@@ -15,15 +15,21 @@ public sealed partial class MainWindow
         var panel = Panel(SettingsSectionTitle(Tr("シラバス"))); panel.Spacing = 8; details.Children.Add(panel);
         var failure = Text(Tr("シラバスを開けませんでした。")); failure.Foreground = WarningBrush; failure.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(failure, AutomationLiveSetting.Polite);
+        Button? openButton = null;
         async Task Open(Uri url)
         {
             failure.Visibility = Visibility.Collapsed;
             var opened = SyllabusLookup.Allowed(url.OriginalString);
+            if (_model.OfflineTest)
+            {
+                if (opened && openButton is not null) AutomationProperties.SetHelpText(openButton, url.Query);
+                return;
+            }
             if (opened && _model.Preferences.OpeningMode == LinkOpeningMode.External) opened = await Launcher.LaunchUriAsync(url);
             else if (opened) await OpenBrowser(url, Tr("シラバス"));
             if (!opened) failure.Visibility = Visibility.Visible;
         }
-        Button OpenButton(string label, Func<Task> action) { var button = IconButton(label, "document", action, "syllabus-open"); panel.Children.Add(button); return button; }
+        Button OpenButton(string label, Func<Task> action) { var button = IconButton(label, "document", action, "syllabus-open"); panel.Children.Add(button); openButton = button; return button; }
         void Note(string text, string id) { var note = SettingsDescription(text); AutomationProperties.SetAutomationId(note, id); panel.Children.Add(note); }
         Func<Task> Leave(string page) => () => { _activeDialog?.Hide(); return OpenPage(page); };
         switch (SyllabusLookup.Destination(subject, className, _model.Preferences.SyllabusDepartment, day.SchoolYear(), _model.SyllabusRecord?.Data))

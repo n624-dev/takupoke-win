@@ -123,6 +123,18 @@ internal static partial class Program
         Wait(() => !Visible("status-bar") && !Visible("dismiss-status") && !Visible("cancel-operation"),
             "The class-save footer disappears before measuring the timetable");
         RevealTimetable();
+        CheckTimetableColumns();
+        var initial = _window!.Current.BoundingRectangle;
+        void SetTableWindowWidth(int width)
+        {
+            Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)initial.Left, (int)initial.Top, width, (int)initial.Height, 0x0044),
+                "Resize the timetable for the column check");
+            Wait(() => Math.Abs(_window.Current.BoundingRectangle.Width - width) < 3, "The timetable window has resized");
+            RevealTimetable();
+        }
+        SetTableWindowWidth((int)initial.Width - 140);
+        CheckTimetableColumns();
+        SetTableWindowWidth((int)initial.Width);
         var pageBounds = VisiblePageBounds();
         var tableBounds = WaitElement("timetable-grid-scroller").Current.BoundingRectangle;
         Require(tableBounds.Width >= pageBounds.Width - 64, "The desktop table uses the available content width.");

@@ -139,9 +139,9 @@ public sealed partial class MainWindow
     {
         TitleText(Tr("ホーム"), "page-home");
         Add(OperationControl(IconButton(Tr("更新を確認"), "refresh", _model.RefreshAsync, "refresh-home")));
-        var updates = _model.Revisions.Where(p => p.Value.Changed && (p.Key == DataSet.Times || _model.HasData(p.Key))).Select(p => AppViewModel.DataSetTitle(p.Key)).ToArray();
+        var updates = Enum.GetValues<DataSet>().Where(_model.HasUpdate).Select(AppViewModel.DataSetTitle).ToArray();
         if (updates.Length > 0) Add(ScheduleNotice(Tr("新しいデータがあります"), Trf($"{string.Join(Tr("・"), updates)}を取得できます。"), Tr("データを取得"), "download", () => OpenPage("account")));
-        if (_model.RevisionFailures.Count > 0) Add(ScheduleNotice(Tr("更新を確認できませんでした"), Tr("通信状況を確認して、もう一度お試しください。保存済みのデータはそのまま使えます。"), Tr("もう一度確認"), "refresh", _model.RefreshAsync));
+        if (_model.SharedCheckFailed) Add(ScheduleNotice(Tr("更新を確認できませんでした"), Tr("通信状況を確認して、もう一度お試しください。保存済みのデータはそのまま使えます。"), Tr("もう一度確認"), "refresh", _model.RefreshAsync));
         var classes = _model.Preferences.SelectedClasses;
         var engine = _model.HomeEngine; var day = _model.Today; var plan = engine.Plan(day);
         var activity = new List<HomeActivityInterval>();
@@ -152,9 +152,7 @@ public sealed partial class MainWindow
         if (plan.Events.Count > 0) date.Children.Add(Identified(SettingsDescription(DisplayText.FullWidthKana(string.Join(Tr("・"), plan.Events.Select(item => item.Title)))), "home-school-events"));
         Add(date);
         AddMaterialWarnings();
-        if (_model.EventsWarning is { } eventWarning) Add(Card(Text(eventWarning)));
-        if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
-        if (_model.EventStorageMessage is { } storageFailure) Add(Card(Text(storageFailure)));
+        foreach (var eventWarning in _model.ScheduleEventWarnings([day.SchoolYear()])) Add(Card(Text(eventWarning)));
         if (plan.WeekdayOverrideWarning is { } overrideWarning) Add(Card(Text(overrideWarning)));
         AddMissingData(classes.Length > 0 && _model.Data.Changes is null, !_model.SavedEventYears.Contains(day.SchoolYear()));
         if (classes.Length == 0) Add(ScheduleNotice(Tr("クラスを選んでください"), "", Tr("クラスを選択"), "people", ChooseClasses));
@@ -166,7 +164,8 @@ public sealed partial class MainWindow
                 var className = Text(ClassSelection.Display(cls), 18); className.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
                 var group = Panel(className); var missing = engine.MissingMessages(day, cls); var blocks = engine.Blocks(day, cls, classes);
                 var pending = engine.PendingTargets([cls], day);
-                if (missing.Count == 0 && blocks.Count == 0 && pending.Count == 0 && _model.Data.Changes is not null && _model.SavedEventYears.Contains(day.SchoolYear())) group.Children.Add(Text(Tr("今日は授業がありません。")));
+                if (blocks.Count == 0 && plan.EmptyLessonMessage(_model.Data.Changes is not null && _model.HasCurrentAnalysis(MaterialKind.Changes),
+                    _model.SavedEventYears.Contains(day.SchoolYear()), missing.Count > 0, pending.Count > 0) is { } empty) group.Children.Add(Text(empty));
                 foreach (var message in missing) group.Children.Add(Text(message));
                 if (pending.Count > 0) group.Children.Add(PendingWarning(pending, "home-change-pending-targets"));
                 if (missing.Count > 0) group.Children.Add(IconButton(Tr("時間割ファイルを確認"), "document", () => OpenPage("materials")));

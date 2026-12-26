@@ -39,6 +39,7 @@ public sealed record ChangeWorkbookReview(IReadOnlyList<string> Sheets, ChangeEd
     /// </summary>
     public PersonalChangeSettings Reconcile(PersonalChangeSettings previous, string sourceIdentity, string digest, int schoolYear)
     {
+        if (RequiresLayoutConfirmation) return previous;
         var conflicts = Conflicts.Order().ToArray();
         return previous with
         {

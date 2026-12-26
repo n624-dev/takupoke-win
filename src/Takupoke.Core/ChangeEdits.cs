@@ -91,9 +91,10 @@ public sealed record ChangeColumnLayout(string Sheet, int HeaderRow, IReadOnlyLi
 /// <param name="AmbiguousRows">Rows of the reviewed file for which an earlier correction must be chosen again.</param>
 public sealed record PersonalChangeSettings(int Year, ChangeColumnLayout Layout, ChangeEdits? Rows, IReadOnlyList<ChangeEditEntry> History,
     string? ReviewedDigest = null, IReadOnlyList<int>? AmbiguousRows = null, IReadOnlyList<ChangeOriginalRow>? AmbiguousOriginals = null,
-    ChangeColumnLayout? AmbiguousLayout = null)
+    ChangeColumnLayout? AmbiguousLayout = null, string? ConfirmedLayoutDigest = null, bool NeedsLayoutConfirmation = false)
 {
     public bool Equals(PersonalChangeSettings? other) => other is not null && Year == other.Year && Layout == other.Layout && Rows == other.Rows
+        && ConfirmedLayoutDigest == other.ConfirmedLayoutDigest && NeedsLayoutConfirmation == other.NeedsLayoutConfirmation
         && ReviewedDigest == other.ReviewedDigest && History.SequenceEqual(other.History) && ChangeEditEquality.Same(AmbiguousRows, other.AmbiguousRows)
         && ChangeEditEquality.Same(AmbiguousOriginals, other.AmbiguousOriginals) && AmbiguousLayout == other.AmbiguousLayout;
     public override int GetHashCode() => HashCode.Combine(Year, ReviewedDigest, History.Count);
@@ -156,6 +157,18 @@ public sealed partial record ChangeEditTable(string Sheet, IReadOnlyList<string>
         var values = Rows[row - 1].ToList();
         while (values.Count > 0 && values[^1].Length == 0) values.RemoveAt(values.Count - 1);
         return new(values, Issues(row), Sources(row), Uses1904 && DateColumn is { } column && column < values.Count && IsNumber(values[column]));
+    }
+
+    /// <summary>Stable across row moves. Never use the printable row as an identifier.</summary>
+    internal string? OriginalKey(int row)
+    {
+        var original = Original(row);
+        if (original.HasUnresolvedFormula) return null;
+        return NotificationDiff.Digest(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Sheet, Headers = OriginalHeaders ?? Headers, HeaderSources = (HeaderSources ?? NoSources).OrderBy(pair => pair.Key),
+            original.Values, original.Date1904, Issues = original.Issues.OrderBy(pair => pair.Key), Sources = original.Sources.OrderBy(pair => pair.Key)
+        }));
     }
 
     /// <summary>The corrections in the form that is stored, tied to the exact rows they were made for.</summary>

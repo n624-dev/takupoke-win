@@ -278,4 +278,207 @@ public sealed class ChangeCorrectionTests : IAsyncLifetime
         public byte[] Unprotect(byte[] bytes) => _cipher.Decrypt(bytes, "fictional-key");
         public void Dispose() => _cipher.Dispose();
     }
+
+    [Fact]
+    public async Task ProposedLayoutCannotRetireCorrectionsOrTrustAnOldReviewFlag()
+    {
+        await Save(await Open(), Excluding(3, 4));
+        var original = await Source();
+        await File.WriteAllBytesAsync(FilePath, FictionalChangeWorkbook.Create(sheet => Subject(sheet, "時限", "校 時")));
+        Assert.False((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
+        Assert.Equal(original.PersonalChanges, (await Source()).PersonalChanges);
+        Assert.True((await Open()).Review.RequiresLayoutConfirmation);
+
+        var duplicate = FictionalChangeWorkbook.Create(sheet =>
+        {
+            var ns = FictionalChangeWorkbook.Namespace;
+            var copy = new System.Xml.Linq.XElement(sheet.Descendants(ns + "row").First());
+            copy.SetAttributeValue("r", 4);
+            foreach (var cell in copy.Elements(ns + "c")) cell.SetAttributeValue("r", ((string)cell.Attribute("r")!)[0] + "4");
+            sheet.Descendants(ns + "row").Single(row => (string?)row.Attribute("r") == "4").ReplaceWith(copy);
+        });
+        await File.WriteAllBytesAsync(FilePath, duplicate);
+        await _coordinator.RefreshAsync(MaterialKind.Changes, 2032);
+        var source = await Source();
+        var early = new PersonalChangeSettings(2032, XlsxChangeReader.ReadEditable(duplicate, headerRow: 4).Layout, null, [], source.Digest);
+        await _store.WriteAsync(await _store.BeginAsync(), "selection.Changes", source with { PersonalChanges = early });
+        Assert.True((await Open()).Review.RequiresLayoutConfirmation);
+        var session = await _coordinator.OpenChangeEditorAsync(2032, headerRow: 4);
+        var draft = new ChangeEditorDraft(session.Review, 2032);
+        draft.ConfirmLayout();
+        await _coordinator.SaveChangeEditsAsync(session, draft.Reviewed, draft.Edits, 2032);
+        Assert.Equal(4, (await Open()).Review.Table.HeaderRow);
+        Assert.False((await Open()).Review.RequiresLayoutConfirmation);
+    }
+
+    [Fact]
+    public async Task MovingThePeriodHeadingCannotKeepAnUndonePeriod()
+    {
+        await File.WriteAllBytesAsync(FilePath, FictionalChangeWorkbook.Create(sheet =>
+        {
+            Remove(sheet, "3", "4");
+            Subject(sheet, "ZZ", "全");
+            Subject(sheet, "2032/7/10", "2032/7/17");
+            Subject(sheet, "2032/7/12", "2032/7/17");
+            Subject(sheet, "月", "土");
+        }));
+        await _coordinator.RefreshAsync(MaterialKind.Changes, 2032);
+        await Save(await Open(), new() { [5] = ChangeRowEdit.None.WithValue(4, "1", "時限") });
+        Assert.Equal("1", Assert.Single((await Analysis())!.ScheduleChanges!).Period);
+        var session = await Open();
+        var draft = new ChangeEditorDraft(session.Review, 2032);
+        var note = draft.Table.Headers.ToList().IndexOf("備考");
+        draft.SetHeader(4, "備考"); draft.SetHeader(note, "時限"); draft.Reset(5);
+        draft.SetValue(2, note, "1"); draft.SetValue(5, note, "3");
+        await _coordinator.SaveChangeEditsAsync(session, draft.Reviewed, draft.Edits, 2032);
+        Assert.Equal("3", Assert.Single((await Analysis())!.ScheduleChanges!).Period);
+    }
+
+    [Fact]
+    public async Task ReviewStateAloneInvalidatesBothSuccessAndFailure()
+    {
+        await Save(await Open(), Excluding(3, 4));
+        var saved = await Source();
+        var changed = saved with { PersonalChanges = saved.PersonalChanges! with { Rows = null } };
+        Assert.False(MaterialCoordinator.AnalysisMatches(await Analysis(), changed, MaterialKind.Changes, 2032));
+        var lease = await _store.BeginAsync();
+        await _store.WriteAsync(lease, "selection.Changes", changed);
+        Assert.False((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
+        var steps = new List<FileCheckStep>();
+        await _coordinator.CheckAsync(MaterialKind.Changes, 2032, steps.Add);
+        Assert.DoesNotContain(FileCheckStep.Parsing, steps);
+        var restored = saved with { PersonalChanges = saved.PersonalChanges! with { ConfirmedLayoutDigest = null } };
+        await _store.WriteAsync(lease, "selection.Changes", restored);
+        Assert.True((await _coordinator.CheckAsync(MaterialKind.Changes, 2032, steps.Add)).Parsed);
+        Assert.Contains(FileCheckStep.Parsing, steps);
+    }
+
+    [Fact]
+    public async Task UpgradingUsesTheSavedWorkbookEvenIfTheProviderDisappeared()
+    {
+        await Save(await Open(), Excluding(3, 4));
+        var saved = (await Analysis())!;
+        await _store.WriteAsync(await _store.BeginAsync(), "analysis.Changes", saved with { ParserVersion = 1 });
+        File.Delete(FilePath);
+        Assert.True((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
+        Assert.Equal(XlsxChangeReader.Version, (await Analysis())!.ParserVersion);
+        Assert.Equal([3, 4], ExcludedRows(await Source()));
+    }
+
+    [Theory]
+    [InlineData(FileCheckStep.Acquiring)]
+    [InlineData(FileCheckStep.CheckingDigest)]
+    [InlineData(FileCheckStep.Parsing)]
+    [InlineData(FileCheckStep.Saving)]
+    public async Task CancelledCandidateNeverReplacesTheSelectionAfterRestart(FileCheckStep stop)
+    {
+        var before = await Source();
+        await File.WriteAllBytesAsync(FilePath, FictionalChangeWorkbook.Valid());
+        using var cancellation = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _coordinator.CheckAsync(MaterialKind.Changes, 2032,
+            step => { if (step == stop) cancellation.Cancel(); }, cancellation.Token));
+        await _store.DisposeAsync(); _store = new(DataRoot, _protector);
+        Assert.Equal(before.Id, (await Source()).Id);
+        Assert.Equal(_previous.OriginalId, (await Analysis())!.OriginalId);
+        Assert.Equal(before.Digest, NotificationDiff.Digest(await _store.ReadOriginalAsync(await _store.BeginAsync(), before.Id)));
+    }
+
+    [Fact]
+    public async Task ReplacementWriteFailureRollsBackTheCandidateAndItsAttempt()
+    {
+        var before = await Source();
+        var other = Path.Combine(_root, "架空差替.xlsx");
+        await File.WriteAllBytesAsync(other, FictionalChangeWorkbook.Valid());
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        { DataSource = Path.Combine(DataRoot, "school", "school.sqlite"), Pooling = false }.ToString());
+        await connection.OpenAsync();
+        using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TRIGGER refuse_candidate BEFORE UPDATE ON entry " +
+            "WHEN NEW.key='analysis.Changes' BEGIN SELECT RAISE(ABORT,'fictional refusal'); END;";
+        await command.ExecuteNonQueryAsync();
+        await Assert.ThrowsAsync<SqliteException>(() => _coordinator.SelectAsync(MaterialKind.Changes, other, 2032));
+        Assert.Equal(before.Id, (await Source()).Id);
+        Assert.Equal(_previous.OriginalId, (await Analysis())!.OriginalId);
+    }
+
+    [Fact]
+    public async Task CancellationAfterCommitKeepsTheNewSelectionAndResultTogetherUntilThePeriodEnds()
+    {
+        var bytes = FictionalChangeWorkbook.Valid();
+        var path = Path.Combine(_root, "架空更新.xlsx");
+        await File.WriteAllBytesAsync(path, bytes);
+        using var stop = new CancellationTokenSource();
+        Assert.True((await _coordinator.SelectAsync(MaterialKind.Changes, path, 2032, stop.Token)).Parsed);
+        stop.Cancel();
+        var lease = await _store.BeginAsync();
+        await _store.DisposeAsync(); _store = new(DataRoot, _protector);
+        var selected = await Source();
+        Assert.Equal(path, selected.Path); Assert.Equal(selected.Id, (await Analysis())!.OriginalId);
+        Assert.Equal(bytes, await _store.ReadOriginalAsync(await _store.BeginAsync(), selected.Id));
+        await _store.DisposeAsync();
+        var next = new FutureClock(lease.Period.EndsAt);
+        _store = new(DataRoot, _protector, next);
+        Assert.Null(await Analysis());
+        Assert.Null(await _store.ReadAsync<SourceRecord>(await _store.BeginAsync(), "selection.Changes"));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+    }
+
+    private sealed class FutureClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now.ToUniversalTime();
+    }
+
+    [Fact]
+    public async Task LocalMigrationDropsTheOldExpansionOnlyForTheNewlyPendingRow()
+    {
+        var bytes = FictionalChangeWorkbook.Create(sheet =>
+        {
+            Remove(sheet, "3", "4"); Subject(sheet, "ZZ", "全");
+        });
+        await File.WriteAllBytesAsync(FilePath, bytes);
+        Assert.True((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
+        var current = (await Analysis())!;
+        Assert.Equal(2, Assert.Single(current.UnresolvedChanges!).SourceRow);
+        var old = current with
+        {
+            ParserVersion = XlsxChangeReader.Version - 1, Changes = _previous.Changes,
+            UnresolvedChanges = null, RetainedChanges = null
+        };
+        await _store.SaveAnalysisAsync(await _store.BeginAsync(), old);
+        File.Delete(FilePath);
+        Assert.True((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
+        var migrated = (await Analysis())!;
+        Assert.Equal(2, Assert.Single(migrated.UnresolvedChanges!).SourceRow);
+        Assert.Equal(5, Assert.Single(migrated.ScheduleChanges!).SourceRow);
+    }
+
+    [Fact]
+    public async Task LegacySkipsCannotApproveAProposedLayout()
+    {
+        var bytes = FictionalChangeWorkbook.Create(sheet =>
+        {
+            var ns = FictionalChangeWorkbook.Namespace;
+            var row = sheet.Descendants(ns + "row").Single(item => (string?)item.Attribute("r") == "2");
+            var extra = new System.Xml.Linq.XElement(row.Elements(ns + "c").Last());
+            extra.SetAttributeValue("r", "H2"); row.Add(extra);
+        });
+        await File.WriteAllBytesAsync(FilePath, bytes);
+        await _coordinator.RefreshAsync(MaterialKind.Changes, 2032);
+        var source = await Source();
+        await _store.WriteAsync(await _store.BeginAsync(), "selection.Changes", source with
+        { RowSkipConsent = new(source.Id, source.Digest, 2032, 8, [3, 4]) });
+        Assert.False((await _coordinator.ReparseAsync(MaterialKind.Changes, 2032)).Parsed);
+        await _store.DisposeAsync(); _store = new(DataRoot, _protector); _coordinator = new(_store, new(_identity));
+        Assert.True((await Open()).Review.RequiresLayoutConfirmation);
+        Assert.Equal([3, 4], ExcludedRows(await Source()));
+        Assert.Equal(_previous.OriginalId, (await Analysis())!.OriginalId);
+
+        // Earlier versions wrote the digest even for an unconfirmed sheet with a single, unique heading.
+        var converted = await Source();
+        var early = converted.PersonalChanges! with { NeedsLayoutConfirmation = false, ReviewedDigest = converted.Digest };
+        await _store.WriteAsync(await _store.BeginAsync(), "selection.Changes", converted with { PersonalChanges = early });
+        Assert.True((await Open()).Review.RequiresLayoutConfirmation);
+        Assert.False((await _coordinator.ReparseAsync(MaterialKind.Changes, 2032)).Parsed);
+        Assert.Equal([3, 4], ExcludedRows(await Source()));
+    }
 }

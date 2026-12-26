@@ -30,6 +30,7 @@ internal static partial class Program
             CheckNavigationDuringWrites(root);
             CheckPersonalCalendar(executable, root);
             CheckSyllabusAndDataSelection();
+            CheckSyllabusChoices(executable, root);
             CheckStatusDetails();
             var monday = EventWeekStart(today);
             CheckWeekEvents(executable, root, today, monday);
@@ -261,6 +262,31 @@ internal static partial class Program
         Wait(() => Find("update-account")?.Current.IsEnabled == true, "one kind can be downloaded alone");
         if (WaitElement("update-account").TryGetCurrentPattern(ScrollItemPattern.Pattern, out var scroll)) ((ScrollItemPattern)scroll).ScrollIntoView();
         Capture("New-data-selection");
+    }
+
+    private static void CheckSyllabusChoices(string executable, string root)
+    {
+        Stop();
+        var year = LessonWeekStart(SchoolDate.InJapan(DateTimeOffset.UtcNow)).SchoolYear();
+        const string name = "架空科目甲（正式名称）";
+        var first = new SyllabusSubject("F1", "subject_code", name, "架空区分", "架空条件", [3], [], year);
+        var data = new SyllabusData(1, 1, [new("37", year, [first, first with { LinkParameter = "subject_id" }])]);
+        async Task SeedChoices()
+        {
+            await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
+            await store.WriteAsync(await store.BeginAsync(), "api.syllabus", new SavedSyllabus(new string('A', 43), DateTimeOffset.UtcNow, data.Validated()));
+        }
+        SeedChoices().GetAwaiter().GetResult();
+        Start(executable); OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson with two syllabus destinations");
+        WaitElement("syllabus-choices");
+        foreach (var parameter in new[] { "subject_code", "subject_id" })
+        {
+            Invoke("syllabus-open");
+            Invoke(ByName($"{name}（3年、{year}年度、F1） [{parameter}]", ControlType.MenuItem));
+            Wait(() => Find("syllabus-open")?.Current.HelpText == $"?school_id=1&department_id=37&{parameter}=F1&year={year}&lang=ja",
+                "The selected syllabus label opens its own destination in offline mode");
+        }
+        Invoke(ByName("閉じる"));
     }
 
     private static void CheckStatusDetails()

@@ -1,7 +1,7 @@
 # 個人予定・カレンダーの読み取り・重ね表示
 
 対応関係・宣言名・実行方法のSHA-256：
-`d650c5c840fcb2051119126f386285c5796ad554eeede3e7541fa8fecb23399a`
+`bccf446408aa682a97f6e650b5944a1278f3fbb0165a7b77448dc6bad160bb26`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -78,3 +78,6 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `PersonalEventsOutliveTheSchoolData`
 - `SettingsThatCannotBeReadAreKeptUntilTheUserResetsThem`
 - `RegistrationIsLimitedAndColorsFollowTheCalendar`
+- `HidingACalendarWhileReadingDiscardsThatRequestEvenAfterShowingItAgain`
+- `CalendarCleanupLeavesUnrelatedNamesAndBackupsAlone`
+- `IncompleteCalendarSettingsDoNotAuthorizeDeletingTheSavedFeed`

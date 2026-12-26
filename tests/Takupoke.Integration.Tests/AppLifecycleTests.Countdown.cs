@@ -200,4 +200,67 @@ public sealed partial class AppLifecycleTests
         Program.ProtocolCallback!(CountdownLink.For(card.Id, card.TargetKey)); f.App.Dispatcher.Drain();
         Assert.Equal(item.Id, opened.Id); Assert.True(card.Opens(opened.Id, opened.Target));
     }
+
+    [Fact]
+    public async Task ParserUpgradeKeepsReservationsUntilTheLocalExamCopyIsTried()
+    {
+        await using var f = new CountdownFixture(); await f.SeedClassExam(); await f.Start();
+        Assert.True(await f.Model.SaveCountdownAutomaticAsync(new() { Enabled = true, Mode = CountdownExamMode.SelectedClass, Preferences = Noticed }));
+        await f.Settle();
+        var reservations = f.Fires(true); Assert.NotEmpty(reservations);
+        var saved = f.Model.Materials[MaterialKind.Exam].Analysis!;
+        await f.App.Close(f.Model); f.Model = null!;
+        await using (var store = new SchoolDataStore(f.App.Root, f.App.Protector, f.Clock))
+            await store.SaveAnalysisAsync(await store.BeginAsync(), saved with { ParserVersion = 1 });
+        await f.Start();
+        Assert.Equal(reservations, f.Fires(true));
+        Assert.Equal(CountdownAvailability.PreviousResult, Assert.Single(f.Model.CountdownResult.Cards).Availability);
+        await f.Model.RefreshAsync(); await f.Settle();
+        var attempt = f.Model.Materials[MaterialKind.Exam].ParseAttempt!;
+        Assert.Equal(MaterialCoordinator.ParserVersion(MaterialKind.Exam), attempt.ParserVersion);
+        Assert.NotNull(attempt.Failure); Assert.Empty(f.Fires(true));
+        await f.Start(); await f.Model.RefreshAsync();
+        Assert.Equal(attempt, f.Model.Materials[MaterialKind.Exam].ParseAttempt);
+    }
+
+    [Fact]
+    public async Task StaleEditorsCannotRestoreDeletedItemsOrOverwriteNewSettings()
+    {
+        await using var f = new CountdownFixture(); await f.App.Preferences(); await f.Start();
+        var item = Personal(); Assert.True(await f.Model.SaveCountdownAsync(item));
+        var opened = f.Model.Countdown;
+        Assert.True(await f.Model.DeleteCountdownAsync(item.Id, opened));
+        Assert.False(await f.Model.SaveCountdownAsync(item, opened));
+        Assert.True(await f.Model.SaveCountdownAutomaticAsync(new() { Enabled = true }, opened: opened));
+        Assert.False(await f.Model.SaveCountdownAutomaticAsync(new(), opened: opened));
+        await f.Start();
+        Assert.Empty(f.Model.Countdown.Registrations); Assert.True(f.Model.Countdown.Automatic.Enabled);
+    }
+
+    [Fact]
+    public async Task FailedSettingsCommitLeavesTheOldPrivateOriginAcrossRestart()
+    {
+        await using var f = new CountdownFixture(); await f.SeedClassExam(); await f.Start();
+        var classes = new CountdownAutomatic { Enabled = true, Mode = CountdownExamMode.SelectedClass };
+        var key = f.Model.PreviewCountdownAutomatic(classes)!.ExamProgress!.Key;
+        Assert.True(await f.Model.SaveCountdownAutomaticAsync(classes, new(key, new(2032, 4, 3))));
+        var settings = Path.Combine(f.App.Root, "countdown.json");
+        File.Move(settings, settings + ".held"); Directory.CreateDirectory(settings);
+        try { Assert.False(await f.Model.SaveCountdownAutomaticAsync(classes, new(key, new(2032, 4, 4)))); }
+        finally { Directory.Delete(settings); File.Move(settings + ".held", settings); }
+        await using (var store = new SchoolDataStore(f.App.Root, f.App.Protector, f.Clock))
+        {
+            var staged = await store.ReadAsync<CountdownClassOrigins>(await store.BeginAsync(), CountdownClassOrigins.Key);
+            Assert.NotNull(staged!.Pending); Assert.NotEqual(f.Model.Countdown.OriginRevision, staged.Revision);
+        }
+        await f.Start();
+        Assert.Equal(new DateOnly(2032, 4, 3), f.Model.PreviewCountdownAutomatic(classes)!.ExamProgress!.Origin.Date);
+
+        Assert.True(await f.Model.SaveCountdownAutomaticAsync(classes, new(key, new(2032, 4, 2))));
+        File.Move(settings, settings + ".held"); Directory.CreateDirectory(settings);
+        try { await f.Start(); Assert.Equal(CountdownStorageState.Unavailable, f.Model.CountdownStorage); }
+        finally { Directory.Delete(settings); File.Move(settings + ".held", settings); }
+        await f.Model.RetryCountdownAsync();
+        Assert.Equal(new DateOnly(2032, 4, 2), f.Model.PreviewCountdownAutomatic(classes)!.ExamProgress!.Origin.Date);
+    }
 }

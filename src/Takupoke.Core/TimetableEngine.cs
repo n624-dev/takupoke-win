@@ -47,6 +47,12 @@ public sealed record ScheduleSlot(IReadOnlyList<NormalLesson> BaseLessons, IRead
 public sealed record DayPlan(IReadOnlyList<SchoolEvent> Events, bool IsNoClass, bool IsSupplementary,
     int? WeekdayOverride, bool ApiNoClass, bool ApiTest, bool ApiTestReturn, IReadOnlyList<string> WeekendEventLabels, bool WeekdayOverrideConflict = false)
 {
+    public string? EmptyLessonMessage(bool changesAvailable, bool eventsAvailable, bool missing, bool pending)
+    {
+        if (!changesAvailable || !eventsAvailable || missing || pending) return null;
+        if (IsSupplementary && !IsNoClass) return Tr("補講の登録はありません。");
+        return WeekdayOverrideConflict || Events.Any(item => item.NeedsReview) ? null : Tr("授業はありません。");
+    }
     public string? WeekdayOverrideWarning => WeekdayOverrideConflict ? Tr("曜日振替を確定できません") : null;
     public IReadOnlyList<string> FullDayLabels => Events.Where(e =>
         (!e.NeedsReview && e.Classification is EventClassification.NoClass or EventClassification.SchoolEventNoClass) || e.Tag == "補講日")

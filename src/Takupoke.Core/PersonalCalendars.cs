@@ -33,11 +33,11 @@ public sealed record PersonalCalendarSettings
     public const int CurrentVersion = 1;
     public const int MaximumCalendars = 10;
     public int Version { get; init; } = CurrentVersion;
-    public bool Enabled { get; init; }
+    [JsonRequired] public bool Enabled { get; init; }
     public bool ShowsInTimetable { get; init; } = true;
     public bool ShowsOnHome { get; init; }
     public PersonalEventExactStyle ExactStyle { get; init; }
-    public IReadOnlyList<PersonalCalendar> Calendars { get; init; } = [];
+    [JsonRequired] public IReadOnlyList<PersonalCalendar> Calendars { get; init; } = [];
     [JsonIgnore] public bool Active => Enabled && Calendars.Any(calendar => calendar.Shown);
     [JsonIgnore] public bool Valid => Version == CurrentVersion && Enum.IsDefined(ExactStyle) && Calendars is { Count: <= MaximumCalendars }
         && Calendars.All(calendar => calendar is { Valid: true }) && Calendars.Select(calendar => calendar.Id).Distinct().Count() == Calendars.Count;

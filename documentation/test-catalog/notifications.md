@@ -1,7 +1,7 @@
 # 通知・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`8def7a7b1122468bb4f936f7f1c00a46e732641640b258e7776fc7284500dbf2`
+`719b27beb793413dcb34697641d8d9d62830483c0be0c649e9a85e9820f5b896`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -94,6 +94,9 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`
 - `CorruptRetentionSuspendsPrivateViewsWithoutClearingOsHistoryUntilConfirmedRecovery`
 - `SelectedSpecialWithoutFirstAnalysisRequiresAttentionOnBothScheduleViews`
+- `PastEventYearsStayOutOfAutomaticChecks`
+- `SchoolYearSaveUsesTheParserRulesBeforeChangingPreferences`
+- `OfflineNotificationsRespectRegistrationPermissionAndWindowsTagLength`
 
 ## [tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs](../../tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs)
 

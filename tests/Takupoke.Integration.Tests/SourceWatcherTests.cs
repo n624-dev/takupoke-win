@@ -75,4 +75,17 @@ public sealed class SourceWatcherTests
         }
         finally { watcher.Replace([]); if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
+
+    [Fact]
+    public async Task CancelledDebounceCannotStartANewReadAfterResume()
+    {
+        using var watcher = new SourceWatcher();
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        watcher.Changed += () => changed.TrySetResult();
+        void Signal() => typeof(SourceWatcher).GetMethod("Signal", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(watcher, null);
+        Signal(); watcher.CancelPending();
+        await Task.Delay(TimeSpan.FromMilliseconds(2300));
+        Assert.False(changed.Task.IsCompleted);
+        Signal(); await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
 }

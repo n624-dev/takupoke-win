@@ -23,6 +23,8 @@ public sealed partial class AppViewModel
     private readonly Dictionary<Guid, DateTimeOffset> _personalAttempts = [];
     private readonly Dictionary<DateOnly, (IReadOnlyList<PersonalEventItem>[] Days, bool Complete)> _personalWeeks = [];
     private CancellationTokenSource _personalSession = new();
+    private readonly Dictionary<Guid, long> _personalRequests = [];
+    private long _nextPersonalRequest;
     private Task _personalRefresh = Task.CompletedTask;
 
     public PersonalCalendarStorage PersonalStorage { get; private set; }
@@ -126,7 +128,7 @@ public sealed partial class AppViewModel
     }
     private void CancelPersonalUpdates()
     {
-        _personalSession.Cancel(); _personalSession = new();
+        _personalSession.Cancel(); _personalSession = new(); _personalRequests.Clear();
         foreach (var (id, status) in _personalStatuses.ToArray()) if (status.Updating) _personalStatuses[id] = status with { Updating = false };
     }
 
@@ -149,7 +151,12 @@ public sealed partial class AppViewModel
             PersonalCalendars = next; PersonalMessage = null;
             var kept = next.Enabled ? next.Calendars.Select(calendar => calendar.Id).ToHashSet() : [];
             foreach (var id in _personalFiles.Keys.Union(_personalStatuses.Keys).Where(id => !kept.Contains(id)).ToArray())
-            { _personalFiles.Remove(id); _personalStatuses.Remove(id); _personalAttempts.Remove(id); }
+            { _personalRequests.Remove(id); _personalFiles.Remove(id); _personalStatuses.Remove(id); _personalAttempts.Remove(id); }
+            foreach (var hidden in next.Calendars.Where(calendar => !calendar.Shown))
+            {
+                _personalRequests.Remove(hidden.Id);
+                if (_personalStatuses.TryGetValue(hidden.Id, out var status)) _personalStatuses[hidden.Id] = status with { Updating = false };
+            }
             if (previous.Enabled && !next.Enabled) CancelPersonalUpdates();
             _personalWeeks.Clear(); SnapshotChanged?.Invoke(); published = true;
             if (!await Task.Run(() => _personalStore.DeleteContents(kept)))
@@ -243,6 +250,9 @@ public sealed partial class AppViewModel
     public event Action? PersonalStatusChanged;
     private async Task UpdatePersonalCalendarAsync(PersonalCalendar calendar, CancellationToken token)
     {
+        var request = _personalRequests[calendar.Id] = ++_nextPersonalRequest;
+        bool Current() => !token.IsCancellationRequested && PersonalCalendars.Enabled && _personalRequests.GetValueOrDefault(calendar.Id) == request
+            && PersonalCalendars.Calendars.Any(other => other.Id == calendar.Id && other.Shown);
         string? failure = null; var shown = false;
         try
         {
@@ -253,7 +263,7 @@ public sealed partial class AppViewModel
             try
             {
                 // The calendar may have been removed or hidden while it was read.
-                if (token.IsCancellationRequested || !PersonalCalendars.Enabled || !PersonalCalendars.Calendars.Any(other => other.Id == calendar.Id)) return;
+                if (!Current()) return;
                 shown = previous is null || !_personalFiles.ContainsKey(calendar.Id) || !saved.Content.AsSpan().SequenceEqual(previous.Content);
                 await Task.Run(() => _personalStore.SaveContentAsync(calendar.Id, saved, token), token);
                 if (token.IsCancellationRequested) return;
@@ -271,7 +281,7 @@ public sealed partial class AppViewModel
             await _personalEdits.WaitAsync(CancellationToken.None);
             try
             {
-                if (token.IsCancellationRequested || !_personalStatuses.TryGetValue(calendar.Id, out var status)) return;
+                if (!Current() || !_personalStatuses.TryGetValue(calendar.Id, out var status)) return;
                 shown = status.Failure is null;
                 _personalStatuses[calendar.Id] = status with { Failure = failure, Updating = false };
             }

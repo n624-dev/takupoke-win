@@ -220,6 +220,9 @@ public sealed partial class MainWindow
 
         private async Task ReopenAsync(string sheet, int? headerRow)
         {
+            var opened = _draft;
+            var current = opened.BeginReload();
+            bool CanReplace() => Available && !_saving && _draft == opened && current();
             try
             {
                 if (sheet == _draft.Table.Sheet && headerRow == _draft.Layout.HeaderRow)
@@ -228,11 +231,14 @@ public sealed partial class MainWindow
                     return;
                 }
                 var session = await window._model.OpenChangeEditorAsync(sheet, headerRow);
-                if (!Available || _saving) return;
+                if (!CanReplace()) return;
                 _session = session; _draft = new(session.Review, session.SchoolYear); _failure = null; _layoutOpen = true;
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception error) when (error is ChangeParseException or InvalidDataException) { _failure = Tr(error.Message); }
+            catch (Exception error) when (error is ChangeParseException or InvalidDataException) {
+                if (!CanReplace()) return;
+                _failure = Tr(error.Message);
+            }
             Render(); Verify();
         }
 

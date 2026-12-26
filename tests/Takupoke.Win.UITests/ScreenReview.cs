@@ -42,6 +42,40 @@ internal static partial class Program
         Wait(() => Visible("timetable-clock-label-1"), "The first period of the week is on the page");
     }
 
+    private static void CheckTimetableColumns()
+    {
+        var table = WaitElement("timetable-grid-scroller");
+        var scroll = (ScrollPattern)table.GetCurrentPattern(ScrollPattern.Pattern);
+        if (scroll.Current.HorizontallyScrollable)
+            scroll.SetScrollPercent(100, ScrollPattern.NoScroll);
+        var last = Identified("timetable-day-").OrderBy(element => element.Current.AutomationId).Last();
+        Wait(() => Math.Abs(last.Current.BoundingRectangle.Right - table.Current.BoundingRectangle.Right) < 20,
+            "The last weekday reaches the right edge of the timetable");
+        var header = last.Current.BoundingRectangle;
+        Require(header.Width >= table.Current.BoundingRectangle.Width / 10, "The last weekday has a full column");
+        // Check the rendered heading as well as its automation peer. Avoid the rounded border.
+        var width = (int)(header.Width * .8); var height = (int)header.Height - 8;
+        Require(width > 0 && height > 0 && VisiblePageBounds().Contains(header), "The last heading is visible");
+        Thread.Sleep(250);
+        using var image = new Bitmap(width, height);
+        using (var graphics = Graphics.FromImage(image))
+            graphics.CopyFromScreen((int)(header.Left + header.Width * .1), (int)header.Top + 4, 0, 0, image.Size);
+        var background = image.GetPixel(0, 0);
+        var ink = 0;
+        for (var y = 0; y < image.Height; y++)
+            for (var x = 0; x < image.Width; x++)
+            {
+                var pixel = image.GetPixel(x, y);
+                if (Math.Abs(pixel.R - background.R) + Math.Abs(pixel.G - background.G) + Math.Abs(pixel.B - background.B) > 120) ink++;
+            }
+        Require(ink > 20, "The screenshot contains text in the last weekday heading");
+        if (scroll.Current.HorizontallyScrollable)
+        {
+            scroll.SetScrollPercent(0, ScrollPattern.NoScroll);
+            Wait(() => scroll.Current.HorizontalScrollPercent < .5, "The first period column is back in view");
+        }
+    }
+
     private static int CapturePages(string executable, string root)
     {
         if (Path.GetFullPath(root) != Path.GetFullPath(Environment.GetEnvironmentVariable("TAKUPOKE_DATA_ROOT") ?? ""))

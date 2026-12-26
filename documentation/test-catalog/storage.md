@@ -1,7 +1,7 @@
 # 暗号化DB・原子保存・設定・年度期限
 
 対応関係・宣言名・実行方法のSHA-256：
-`d4c2e5e26312d5f36e68613566ca47a70cb78accc284c3050df0efd75347ef03`
+`2b0ace82886ab7708205daaeb1cb14aba60d54de8ec26b906d0afdca7864571a`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -50,6 +50,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `CorruptDatabaseDoesNotGetReinitializedWithinCurrentPeriod`
 - `MissingDatabaseDoesNotReinitializeOrDeleteRemainingKey`
 - `CipherRejectsTamperingAndDifferentRecordPurpose`
+- `PeriodChangeRemovesOnlyOwnedFilesAndRejectsTheOldLease`
+- `MissingFieldsAndNullCollectionItemsAreIsolatedAsDamagedEntries`
 
 ## [tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs](../../tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs)
 
@@ -63,6 +65,15 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ExcludingEveryChangeIsAConfirmedEmptyResultUntilTheFileChanges`
 - `StorageFailureRollsBackCorrectionsAnalysisAndAttemptTogether`
 - `PayloadsOfEarlierVersionsRemainReadableAndCorrectionsRoundTrip`
+- `ProposedLayoutCannotRetireCorrectionsOrTrustAnOldReviewFlag`
+- `MovingThePeriodHeadingCannotKeepAnUndonePeriod`
+- `ReviewStateAloneInvalidatesBothSuccessAndFailure`
+- `UpgradingUsesTheSavedWorkbookEvenIfTheProviderDisappeared`
+- `CancelledCandidateNeverReplacesTheSelectionAfterRestart`
+- `ReplacementWriteFailureRollsBackTheCandidateAndItsAttempt`
+- `CancellationAfterCommitKeepsTheNewSelectionAndResultTogetherUntilThePeriodEnds`
+- `LocalMigrationDropsTheOldExpansionOnlyForTheNewlyPendingRow`
+- `LegacySkipsCannotApproveAProposedLayout`
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.cs)
 
@@ -96,6 +107,9 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`
 - `CorruptRetentionSuspendsPrivateViewsWithoutClearingOsHistoryUntilConfirmedRecovery`
 - `SelectedSpecialWithoutFirstAnalysisRequiresAttentionOnBothScheduleViews`
+- `PastEventYearsStayOutOfAutomaticChecks`
+- `SchoolYearSaveUsesTheParserRulesBeforeChangingPreferences`
+- `OfflineNotificationsRespectRegistrationPermissionAndWindowsTagLength`
 
 ## [tests/Takupoke.Integration.Tests/RetentionRecoveryTests.cs](../../tests/Takupoke.Integration.Tests/RetentionRecoveryTests.cs)
 
@@ -126,3 +140,5 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `FailedNotificationCheckAndCollectionDoNotHideLoadedData`
 - `DamagedSettingsLeaveTheDataReadableAndAreResetOnlyOnRequest`
 - `SettingsThatCannotBeReadNowAreNotOfferedForAReset`
+- `NullPreferencesReachRecoveryBeforeTheFirstScreen`
+- `MissingAnalysisAndRegistrationListsCannotActAsSuccessfulEmptyResults`

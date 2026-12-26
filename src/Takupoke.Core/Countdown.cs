@@ -159,8 +159,10 @@ public sealed record CountdownLibrary
 {
     public const int CurrentVersion = 1;
     [JsonRequired] public int Version { get; init; } = CurrentVersion;
-    public IReadOnlyList<CountdownRegistration> Registrations { get; init; } = [];
-    public CountdownAutomatic Automatic { get; init; } = new();
+    [JsonRequired] public IReadOnlyList<CountdownRegistration> Registrations { get; init; } = [];
+    // The encrypted origin is committed only when this random identifier is saved with the settings.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? OriginRevision { get; init; }
+    [JsonRequired] public CountdownAutomatic Automatic { get; init; } = new();
     [JsonIgnore] public bool IsConfigured => Registrations.Count > 0 || Automatic.Enabled;
     [JsonIgnore] public bool Valid => Version == CurrentVersion && Automatic is { Valid: true } && Registrations is not null
         && Registrations.All(r => r is { Valid: true } && r.Id != CountdownAutomatic.Identity)

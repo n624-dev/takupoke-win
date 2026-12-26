@@ -104,4 +104,23 @@ public sealed partial class AppLifecycleTests
         using var count = db.CreateCommand(); count.CommandText = "SELECT count(*) FROM entry WHERE key LIKE 'damaged.countdown.origins.%'"; Assert.Equal(1L, count.ExecuteScalar());
         await f.Model.SetLockedAsync(true); Assert.False(f.Model.CountdownClassOriginsDamaged);
     }
+
+    [Fact]
+    public async Task IndividualStopCancelsItsRetryAndAReplacementIsNotReadTwice()
+    {
+        await using var f = new StatusFixture(); await f.Fill(); f.Model.FileRetryDelay = TimeSpan.FromMilliseconds(200);
+        var reads = Blocked(f, 1);
+        await f.Model.CheckFileAsync(MaterialKind.Changes);
+        var first = f.Model.SingleFileCheck(MaterialKind.Changes)!;
+        Assert.False(first.Finished); Assert.Null(first.ResultMessage);
+        f.Model.CancelFileCheck(first);
+        await Until(() => first.Finished); await Task.Delay(400);
+        Assert.Equal(1, reads()); Assert.Equal(FileCheckOutcome.Cancelled, first.Outcome(MaterialKind.Changes));
+        reads = Blocked(f, 1);
+        await f.Model.CheckFileAsync(MaterialKind.Changes);
+        await f.Model.SelectAsync(MaterialKind.Changes, f.Workbook);
+        await Until(() => !f.Model.Busy);
+        Assert.Equal(3, reads());
+        Assert.Equal(FileCheckOutcome.Replaced, f.Model.SingleFileCheck(MaterialKind.Changes)!.Outcome(MaterialKind.Changes));
+    }
 }

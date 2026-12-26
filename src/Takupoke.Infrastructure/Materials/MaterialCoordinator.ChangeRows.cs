@@ -18,8 +18,10 @@ public sealed partial class MaterialCoordinator
     private static ChangeWorkbookReview Review(SourceRecord source, byte[] bytes, int year, string? sheet, int? headerRow, CancellationToken token)
     {
         var personal = Personal(source, year);
-        return XlsxChangeReader.ReadEditable(bytes, personal?.Layout, sheet, headerRow, personal?.ReviewedDigest == source.Digest, token)
-            .Restore(personal, Identity(source), source.Digest, year) with { Baseline = source.PersonalChanges };
+        var view = XlsxChangeReader.ReadEditable(bytes, personal?.Layout, sheet, headerRow, personal?.ConfirmedLayoutDigest == source.Digest, token,
+            checkProposal: personal is { ConfirmedLayoutDigest: null } && personal.ReviewedDigest == source.Digest);
+        if (personal?.NeedsLayoutConfirmation == true) view = view with { RequiresLayoutConfirmation = true };
+        return view.Restore(personal, Identity(source), source.Digest, year) with { Baseline = source.PersonalChanges };
     }
 
     /// <summary>Excluded rows saved by an earlier version become ordinary corrections. They are only valid for the file they were chosen in.</summary>
@@ -36,7 +38,8 @@ public sealed partial class MaterialCoordinator
                 {
                     var view = XlsxChangeReader.ReadEditable(original, cancellationToken: token);
                     var rows = view.Table.Save(Identity(source), source.Digest, consent.SchoolYear, view.Table.LegacyExclusions(consent.Rows), token);
-                    return rows is null ? null : new PersonalChangeSettings(consent.SchoolYear, view.Layout, rows, [], source.Digest);
+                    return rows is null ? null : new PersonalChangeSettings(consent.SchoolYear, view.Layout, rows, [],
+                        view.RequiresLayoutConfirmation ? null : source.Digest, NeedsLayoutConfirmation: view.RequiresLayoutConfirmation);
                 }, token);
             }
             // The rows can be chosen again; a choice that no longer fits its file must not stop the reading.
@@ -49,34 +52,35 @@ public sealed partial class MaterialCoordinator
     }
 
     /// <summary>Applies the saved corrections to a file. They are settled for this version even when a remaining question stops the result.</summary>
-    private async Task SaveCorrectedAsync(SchoolLease lease, SourceRecord source, byte[] bytes, int year, DateTimeOffset now,
-        Action<FileCheckStep>? step, MaterialAnalysis? previous, CancellationToken token)
+    private static async Task<(MaterialAnalysis, PersonalChangeSettings)> PrepareCorrectedAsync(SourceRecord source, byte[] bytes, int year, DateTimeOffset now,
+        Action<PersonalChangeSettings> reconcile, MaterialAnalysis? previous, CancellationToken token)
     {
         var saved = Personal(source, year)!;
         var view = await ParseInBackground(() => Review(source, bytes, year, null, null, token), token);
+        if (view.RequiresLayoutConfirmation) throw new ChangeParseException(ChangeErrorCode.StaleConfirmation);
         if (saved.ReviewedDigest != source.Digest)
         {
             var settled = view.Reconcile(saved, Identity(source), source.Digest, year);
-            await store.WriteAsync(lease, "selection." + source.Kind, source with { PersonalChanges = settled }, token);
+            reconcile(settled);
         }
-        if (view.RequiresLayoutConfirmation || view.Conflicts.Count > 0) throw new ChangeParseException(ChangeErrorCode.StaleConfirmation);
+        if (view.Conflicts.Count > 0) throw new ChangeParseException(ChangeErrorCode.StaleConfirmation);
         var (analysis, personal) = await ParseInBackground(() => AnalyzeCorrected(source, view, view.Edits, year, now, previous, manual: false, token), token);
         // Nobody has seen this file yet, so it must not empty the schedule by itself.
         if (analysis.Changes!.Count == 0 && analysis.UnresolvedChanges is null && saved.ReviewedDigest != source.Digest)
             throw new ChangeParseException(ChangeErrorCode.StaleConfirmation);
-        step?.Invoke(FileCheckStep.Saving);
-        await store.SaveAnalysisAsync(lease, analysis, token, personal);
+        return (analysis, personal);
     }
 
     private static (MaterialAnalysis Analysis, PersonalChangeSettings Personal) AnalyzeCorrected(SourceRecord source, ChangeWorkbookReview view,
-        IReadOnlyDictionary<int, ChangeRowEdit> edits, int year, DateTimeOffset now, MaterialAnalysis? previous, bool manual, CancellationToken token)
+        IReadOnlyDictionary<int, ChangeRowEdit> edits, int year, DateTimeOffset now, MaterialAnalysis? previous, bool manual, CancellationToken token, IReadOnlyList<string>? previousHeaders = null)
     {
         var resolution = view.Table.Resolve(edits, year, token);
-        var personal = new PersonalChangeSettings(year, view.Layout, view.Table.Save(Identity(source), source.Digest, year, edits, token), view.Previous, source.Digest);
+        var personal = new PersonalChangeSettings(year, view.Layout, view.Table.Save(Identity(source), source.Digest, year, edits, token), view.Previous, source.Digest,
+            ConfirmedLayoutDigest: manual ? source.Digest : Personal(source, year)?.ConfirmedLayoutDigest);
         var evidence = manual || edits.Count > 0 || view.Edits.Count > 0 || previous?.NoticeEvidence is not null
             ? ChangeNoticeEvidence.Create(view.Table, edits, view.Edits, resolution.Records, previous?.ScheduleChanges ?? [], previous?.NoticeEvidence, year, token) : null;
-        var withdrawals = ChangeWithdrawals.Create(view.Table, view.Edits, edits, resolution, manual, previous?.UndoneChanges ?? [], token);
-        return (Analysis(source, resolution, year, now, previous, withdrawals, personal: true, token) with { PersonalEdit = manual, NoticeEvidence = evidence }, personal);
+        var withdrawals = ChangeWithdrawals.Create(view.Table, view.Edits, edits, resolution, manual, previous?.UndoneChanges ?? [], token, previousHeaders);
+        return (Analysis(source, resolution, year, now, previous, withdrawals, personal: true, token) with { PersonalEdit = manual, NoticeEvidence = evidence, CorrectionKey = CorrectionKey(personal) }, personal);
     }
 
     private static MaterialAnalysis AnalyzeChanges(SourceRecord source, byte[] bytes, int year, DateTimeOffset now, MaterialAnalysis? previous, CancellationToken token) =>
@@ -88,23 +92,32 @@ public sealed partial class MaterialCoordinator
     {
         var retained = ChangeRetention.Retain(resolution, source.Digest, Identity(source), personal, previous?.Changes is not { } rows ? null
             : new(new(previous.SourceDigest, previous.SourceName, previous.ParserVersion, previous.SchoolYear, previous.ParsedAt, previous.SourceModifiedAt), rows,
-                previous.SourceIdentity, previous.Personal), previous?.RetainedChanges, withdrawals, token);
+                previous.SourceIdentity, previous.Personal), previous?.RetainedChanges, withdrawals, token, XlsxChangeReader.Version);
         return new(source.Id, source.Kind, XlsxChangeReader.Version, source.Digest, source.OriginalName, now, year,
             Changes: resolution.Records, SourceModifiedAt: source.SourceModifiedAt,
             UnresolvedChanges: resolution.Unresolved.Count == 0 ? null : resolution.Unresolved, RetainedChanges: retained.Editions.Count == 0 ? null : retained.Editions)
         { SourceIdentity = Identity(source), Personal = personal, UndoneChanges = retained.Undone.Count == 0 ? null : retained.Undone };
     }
 
+    private static string? CorrectionKey(PersonalChangeSettings? settings)
+    {
+        if (settings is null) return null;
+        var bytes = DataCodec.Encode(settings);
+        try { return NotificationDiff.Digest(bytes); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
     /// <summary>Whether a result was made with the corrections that apply now.</summary>
     private static bool CorrectionsMatch(MaterialAnalysis analysis, SourceRecord source, int year) => source.RowSkipConsent is null
-        && (Personal(source, year) is null ? !analysis.Personal : analysis.Personal && analysis.SourceIdentity == Identity(source));
+        && (Personal(source, year) is null ? !analysis.Personal : analysis.Personal && analysis.SourceIdentity == Identity(source)
+            && analysis.CorrectionKey == CorrectionKey(Personal(source, year)));
 
     /// <param name="sheet">Another sheet than the confirmed or usual one.</param>
     /// <param name="headerRow">The one-based row that holds the column names.</param>
     public async Task<ChangeEditorSession> OpenChangeEditorAsync(int schoolYear, string? sheet = null, int? headerRow = null, CancellationToken token = default)
     {
         if (schoolYear is < 1900 or > 9998) throw new ChangeParseException(ChangeErrorCode.DefaultYear);
-        await _gate.WaitAsync(token);
+        await _gates[MaterialKind.Changes].WaitAsync(token);
         try
         {
             var lease = await store.BeginAsync(token);
@@ -119,7 +132,7 @@ public sealed partial class MaterialCoordinator
             }
             finally { CryptographicOperations.ZeroMemory(bytes); }
         }
-        finally { _gate.Release(); }
+        finally { _gates[MaterialKind.Changes].Release(); }
     }
 
     /// <summary>Checks the selected file once more, then saves the corrections together with the result they give.</summary>
@@ -127,8 +140,10 @@ public sealed partial class MaterialCoordinator
     public async Task SaveChangeEditsAsync(ChangeEditorSession session, ChangeWorkbookReview view, IReadOnlyDictionary<int, ChangeRowEdit> edits,
         int schoolYear, CancellationToken token = default)
     {
-        await RefreshAsync(MaterialKind.Changes, schoolYear, token);
-        await _gate.WaitAsync(token);
+        // A local migration alone cannot prove that the file open in the editor is still the selected file.
+        var check = await Run(MaterialKind.Changes, null, schoolYear, false, false, null, token, migrate: false);
+        if (check.TimedOut) throw new InvalidDataException(check.Error);
+        await _gates[MaterialKind.Changes].WaitAsync(token);
         try
         {
             var lease = await store.BeginAsync(token);
@@ -139,10 +154,10 @@ public sealed partial class MaterialCoordinator
                 throw new ChangeParseException(ChangeErrorCode.StaleConfirmation);
             var previous = await ReadCacheAsync<MaterialAnalysis>(lease, "analysis.Changes", token);
             var active = edits.Where(pair => !pair.Value.IsEmpty).ToDictionary();
-            var (analysis, personal) = await Task.Run(() => AnalyzeCorrected(source, view, active, schoolYear, _clock.GetUtcNow(), previous, manual: true, token), token);
+            var (analysis, personal) = await Task.Run(() => AnalyzeCorrected(source, view, active, schoolYear, _clock.GetUtcNow(), previous, manual: true, token, session.Review.Table.Headers), token);
             await store.SaveAnalysisAsync(lease, analysis, token, personal);
             await CollectOriginalsAsync(lease, token);
         }
-        finally { _gate.Release(); }
+        finally { _gates[MaterialKind.Changes].Release(); }
     }
 }

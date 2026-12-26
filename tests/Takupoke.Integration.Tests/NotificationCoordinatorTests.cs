@@ -25,12 +25,12 @@ public sealed class NotificationCoordinatorTests : IAsyncLifetime
         public List<(string Kind, string Fingerprint, int Count)> Sends = [];
         public Action? AfterAccepted;
         public HashSet<(string Kind, string Fingerprint)> Delivered = [];
-        public Task<bool> IsAllowedAsync(CancellationToken token) => Task.FromResult(Allowed);
-        public Task<bool> ContainsAsync(string kind, string fingerprint, CancellationToken token) => Task.FromResult(Delivered.Contains((kind, fingerprint)));
+        public Task<bool> IsAllowedAsync(CancellationToken token) => Task.FromResult(WindowsNotice.Allowed(true, Allowed));
+        public Task<bool> ContainsAsync(string kind, string fingerprint, CancellationToken token) => Task.FromResult(Delivered.Contains((kind, WindowsNotice.Tag(fingerprint))));
         public Task<bool> ShowAsync(string kind, string fingerprint, int count, ScheduleNotice target, CancellationToken token)
         {
             Attempts++; Assert.True(count > 0); Sends.Add((kind, fingerprint, count)); Targets.Add(target);
-            if (Accept) { Delivered.Add((kind, fingerprint)); AfterAccepted?.Invoke(); }
+            if (Accept) { Delivered.Add((kind, WindowsNotice.Tag(fingerprint))); AfterAccepted?.Invoke(); }
             return Task.FromResult(Accept);
         }
         public Task ClearAsync(CancellationToken token) { Delivered.Clear(); return Task.CompletedTask; }
@@ -71,7 +71,11 @@ public sealed class NotificationCoordinatorTests : IAsyncLifetime
             await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.CheckAsync(new(Changes: []), files, Preferences, Today));
             var pending = (await store.ReadAsync<NotificationBaseline>(await store.BeginAsync(), "notifications"))!.Pending!;
             Assert.Equal(3, pending.Count);
-            Assert.All(pending, pair => Assert.Contains((pair.Key, pair.Value.Fingerprint), sink.Delivered));
+            Assert.All(pending, pair =>
+            {
+                Assert.Contains(sink.Sends, sent => sent.Kind == pair.Key && sent.Fingerprint == pair.Value.Fingerprint);
+                Assert.Contains((pair.Key, WindowsNotice.Tag(pair.Value.Fingerprint)), sink.Delivered);
+            });
         }
         sink.AfterAccepted = null;
         await using var reopened = new SchoolDataStore(_root, _protector);
@@ -101,12 +105,12 @@ public sealed class NotificationCoordinatorTests : IAsyncLifetime
             Assert.Equal(2, sink.Attempts);
             Assert.All(sink.Sends, sent => Assert.Equal(tag, sent.Fingerprint));
         }
-        if (alreadyAccepted) sink.Delivered.Add(("changes", tag));
+        if (alreadyAccepted) sink.Delivered.Add(("changes", WindowsNotice.Tag(tag)));
         sink.Accept = true;
         await using var reopened = new SchoolDataStore(_root, _protector);
         await new NotificationCoordinator(reopened, sink).CheckAsync(State("架空B", "架空Y"), new Dictionary<MaterialKind, string>(), Preferences, Today);
         Assert.Equal(alreadyAccepted ? 2 : 3, sink.Attempts);
-        Assert.Contains(("changes", tag), sink.Delivered);
+        Assert.Contains(("changes", WindowsNotice.Tag(tag)), sink.Delivered);
         Assert.All(sink.Sends, sent => Assert.Equal(tag, sent.Fingerprint));
         Assert.Empty((await reopened.ReadAsync<NotificationBaseline>(await reopened.BeginAsync(), "notifications"))!.Pending!);
     }

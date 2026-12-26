@@ -75,8 +75,20 @@ public sealed class ChangeEditorParityTests
                 Compare(at + "opened", correction["opened"], View(view, view.Edits));
                 Compare(at + "prior", correction["prior"], new JsonObject(view.Conflicts.Order().Select(row => KeyValuePair.Create(row.ToString(), (JsonNode?)new JsonArray(
                     view.Previous.Where(entry => entry.Original == view.Table.Original(row)).Select(entry => view.Table.PriorEdit(entry, row, _year) is { } edit ? Edit(edit) : null).ToArray())))));
-                view = view with { RequiresLayoutConfirmation = false, Conflicts = new HashSet<int>() };
-                var edits = correction["entered"]!["edits"]!.AsObject().ToDictionary(pair => int.Parse(pair.Key), pair => Edit(pair.Value!));
+                var draft = new ChangeEditorDraft(view, _year);
+                draft.ConfirmLayout();
+                foreach (var row in draft.Conflicts.ToArray()) draft.KeepRow(row);
+                foreach (var row in draft.EditedRows) draft.Reset(row);
+                foreach (var pair in correction["entered"]!["edits"]!.AsObject())
+                {
+                    var row = int.Parse(pair.Key); var edit = Edit(pair.Value!);
+                    foreach (var (column, value) in edit.Values) draft.SetValue(row, column, value);
+                    if (edit.DeriveWeekday || edit.KeepPrintedWeekday) draft.SetWeekday(row, edit.DeriveWeekday);
+                    if (edit.Excluded) draft.SetExcluded(row, true);
+                }
+                await draft.VerifyAsync(default);
+                view = draft.Reviewed;
+                var edits = draft.Edits;
                 var entered = View(view, edits);
                 foreach (var key in entered.Select(pair => pair.Key).Except(correction["entered"]!.AsObject().Select(pair => pair.Key)).ToArray()) entered.Remove(key);
                 Compare(at + "entered", correction["entered"], entered);

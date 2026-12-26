@@ -40,6 +40,7 @@ public sealed partial class MainWindow
             attempts.Children.Add(DataField(Trf($"最終解析の試行 · {DisplayDateTime(attempt.At)}"), attempt.Failure is { } failure
                 ? failure.StartsWith('P') ? Tr(new PdfParseException(failure, attempt.Page, attempt.Cell).Message) : Tr(failure) : Tr("解析済み")));
         }
+        if (_model.ReadingFile(kind)) attempts.Children.Add(SettingsDescription(Trf($"{FileCheckRun.Title(kind)}を取得中")));
         if (source is null) attempts.Children.Add(SettingsDescription(Tr("未選択")));
         Add(Card(attempts));
         if (kind != MaterialKind.Changes && source is not null) AddPdfRecoveryEntry(kind, snapshot?.ParseAttempt?.Failure);
@@ -49,15 +50,15 @@ public sealed partial class MainWindow
                 DataField(Tr("元ファイルの更新"), source.SourceModifiedAt is { } modified ? DisplayDateTime(modified) : Tr("未確認")))));
         if (source is not null)
         {
-            actions.Children.Add(OperationButton(Tr("このファイルの更新を確認"), () => _model.CheckFileAsync(kind), "check-file-" + kind));
+            actions.Children.Add(MaterialButton(Tr("このファイルの更新を確認"), () => _model.CheckFileAsync(kind), "check-file-" + kind));
             if (_model.SingleFileCheck(kind) is { } check) AddFileCheck(actions, check, "single-file-check");
-            if (kind == MaterialKind.Changes) actions.Children.Add(OperationButton(Tr("内容を確認・修正"), EditChanges, "edit-changes"));
-            actions.Children.Add(OperationButton(Tr("保存した原本を再解析"), () => _model.ReparseAsync(kind), "reparse-" + kind));
+            if (kind == MaterialKind.Changes) actions.Children.Add(MaterialButton(Tr("内容を確認・修正"), EditChanges, "edit-changes"));
+            actions.Children.Add(MaterialButton(Tr("保存した原本を再解析"), () => _model.ReparseAsync(kind), "reparse-" + kind));
             if (kind != MaterialKind.Changes) actions.Children.Add(Button(Tr("保存済みのPDFを見る"), () => ShowPdf(kind, false), "view-pdf-" + kind));
         }
-        actions.Children.Add(OperationButton(source is null ? Tr("資料を選択") : Tr("資料を選び直す"), () => SelectMaterial(kind), "select-material-" + kind));
+        actions.Children.Add(MaterialButton(source is null ? Tr("資料を選択") : Tr("資料を選び直す"), () => SelectMaterial(kind), "select-material-" + kind));
         if ((kind is MaterialKind.Exam or MaterialKind.ExamReturn) && (source is not null || snapshot?.Damaged == true))
-            actions.Children.Add(OperationButton(Tr("選択を解除"), () => RemoveMaterial(kind), "remove-material-" + kind));
+            actions.Children.Add(MaterialButton(Tr("選択を解除"), () => RemoveMaterial(kind), "remove-material-" + kind));
         Add(Card(actions));
         var results = Panel(SettingsSectionTitle(Tr("保存済みの解析結果")));
         if (analysis is null)

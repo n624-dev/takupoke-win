@@ -1,7 +1,7 @@
 # WinUI画面・行選択・表示領域・実操作・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`80fbe2bd71b70aafb43da8baf736dd7e715dddbacc605531debc2607fae9f821`
+`54f6f40738acaf37e91df6605262de6045f046c390d0d00fd9ae5000b4c18b36`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -48,10 +48,13 @@
 - [tests/Takupoke.Win.UITests/Program.Controls.cs](../../tests/Takupoke.Win.UITests/Program.Controls.cs)
 - [tests/Takupoke.Win.UITests/Program.Fixture.cs](../../tests/Takupoke.Win.UITests/Program.Fixture.cs)
 - [tests/Takupoke.Win.UITests/Program.cs](../../tests/Takupoke.Win.UITests/Program.cs)
-- [tests/Takupoke.Win.UITests/ScreenReview.cs](../../tests/Takupoke.Win.UITests/ScreenReview.cs)
 - [tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj](../../tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj)
 - [tests/Takupoke.Win.UITests/startup-smoke.ps1](../../tests/Takupoke.Win.UITests/startup-smoke.ps1)
 - [src/Takupoke.Win/MainWindow.Recovery.cs](../../src/Takupoke.Win/MainWindow.Recovery.cs)
+
+## [tests/Takupoke.Win.UITests/ScreenReview.cs](../../tests/Takupoke.Win.UITests/ScreenReview.cs)
+
+- `CheckTimetableColumns`
 
 ## [tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs](../../tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs)
 
@@ -111,6 +114,9 @@
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`
 - `CorruptRetentionSuspendsPrivateViewsWithoutClearingOsHistoryUntilConfirmedRecovery`
 - `SelectedSpecialWithoutFirstAnalysisRequiresAttentionOnBothScheduleViews`
+- `PastEventYearsStayOutOfAutomaticChecks`
+- `SchoolYearSaveUsesTheParserRulesBeforeChangingPreferences`
+- `OfflineNotificationsRespectRegistrationPermissionAndWindowsTagLength`
 
 ## [tests/Takupoke.Win.UITests/Program.RetentionRecovery.cs](../../tests/Takupoke.Win.UITests/Program.RetentionRecovery.cs)
 
@@ -151,6 +157,7 @@
 - `CheckNavigationDuringWrites`
 - `CheckPersonalCalendar`
 - `CheckSyllabusAndDataSelection`
+- `CheckSyllabusChoices`
 - `CheckStatusDetails`
 - `CheckWeekEvents`
 - `CheckPersonalEventColumns`

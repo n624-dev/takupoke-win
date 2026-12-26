@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`a5e3f624d1f5a5842508429d880a2714a9886f9c7a8f8ddabf6fdd3a269f0e23`
+`5e76d79c7f3b4775a93887c3f73d7f9ddef76770c1f17c2a0446a7797d9b365f`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -37,6 +37,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `MappingAcceptsVerifiedV2ContextWithoutExposingSourceCsv`
 - `ApiTimesRejectUnknownFieldsRatherThanIgnoringThem`
 - `VerifiedPackagePreservesScopedInternationalRuleBesideGenericAlias`
+- `UnknownLengthStopsAtTheFirstExcessByte`
 
 ## [tests/Takupoke.Integration.Tests/EventSourceCheckerTests.cs](../../tests/Takupoke.Integration.Tests/EventSourceCheckerTests.cs)
 
@@ -107,3 +108,4 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `OnlyTheSelectedDataIsDownloaded`
 - `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
 - `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`
+- `IndividualStopCancelsItsRetryAndAReplacementIsNotReadTwice`

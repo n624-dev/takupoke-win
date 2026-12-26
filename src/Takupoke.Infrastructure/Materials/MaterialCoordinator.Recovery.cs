@@ -20,7 +20,7 @@ public sealed partial class MaterialCoordinator
     /// <param name="enabled">The user's setting, read again whenever it matters.</param>
     public async Task<RecoveryPreview> RecoverAsync(MaterialKind kind, Func<bool> enabled, CancellationToken token = default)
     {
-        await _gate.WaitAsync(token);
+        await _gates[kind].WaitAsync(token);
         try
         {
             var lease = await store.BeginAsync(token); var source = await RecoverySourceAsync(lease, kind, enabled, token);
@@ -28,12 +28,12 @@ public sealed partial class MaterialCoordinator
             if (!RecoveryConversion.MatchesPeriod(document, lease.Period)) throw new RecoveryException(RecoveryCode.DifferentPeriod);
             return enabled() ? new(source.Id, kind, source.Digest, document, result) : throw new RecoveryException(RecoveryCode.Disabled);
         }
-        finally { _gate.Release(); }
+        finally { _gates[kind].Release(); }
     }
     /// <summary>Saves a preview as the analysis of the file it was read from, after proving that nothing changed meanwhile.</summary>
     public async Task AdoptAsync(RecoveryPreview preview, Func<bool> enabled, CancellationToken token = default)
     {
-        await _gate.WaitAsync(token);
+        await _gates[preview.Kind].WaitAsync(token);
         try
         {
             var lease = await store.BeginAsync(token); var source = await RecoverySourceAsync(lease, preview.Kind, enabled, token);
@@ -50,7 +50,7 @@ public sealed partial class MaterialCoordinator
             catch (Exception error) when (!store.Damaged && error is not OperationCanceledException) { throw new RecoveryException(RecoveryCode.NotSaved); }
             await CollectOriginalsAsync(lease, token);
         }
-        finally { _gate.Release(); }
+        finally { _gates[preview.Kind].Release(); }
     }
     private async Task<SourceRecord> RecoverySourceAsync(SchoolLease lease, MaterialKind kind, Func<bool> enabled, CancellationToken token)
     {

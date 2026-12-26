@@ -485,12 +485,12 @@
         "tests/Takupoke.Win.UITests/Program.Controls.cs",
         "tests/Takupoke.Win.UITests/Program.Fixture.cs",
         "tests/Takupoke.Win.UITests/Program.cs",
-        "tests/Takupoke.Win.UITests/ScreenReview.cs",
         "tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj",
         "tests/Takupoke.Win.UITests/startup-smoke.ps1",
         "src/Takupoke.Win/MainWindow.Recovery.cs"
       ],
       "checks": [
+        "tests/Takupoke.Win.UITests/ScreenReview.cs",
         "tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs",
         "tests/Takupoke.Win.UITests/Program.AuthenticationChecks.cs",
         "tests/Takupoke.Win.UITests/Program.ChangeRows.cs",

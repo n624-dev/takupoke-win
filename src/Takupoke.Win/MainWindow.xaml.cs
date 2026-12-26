@@ -58,9 +58,9 @@ public sealed partial class MainWindow : Window
         {
             if (_model.OfflineTest)
                 try { File.WriteAllText(Path.Combine(_model.Root, "offline-clock-ticks.txt"), (++_offlineClockTicks).ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch { }
-            if (_page == "timetable" && !_model.Busy && !_selectingMaterial) Render();
+            if (_page == "timetable" && !_selectingMaterial) Render();
         };
-        _model.HomeClockChanged += () => { if (_page == "home" && !_model.Busy && !_selectingMaterial) Render(); };
+        _model.HomeClockChanged += () => { if (_page == "home" && !_selectingMaterial) Render(); };
         _model.PropertyChanged += (_, _) => UpdateStatus();
         _model.PrivateDataCleared += () => { ClosePrivatePopups(); if (_activeDialog is { } active) { active.Content = null; active.Hide(); } CloseBrowser(); ClearPdfPage(); _pdfDialog?.Hide(); Render(); };
         _model.CountdownActivated += OpenCountdownNotice;
@@ -172,7 +172,7 @@ public sealed partial class MainWindow : Window
     }
     private void Render()
     {
-        if (_dialogOpen || _selectingMaterial || DeferRenderForPopups()) { UpdateStatus(); return; }
+        if (_dialogOpen || DeferRenderForPopups()) { UpdateStatus(); return; }
         _popupRenderPending = false;
         if (RefreshForm()) return;
         var pageChanged = _renderedPage != _page;
@@ -294,6 +294,12 @@ public sealed partial class MainWindow : Window
     private void Add(UIElement element) { RegisterPopupTree(element); PageContent.Children.Add(element); }
     private T OperationControl<T>(T control) where T : Control { _operationControls.Add(control); control.IsEnabled = !_model.Busy && _model.PreferencesReady; return control; }
     private T PreferenceControl<T>(T control) where T : Control { _preferenceControls.Add(control); control.IsEnabled = _model.PreferencesReady; return control; }
+    private Button MaterialButton(string label, Func<Task> action, string id)
+    {
+        var button = Button(label, action, id);
+        button.IsEnabled = _model.PreferencesReady && !_model.Locked;
+        return button;
+    }
     private Button OperationButton(string label, Func<Task> action, string? id = null) => OperationControl(Button(label, action, id));
     private void TitleText(string title, string id) { var heading = Text(title, 30); heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; AutomationProperties.SetAutomationId(heading, id); Add(heading); }
     private static Border Card(UIElement content) => new() { Child = content, Padding = new Thickness(20), CornerRadius = new CornerRadius(12),
@@ -328,6 +334,7 @@ public sealed partial class MainWindow : Window
     private Task Message(string title, string message) => Dialog(title, Text(message));
     private async Task SelectMaterial(MaterialKind kind)
     {
+        var context = _model.SelectionContext;
         _selectingMaterial = true;
         try
         {
@@ -338,7 +345,7 @@ public sealed partial class MainWindow : Window
             {
                 if (string.IsNullOrWhiteSpace(file.Path))
                     await Message(Tr("原本の場所を確認できません"), Tr("OneDriveの同期フォルダーにあるPDF・XLSXを選択してください。選択情報は変更していません。"));
-                else await _model.SelectAsync(kind, file.Path);
+                else { _selectingMaterial = false; await _model.SelectAsync(kind, file.Path, context); }
             }
         }
         finally { _selectingMaterial = false; Render(); }

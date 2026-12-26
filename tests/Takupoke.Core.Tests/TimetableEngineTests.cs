@@ -487,4 +487,21 @@ public sealed class TimetableEngineTests
         Assert.Equal(new TimeRange("10:30", "11:50"), restored.TimeFor(restored.Lessons[0]));
         Assert.Null((restored with { DedicatedTimeDate = "2032-04-01" }).PeriodTime(Day,5));
     }
+
+    [Fact]
+    public void EmptySupplementaryDayNeedsBothSourcesAndDiffersFromConfirmedTimeOff()
+    {
+        var day = new DateOnly(2032, 7, 10);
+        var makeup = new SchoolEvent(day.Iso(), "架空補講", "補講日", Classification: EventClassification.Supplementary);
+        var closed = new SchoolEvent(day.Iso(), "架空休業", "授業なし", Classification: EventClassification.NoClass);
+        DayPlan Plan(params SchoolEvent[] events) => new TimetableEngine(new(Changes: [], Events: events)).Plan(day);
+        var plan = Plan(makeup);
+        Assert.Equal("補講の登録はありません。", plan.EmptyLessonMessage(true, true, false, false));
+        Assert.Equal("授業はありません。", Plan(makeup, closed).EmptyLessonMessage(true, true, false, false));
+        Assert.Null(Plan(closed with { NeedsReview = true }).EmptyLessonMessage(true, true, false, false));
+        Assert.Null(plan.EmptyLessonMessage(false, true, false, false));
+        Assert.Null(plan.EmptyLessonMessage(true, false, false, false));
+        Assert.Null(plan.EmptyLessonMessage(true, true, true, false));
+        Assert.Null(plan.EmptyLessonMessage(true, true, false, true));
+    }
 }

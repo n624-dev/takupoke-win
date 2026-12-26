@@ -1,7 +1,7 @@
 # 状況画面・更新の一括確認・サービス稼働状況
 
 対応関係・宣言名・実行方法のSHA-256：
-`54ca0db5061cd052b55566aa774964c90b72446c0ea82c162d0c83bdaf2a95a2`
+`bfa8083688856dec6ee69be3475aa4f92511ab2c7babb74c7d51ba3d2883c700`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -41,3 +41,14 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ServiceInformationIsSharedExpiresAndNeverClaimsMoreThanItKnows`
 - `ThePublishersReviewIsRememberedAfterItExpiresAndAcrossRestarts`
 - `SyllabusDataAndDepartmentSurviveRestartsAndDamagedDataIsOfferedAgain`
+- `LaterRevisionFailureDoesNotChangeAnEarlierStatusAnswer`
+- `QueuedStatusCancellationAndAnotherSelectionFinishBeforeTheProviderReturns`
+- `FileTimeoutLeavesTheProviderBusyButCannotPublishItsLateResult`
+- `WaitingCheckUsesTheExactReplacementResultEvenOnTheSamePath`
+- `CancellingACheckDiscardsOnlyEarlierPendingRefreshes`
+- `CancelDoesNotPoisonTheNextEditorSession`
+- `PickerResultCannotCrossThePeriodEvenBeforeTheTimerTicks`
+- `HomeSettingsAndStatusAgreeBeforeTheFirstDownloadAndAfterFailure`
+- `ReplacementWaitingForAReadCannotEnterTheNewPeriod`
+- `StoppingTheFirstRefreshDiscardsTheQueuedStartupReadAcrossClockRollback`
+- `WaitingCheckReportsAReplacementWriteFailureAndKeepsThePreviousSelection`

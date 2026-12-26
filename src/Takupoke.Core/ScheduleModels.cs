@@ -58,6 +58,7 @@ public enum ChangeKindValue { Cancellation, Makeup, Change, RoomChange, Unclassi
 public sealed record ScheduleChange(string ChangeDate, string ClassName, string Period, string BeforeSubject,
     string AfterSubject, string Teacher, string Room, string Note, string RawText, string CanonicalText, string? ChangeKind = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? OriginalRowKey { get; init; }
     public int? SourceRow { get; init; }
     public ChangeAllTargets? AllTargets { get; init; }
     public IReadOnlyList<string>? ExplicitTargets { get; init; }

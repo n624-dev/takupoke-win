@@ -193,7 +193,7 @@ public static class ChangeNormalizer
     /// <summary>The first filled column of a field. Columns that disagree are an error, never a silent choice.</summary>
     internal static int? Resolve(Field field, IReadOnlyList<int> columns, string[] cells, int row, Func<int, ChangeTimestamp?> timestamp)
     {
-        var filled = columns.Where(column => Text(cells[column]).Length > 0).ToArray();
+        var filled = columns.Where(column => Text(cells[column]).Length > 0 && (field != Field.Updated || timestamp(column) is not null)).ToArray();
         if (filled.Length == 0) return null;
         string Comparable(int column)
         {
@@ -286,6 +286,7 @@ public static class ChangeNormalizer
             { if (Token(content) == "休講") before = subject; else after = subject; }
             var source = workbook?.Rows[row.Row - 1] ?? row.Cells;
             var raw = OriginalText(source, sourceHeaders);
+            var originalKey = workbook?.OriginalKey(row.Row);
             var writtenDate = workbook is null ? day.WithoutWeekday() : workbook.DisplayCell(row.Row, dateIndex, ChangeRowEdit.None, defaultYear);
             var readable = OriginalText(source, sourceHeaders, (column, value) => column == dateIndex ? writtenDate : value);
             var resolved = row.Classes is null ? ClassCatalog.AllTargets(row.Years, day.SchoolYear(), editions ?? ClassCatalog.Editions)
@@ -310,7 +311,7 @@ public static class ChangeNormalizer
                 if (records.Count >= MaximumRecords || textBytes > MaximumTextBytes) throw new ChangeParseException(ChangeErrorCode.Limit);
                 records.Add(new(date, name, period, before, after, teacher, room, note, raw, canonical, content)
                 {
-                    SourceRow = row.Row, AllTargets = all, ExplicitTargets = all is null && targets.Count > 1 ? targets : null,
+                    SourceRow = row.Row, OriginalRowKey = originalKey, AllTargets = all, ExplicitTargets = all is null && targets.Count > 1 ? targets : null,
                     NotificationOccurrence = occurrence > 1 ? occurrence : null,
                     Reason = reason, ReasonSource = reason is not null && reasonColumn is { } from ? headers[from] : null, RemainingNote = remaining,
                     Updated = columns[Field.Updated] is { } updated ? Timestamp(updated) : null,

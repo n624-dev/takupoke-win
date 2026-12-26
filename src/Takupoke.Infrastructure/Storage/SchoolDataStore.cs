@@ -13,6 +13,7 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
     { public bool CanRecover { get; } = canRecover; }
     public sealed class InvalidPayloadException(Exception inner) : Exception("保存内容の形式を確認できません。", inner);
     private readonly SemaphoreSlim _gate = new(1, 1);
+    internal SchoolDataPeriod CurrentPeriod => SchoolDataPeriod.FromInstant(_clock.GetUtcNow());
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly string _root = Path.GetFullPath(root);
     private string PrivateRoot => Path.Combine(_root, "school");
@@ -146,12 +147,25 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
             _cipher?.Dispose(); _cipher = null;
             RetentionChanged?.Invoke();
             // Deletion failure leaves the old marker and blocks all school-data access until retry.
-            if (Directory.Exists(PrivateRoot)) Directory.Delete(PrivateRoot, recursive: true);
-            if (Directory.Exists(QuarantineRoot)) Directory.Delete(QuarantineRoot, recursive: true);
+            await Task.Run(() =>
+            {
+                RemoveDatabaseFiles(PrivateRoot);
+                if (OwnedDirectory(QuarantineRoot))
+                {
+                    foreach (var folder in Directory.EnumerateDirectories(QuarantineRoot))
+                        if (Guid.TryParseExact(Path.GetFileName(folder), "N", out _)) RemoveDatabaseFiles(folder);
+                    DeleteIfEmpty(QuarantineRoot);
+                }
+            });
             await CreateDatabaseAsync(current, token);
             Volatile.Write(ref _damaged, false);
         }
-        if (Directory.Exists(RecoveryRoot)) Directory.Delete(RecoveryRoot, recursive: true);
+        if (OwnedDirectory(RecoveryRoot)) await Task.Run(() =>
+        {
+            foreach (var file in Directory.EnumerateFiles(RecoveryRoot, "*.json"))
+                if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(file), "N", out _)) File.Delete(file);
+            DeleteIfEmpty(RecoveryRoot);
+        });
         if (!File.Exists(DatabaseFile) || !File.Exists(Path.Combine(PrivateRoot, "key.dpapi")))
         {
             Volatile.Write(ref _damaged, true);
@@ -170,10 +184,30 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
             catch (Exception error) when (error is CryptographicException or InvalidDataException) { Volatile.Write(ref _damaged, true); throw; }
         }
     }
+    private static bool OwnedDirectory(string directory)
+    {
+        if (!Directory.Exists(directory)) return false;
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) throw new IOException();
+        return true;
+    }
+    private static void DeleteIfEmpty(string directory)
+    {
+        if (!Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
+    }
+    private static void RemoveDatabaseFiles(string directory)
+    {
+        if (!OwnedDirectory(directory)) return;
+        foreach (var name in new[] { "school.sqlite", "school.sqlite-journal", "school.sqlite-wal", "school.sqlite-shm", "key.dpapi" })
+            File.Delete(Path.Combine(directory, name));
+        foreach (var file in Directory.EnumerateFiles(directory, "key.dpapi.*.tmp"))
+            if (Path.GetFileName(file).Split('.') is ["key", "dpapi", var id, "tmp"] && Guid.TryParseExact(id, "N", out _)) File.Delete(file);
+        DeleteIfEmpty(directory);
+    }
+
     private async Task CreateDatabaseAsync(SchoolDataPeriod current, CancellationToken token)
     {
         var initializing = PrivateRoot + ".initializing";
-        if (Directory.Exists(initializing)) Directory.Delete(initializing, recursive: true);
+        await Task.Run(() => RemoveDatabaseFiles(initializing));
         Directory.CreateDirectory(initializing);
         try
         {
@@ -186,10 +220,13 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
                 await ExecuteAsync(connection, "PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA application_id=1414221899; PRAGMA user_version=1; CREATE TABLE entry(key TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL); CREATE TABLE original(id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL, content BLOB NOT NULL);", token);
             }
             await using (var check = NewConnection(Path.Combine(initializing, "school.sqlite"))) { await check.OpenAsync(token); await ValidateDatabaseAsync(check, token); }
-            Directory.Move(initializing, PrivateRoot);
+            // Install just the database files. An unrelated file in either folder stays where it was.
+            Directory.CreateDirectory(PrivateRoot);
+            File.Move(Path.Combine(initializing, "key.dpapi"), Path.Combine(PrivateRoot, "key.dpapi"));
+            File.Move(Path.Combine(initializing, "school.sqlite"), DatabaseFile);
             await DataCodec.AtomicWriteAsync(MarkerFile, DataCodec.Encode(new RetentionMarker(1, current.SchoolYear, current.Half)), token);
         }
-        finally { if (Directory.Exists(initializing)) Directory.Delete(initializing, recursive: true); }
+        finally { await Task.Run(() => RemoveDatabaseFiles(initializing)); }
     }
     /// <summary>Opens the database for use, or records that it is damaged. The caller holds the gate.</summary>
     private async Task<SqliteConnection> OpenAsync(CancellationToken token)
@@ -285,9 +322,40 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
     }, token);
     public Task SaveOriginalAsync(SchoolLease lease, SourceRecord source, byte[] content, CancellationToken token = default) => WithConnectionAsync(lease, async connection =>
     {
-        Verify(lease);
-        if (content.Length != source.ByteCount || NotificationDiff.Digest(content) != source.Digest) throw new InvalidDataException("原本と保存情報の対応を確認できません。");
         using var transaction = connection.BeginTransaction();
+        await InsertOriginalAsync(connection, transaction, source, content, token);
+        token.ThrowIfCancellationRequested(); Verify(lease); await transaction.CommitAsync(token);
+        return true;
+    }, token);
+
+    private async Task PutAsync<T>(SqliteConnection connection, SqliteTransaction transaction, string key, T value, CancellationToken token)
+    {
+        var plain = DataCodec.Encode(value);
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "INSERT INTO entry(key,payload) VALUES($key,$payload) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload";
+            command.Parameters.AddWithValue("$key", key); command.Parameters.AddWithValue("$payload", _cipher!.Encrypt(plain, key));
+            await command.ExecuteNonQueryAsync(token);
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    internal Task SaveFailureAsync(SchoolLease lease, SourceRecord source, byte[]? original, MaterialAttempt failure, CancellationToken token) =>
+        WithConnectionAsync(lease, async connection =>
+        {
+            using var transaction = connection.BeginTransaction();
+            if (original is not null) await InsertOriginalAsync(connection, transaction, source, original, token);
+            else await PutAsync(connection, transaction, "selection." + source.Kind, source, token);
+            await PutAsync(connection, transaction, "attempt." + source.Kind, failure, token);
+            token.ThrowIfCancellationRequested(); Verify(lease); await transaction.CommitAsync(token);
+            return true;
+        }, token);
+
+    private async Task InsertOriginalAsync(SqliteConnection connection, SqliteTransaction transaction, SourceRecord source, byte[] content, CancellationToken token)
+    {
+        if (content.Length != source.ByteCount || NotificationDiff.Digest(content) != source.Digest) throw new InvalidDataException("原本と保存情報の対応を確認できません。");
         var plain = DataCodec.Encode(source);
         try
         {
@@ -299,18 +367,12 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
                 command.Parameters.AddWithValue("$content", _cipher.Encrypt(content, "content:" + source.Id));
                 await command.ExecuteNonQueryAsync(token);
             }
-            var key = "selection." + source.Kind;
-            using (var command = connection.CreateCommand())
-            {
-                command.Transaction = transaction; command.CommandText = "INSERT INTO entry(key,payload) VALUES($key,$payload) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload";
-                command.Parameters.AddWithValue("$key", key); command.Parameters.AddWithValue("$payload", _cipher!.Encrypt(plain, key));
-                await command.ExecuteNonQueryAsync(token);
-            }
-            Verify(lease); await transaction.CommitAsync(token);
+            await PutAsync(connection, transaction, "selection." + source.Kind, source, token);
+            await PutAsync(connection, transaction, "acquisition." + source.Kind, new MaterialAttempt(source.AcquiredAt, null, false, source.Digest), token);
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
-        return true;
-    }, token);
+    }
+
     public Task<byte[]> ReadOriginalAsync(SchoolLease lease, string id, CancellationToken token = default) => WithConnectionAsync(lease, async connection =>
     {
         using var command = connection.CreateCommand(); command.CommandText = "SELECT content FROM original WHERE id=$id"; command.Parameters.AddWithValue("$id", id);
@@ -318,13 +380,14 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
         return Decrypt(cipher, "content:" + id);
     }, token);
     public Task SaveAnalysisAsync(SchoolLease lease, MaterialAnalysis analysis,
-        CancellationToken token = default, PersonalChangeSettings? personal = null) => WithConnectionAsync(lease, async connection =>
+        CancellationToken token = default, PersonalChangeSettings? personal = null, SourceRecord? candidate = null, byte[]? original = null) => WithConnectionAsync(lease, async connection =>
     {
         if (analysis.Kind is MaterialKind.Exam or MaterialKind.ExamReturn && analysis.ParserVersion >= 9
             && (analysis.Special is null || !analysis.Special.ValidScopes() || analysis.Kind == MaterialKind.ExamReturn &&
                 (analysis.Special.CoveredClasses.Count != 17 || analysis.Special.CoveredDates.Count != 5))) throw new InvalidDataException("解析結果の適用範囲を確認できません。");
         var selectionKey = "selection." + analysis.Kind;
         using var transaction = connection.BeginTransaction();
+        if (candidate is not null && original is not null) await InsertOriginalAsync(connection, transaction, candidate, original, token);
         SourceRecord source;
         using (var read = connection.CreateCommand())
         {
@@ -343,24 +406,11 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
                 || personal.Rows is { } rows && (rows.Digest != source.Digest || rows.SourceIdentity != analysis.SourceIdentity || rows.SchoolYear != personal.Year)
             : analysis.Personal || analysis.Kind == MaterialKind.Changes && (source.RowSkipConsent is not null || source.PersonalChanges?.Year == analysis.SchoolYear))
             throw new InvalidDataException("修正内容と解析元の対応を確認できません。");
-        var writes = new List<(string, byte[])>
-        {
-            ("analysis." + analysis.Kind, DataCodec.Encode(analysis)),
-            ("attempt." + analysis.Kind, DataCodec.Encode(new MaterialAttempt(analysis.ParsedAt, null, true, analysis.SourceDigest, analysis.SchoolYear, ParserVersion: analysis.ParserVersion)))
-        };
-        if (personal is not null) writes.Add((selectionKey, DataCodec.Encode(source with { RowSkipConsent = null, PersonalChanges = personal })));
-        foreach (var pair in writes)
-        {
-            try
-            {
-                using var command = connection.CreateCommand(); command.Transaction = transaction;
-                command.CommandText = "INSERT INTO entry(key,payload) VALUES($key,$payload) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload";
-                command.Parameters.AddWithValue("$key", pair.Item1); command.Parameters.AddWithValue("$payload", _cipher!.Encrypt(pair.Item2, pair.Item1));
-                await command.ExecuteNonQueryAsync(token);
-            }
-            finally { CryptographicOperations.ZeroMemory(pair.Item2); }
-        }
-        Verify(lease); await transaction.CommitAsync(token);
+        await PutAsync(connection, transaction, "analysis." + analysis.Kind, analysis, token);
+        await PutAsync(connection, transaction, "attempt." + analysis.Kind,
+            new MaterialAttempt(analysis.ParsedAt, null, true, analysis.SourceDigest, analysis.SchoolYear, ParserVersion: analysis.ParserVersion), token);
+        if (personal is not null) await PutAsync(connection, transaction, selectionKey, source with { RowSkipConsent = null, PersonalChanges = personal }, token);
+        token.ThrowIfCancellationRequested(); Verify(lease); await transaction.CommitAsync(token);
         return true;
     }, token);
     /// <summary>Deletes one kind's selection, results and originals, with any copy kept of a damaged entry.</summary>

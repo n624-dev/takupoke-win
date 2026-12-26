@@ -1,7 +1,7 @@
 # 時間割変更・曜日・行除外・原文保持
 
 対応関係・宣言名・実行方法のSHA-256：
-`e78efb9ed71ae88aa03278ed98aad89d85d65c3de4c1b14514ee38075efff8fb`
+`af740003117a1cce9f21ae7dd901b34a5e6ffc951e2d65bb1bdf93f5c2b824df`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -49,6 +49,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AnUnreadablePeriodKeepsTheWholeGradeOfTheDayPending`
 - `PendingDaysAreShownAndReachableOnlyWhileChangesAreIncluded`
 - `AConfirmedChangeWinsOverAnEarlierResultInTheSamePeriod`
+- `PendingRowCannotInheritAnOlderInterpretationOfTheSameFile`
+- `WithdrawalsCompareCellsEvenWhenOriginalTextCollides`
 
 ## [tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs](../../tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs)
 
@@ -62,6 +64,15 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ExcludingEveryChangeIsAConfirmedEmptyResultUntilTheFileChanges`
 - `StorageFailureRollsBackCorrectionsAnalysisAndAttemptTogether`
 - `PayloadsOfEarlierVersionsRemainReadableAndCorrectionsRoundTrip`
+- `ProposedLayoutCannotRetireCorrectionsOrTrustAnOldReviewFlag`
+- `MovingThePeriodHeadingCannotKeepAnUndonePeriod`
+- `ReviewStateAloneInvalidatesBothSuccessAndFailure`
+- `UpgradingUsesTheSavedWorkbookEvenIfTheProviderDisappeared`
+- `CancelledCandidateNeverReplacesTheSelectionAfterRestart`
+- `ReplacementWriteFailureRollsBackTheCandidateAndItsAttempt`
+- `CancellationAfterCommitKeepsTheNewSelectionAndResultTogetherUntilThePeriodEnds`
+- `LocalMigrationDropsTheOldExpansionOnlyForTheNewlyPendingRow`
+- `LegacySkipsCannotApproveAProposedLayout`
 
 ## [tests/Takupoke.Integration.Tests/ChangeRowReaderTests.cs](../../tests/Takupoke.Integration.Tests/ChangeRowReaderTests.cs)
 
@@ -77,6 +88,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AnotherSheetOrHeaderRowIsOnlyUsedAfterConfirmation`
 - `ConfirmedDuplicateHeadingRestoresTheChosenRowAndItsEditsOnlyForTheSameFile`
 - `AllRowIsNeverFilledFromTheClassesOfOtherRows`
+- `UnreadableUpdateCellsDoNotCompeteOrHideWeekdayOnlyRows`
+- `LateSheetAndHeaderReadsCannotReplaceTypingOrANewerRequest`
 
 ## [tests/Takupoke.Integration.Tests/XlsxChangeReaderTests.cs](../../tests/Takupoke.Integration.Tests/XlsxChangeReaderTests.cs)
 

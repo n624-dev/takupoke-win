@@ -13,6 +13,8 @@ public sealed partial class MainWindow
     private string? _formPage;
     private Action? _formRefresh;
     private CountdownDraft? _countdownDraft;
+    private CountdownLibrary? _countdownOpened;
+    private CountdownLibrary? _pickerOpened;
     private CountdownOriginEdit? _countdownOrigin;
     private bool _countdownTargetChanged;
     private string _countdownReturn = "countdown";
@@ -36,6 +38,7 @@ public sealed partial class MainWindow
 
     private Task PickCountdownEvent(CountdownRegistration? replacing)
     {
+        _pickerOpened = _model.Countdown;
         _countdownReplacing = replacing; _countdownYear = replacing?.Reference?.Year ?? _model.Today.SchoolYear();
         _countdownYearText = _countdownQuery = ""; return OpenPage("countdown.pick");
     }
@@ -68,7 +71,7 @@ public sealed partial class MainWindow
         {
             var complete = _model.HasIdentifiedEvents(_countdownYear);
             missing.Visibility = complete ? Visibility.Collapsed : Visibility.Visible;
-            Refill(failure, _model.EventsUpdateMessage is { } message ? [CountdownWarning(message)] : []);
+            Refill(failure, _model.EventsUpdateFor(_countdownYear) is { } message ? [CountdownWarning(message)] : []);
             heading.Text = Trf($"{_countdownYear}年度の学校行事");
             var state = (_countdownYear, _countdownQuery, _model.CountdownEvents, _model.Countdown, complete);
             if (state.Equals(shown)) return;
@@ -89,6 +92,7 @@ public sealed partial class MainWindow
 
     private Task EditCountdown(CountdownDraft draft, string returnPage)
     {
+        _countdownOpened = returnPage == "countdown.pick" && _countdownReplacing is not null ? _pickerOpened : _model.Countdown;
         _countdownDraft = draft; _countdownReturn = returnPage; _countdownOrigin = null; _countdownTargetChanged = false; _formPage = null;
         return OpenPage("countdown.edit");
     }
@@ -214,14 +218,15 @@ public sealed partial class MainWindow
                 var origin = _countdownOrigin;
                 var automatic = draft.IsAutomatic ? draft.Automatic() : null;
                 var registration = draft.IsAutomatic ? null : draft.Registration();
-                var saved = automatic is null ? await _model.SaveCountdownAsync(registration!)
-                    : await _model.SaveCountdownAutomaticAsync(automatic, origin);
+                var saved = automatic is null ? await _model.SaveCountdownAsync(registration!, _countdownOpened)
+                    : await _model.SaveCountdownAutomaticAsync(automatic, origin, _countdownOpened);
                 if (!saved)
                 {
                     _model.ReportWriteFailure(_model.CountdownMessage ?? Tr("カウントダウンを保存できません。前の設定を保持しています。"));
                     if (visit == _pageVersion && _countdownDraft == draft) _formRefresh?.Invoke();
                     return;
                 }
+                if (_countdownDraft == draft) _countdownOpened = _model.Countdown;
                 if (visit != _pageVersion || _page != "countdown.edit" || draft != _countdownDraft || !CanSaveCountdown(draft)
                     || (automatic is null ? registration != draft.Registration() : automatic != draft.Automatic() || origin != _countdownOrigin)) return;
                 if (_countdownReturn == "countdown.pick") { _countdownDraft = null; await OpenCountdownItem(draft.Id); }
