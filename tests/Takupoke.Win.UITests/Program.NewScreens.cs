@@ -138,6 +138,7 @@ internal static partial class Program
         Wait(() => Find("page-countdown") is not null && Find("countdown-list-card-0") is null, "deleting removes the countdown");
     }
 
+<<<<<<< HEAD
     private static void EnterOnce(string id, string value)
     {
         var box = WaitElement(id);
@@ -180,11 +181,16 @@ internal static partial class Program
         OpenSetting("countdown");
         Require(Find("countdown-list-card-0") is null, "the deletion still completed");
     }
+=======
+    private static string PersonalCalendarPath(string root) => Path.Combine(root, "calendar-input", "fictional-personal.ics");
+>>>>>>> claude/fullday-crash
 
     private static void CheckPersonalCalendar(string executable, string root)
     {
+        // The picker remembers this folder. Leave only the calendar in it for later selections.
+        var path = PersonalCalendarPath(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         // Every day has one event for the whole day and one exactly as long as the first period.
-        var path = Path.Combine(root, "fictional-personal.ics");
         var first = SchoolDate.InJapan(DateTimeOffset.UtcNow).Monday().AddDays(-14).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
         File.WriteAllText(path, string.Join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Fictional//Test//JA", "X-WR-CALNAME:架空カレンダー",
             "BEGIN:VEVENT", "UID:fictional-day", "DTSTAMP:" + first + "T000000Z", "DTSTART;VALUE=DATE:" + first, "RRULE:FREQ=DAILY", "SUMMARY:架空の終日予定", "END:VEVENT",
@@ -302,7 +308,7 @@ internal static partial class Program
     private static void CheckPersonalEventColumns(string root, DateOnly monday, DateOnly holidays)
     {
         // Reopen the file kept by CheckPersonalCalendar. Its daily appointment exactly matches period one.
-        OpenSetting("personal"); PickFile("personal-add-file", Path.Combine(root, "fictional-personal.ics"));
+        OpenSetting("personal"); PickFile("personal-add-file", PersonalCalendarPath(root));
         Wait(() => Identified("personal-calendar-").Length == 1, "the daily calendar is registered again");
         Navigate("timetable"); CheckWeek(monday, shown: true);
         Invoke("timetable-next"); CheckWeek(holidays, shown: true);
