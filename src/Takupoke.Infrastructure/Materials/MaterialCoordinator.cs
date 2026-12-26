@@ -246,7 +246,7 @@ public sealed partial class MaterialCoordinator(SchoolDataStore store, FileSourc
         var version = ParserVersion(source.Kind);
         if (last?.SourceDigest == source.Digest && last.ParserVersion == version && last.Failure is not null
             && (source.Kind != MaterialKind.Changes || last.SchoolYear == year && last.CorrectionKey == CorrectionKey(Personal(source, year)))) return false;
-        return saved?.SourceDigest == source.Digest ? saved.ParserVersion != version
+        return saved?.SourceDigest == source.Digest ? saved.ParserVersion != version || saved.Recovery is { } adopted && adopted.Result.Metadata != RecoveryMetadata.Rules
             : last?.SourceDigest == source.Digest && last.ParserVersion != version;
     }
 

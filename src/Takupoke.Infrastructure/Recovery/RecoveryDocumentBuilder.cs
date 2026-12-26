@@ -29,6 +29,8 @@ public sealed partial class RecoveryDocumentBuilder
         public List<string> PeriodIds { get; } = [];
         public List<Axis> Horizontal { get; } = [];
         public List<Axis> Vertical { get; } = [];
+        public double[]? ExamStarts { get; set; }
+        public PdfBox[,]? ReturnRows { get; set; }
         public double HeaderBottom { get; set; }
         public double HeaderY => Periods[0].Cy;
         public IReadOnlyList<PdfGlyph> Remaining => [.. Enumerable.Range(0, Page.Glyphs.Count).Where(i => !Used.Contains(i)).Select(i => Page.Glyphs[i])];
@@ -201,6 +203,14 @@ public sealed partial class RecoveryDocumentBuilder
     {
         var xs = Columns(sheet, sheet.Horizontal.Count); var step = xs[1] - xs[0];
         var band = new RecoveryBox(xs[0] - step / 2, heading.Box.Y, xs[^1] - xs[0] + step, heading.Box.Height);
+        if (_kind == RecoveryKind.Return)
+        {
+            var (left, right) = PdfScheduleParser.ReturnDayBand(sheet.Grid.Geometry, sheet.Periods, sheet.Horizontal.Count, heading.Cy);
+            var physical = new RecoveryBox(left, heading.Box.Y, right - left, heading.Box.Height);
+            if (!physical.Contains(heading.Box)) throw Ambiguous("P10");
+            // Preserve the established evidence region when it already fits.
+            if (!band.Contains(heading.Box)) band = physical;
+        }
         return band.Contains(heading.Box) ? band : throw Ambiguous();
     }
 
@@ -230,7 +240,7 @@ public sealed partial class RecoveryDocumentBuilder
             sheet.Vertical.Add(new(day, [id], Left(sheet, RecoveryBox.Of(glyphs)), heading.Cy, row));
             Append(_dayEvidence, day, id);
         }
-        PdfScheduleParser.CheckExamRows(page, grid.Geometry, sheet.Periods, [.. sheet.Vertical.OrderBy(v => v.Position).Select(v => v.Row!.Value)], sheet.Number);
+        sheet.ExamStarts = PdfScheduleParser.CheckExamRows(page, grid.Geometry, sheet.Periods, [.. sheet.Vertical.OrderBy(v => v.Position).Select(v => v.Row!.Value)], sheet.Number);
     }
 
     private static string? Weekday(string key) => key.Replace("曜日", "").Replace("曜", "") switch
@@ -238,7 +248,7 @@ public sealed partial class RecoveryDocumentBuilder
     private void ReadWeekAxes(Sheet sheet)
     {
         var (page, grid, headerY, periods) = (sheet.Page, sheet.Grid, sheet.HeaderY, sheet.Periods);
-        var headingRow = _kind == RecoveryKind.Return ? PdfScheduleParser.ReturnDateRow(page, periods, _year)
+        var headingRow = _kind == RecoveryKind.Return ? PdfScheduleParser.ReturnDateRow(page, grid.Geometry, periods, _year)
             : sheet.Where(g => g.Cy < headerY - 2 && g.Cy > headerY - page.Height / 8);
         var labels = Headings(headingRow)
             .Select(h => (Heading: h, Day: _kind == RecoveryKind.Return ? RecoveryText.ReturnDate(h.Key, _year)?.Iso() : Weekday(h.Key)))
@@ -255,7 +265,7 @@ public sealed partial class RecoveryDocumentBuilder
         {
             var step = periods[1].Cx - periods[0].Cx;
             if (step <= 5) throw Ambiguous();
-            first = new(periods[0].Cx - step / 2, 0, periods[0].Cx + step / 2, headerY + 2);
+            first = new(PdfScheduleParser.ReturnDayBand(grid.Geometry, periods, 0, labels[0].Heading.Cy).Left, 0, periods[0].Cx + step / 2, headerY + 2);
         }
         else first = grid.Box(periods[0].Cx, periods[0].Cy);
         sheet.HeaderBottom = first.Bottom;
@@ -263,6 +273,18 @@ public sealed partial class RecoveryDocumentBuilder
         var bottom = _kind == RecoveryKind.Return
             ? grid.Geometry.Vertical.Where(l => Math.Abs(l.X1 - classBox.Right) < 0.3).Max(l => l.Y2) : classBox.Bottom;
         var rows = PdfGrid.Rows(page.Glyphs.Where(g => classBox.Left < g.Cx && g.Cx < classBox.Right && g.Cy > first.Bottom && g.Cy < bottom));
+        // A boxed note below the complete set of classes can have its
+        // own label in the class column. Keep it as annotation evidence.
+        if (_kind == RecoveryKind.Return && rows.Count > RecoveryText.SpecialClasses.Length)
+        {
+            var count = RecoveryText.SpecialClasses.Length;
+            var last = grid.Box(rows[count - 1][0].Cx, Middle(rows[count - 1]));
+            var next = grid.Box(rows[count][0].Cx, Middle(rows[count]));
+            if (next.Top < last.Bottom - 0.5 || rows.Skip(count).Any(row =>
+                Regex.IsMatch(RecoveryText.Key(RecoveryText.Joined(row)), "^(?:[1-3]|CN|ES|IT)$"))) throw Ambiguous("P14");
+            bottom = last.Bottom;
+            rows = [.. rows.Take(count)];
+        }
         var grades = Headings(sheet.Where(g => g.Cx < classBox.Left && g.Cy > headerY && g.Cy < bottom))
             .Where(h => Regex.IsMatch(h.Key, @"\A(?:[1-5]|AI)\z")).OrderBy(h => h.Box.Y).ToArray();
         var gradeIds = new Dictionary<RecoveryBox, string>();
@@ -288,7 +310,7 @@ public sealed partial class RecoveryDocumentBuilder
         {
             var adjusted = PdfScheduleParser.ReturnRows(grid.Geometry, [.. rows.Select(r =>
                 new PdfBox(r.Min(g => g.X), r.Min(g => g.Y), r.Max(g => g.X + g.Width), r.Max(g => g.Y + g.Height)))], periods);
-            for (var i = 0; i < adjusted.Length; i++) sheet.Vertical[i] = sheet.Vertical[i] with { Row = adjusted[i] };
+            sheet.ReturnRows = adjusted;
         }
     }
     private static double Middle(IReadOnlyList<PdfGlyph> row) => row.Sum(g => g.Cy) / row.Count;

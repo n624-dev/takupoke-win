@@ -78,11 +78,13 @@ public sealed class PdfBoundaryTests
         }
     }
 
-    [Fact]
-    public void OffsetHeadingEdgesRetainTheWholeUpperLesson()
+    [Theory]
+    [InlineData(2.5)]
+    [InlineData(3)]
+    public void OffsetHeadingEdgesRetainTheWholeUpperLesson(double offset)
     {
         var (page, expected) = Table(50, 4, true, false, 0, 9);
-        var lines = page.Lines.Where(l => l.Y1 != 99).Append(new(40, 101.5, 120, 101.5)).Append(new(120, 99, 440, 99));
+        var lines = page.Lines.Where(l => l.Y1 != 99).Append(new(40, 99 + offset, 120, 99 + offset)).Append(new(120, 99, 440, 99));
         Assert.Equal(expected, PdfScheduleParser.Timetable([page with { Lines = [.. lines] }]).Lessons);
     }
 
@@ -385,5 +387,176 @@ public sealed class PdfBoundaryTests
         var lessons = RecoveryConversion.Timetable(doc, result).Lessons;
         Assert.Equal(["架空甲", "架空丁", "架空科目甲"], lessons.Select(l => l.Names.Subject));
         Assert.Equal(PdfScheduleParser.Timetable([divided]).Lessons, lessons);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DayTotalsBelowTheCommonBottomStayOutsideBothTimetables(bool broken)
+    {
+        var page = Page("week-plain");
+        var lines = page.Lines.Where(l => !l.Horizontal || l.Y1 != 215).ToList();
+        void Border(double y)
+        {
+            if (!broken) lines.Add(new(0, y, 1700, y));
+            else lines.AddRange([new(0, y, 118.5, y), new(121.5, y, 1700, y)]);
+        }
+        Border(215);
+        if (broken) Border(217);
+        Border(240);
+        for (var day = 0; day <= 5; day++)
+        {
+            var x = 100 + day * 320;
+            lines.Add(new(x, 215, x, 240));
+        }
+        var totals = Enumerable.Range(0, 5).Select(day => new PdfGlyph("計6時間", 110 + day * 320, 224, 20, 4));
+        var extended = page with { Lines = lines, Glyphs = [.. page.Glyphs, .. totals] };
+        var expected = PdfScheduleParser.Timetable([page]).Lessons;
+        Assert.Equal(expected, PdfScheduleParser.Timetable([extended]).Lessons);
+        var (doc, result) = RecoveryRules.Recover([extended], RecoveryKind.Timetable, Digest);
+        Assert.Equal(expected, RecoveryConversion.Timetable(doc, result).Lessons);
+        Assert.Contains(doc.Sources, s => s.CellId == "" && s.Text.Contains("計6時間"));
+    }
+
+    [Fact]
+    public void MajorityThirdsKeepTheSharedLessonInBothReaders()
+    {
+        var page = Page("week-plain");
+        var lines = page.Lines.Select(l => l.Horizontal && l.Y1 == 125 ? l with { X2 = 420 } : l);
+        var divided = page with { Lines = [.. lines, new(420, 140, 1700, 140), new(420, 155, 1700, 155)] };
+        var lessons = PdfScheduleParser.Timetable([divided]).Lessons;
+        Assert.Equal(["1_1", "1_2"], lessons.Select(l => l.ClassName));
+        var (doc, result) = RecoveryRules.Recover([divided], RecoveryKind.Timetable, Digest);
+        Assert.Equal(lessons, RecoveryConversion.Timetable(doc, result).Lessons);
+    }
+
+    private static void SameReturnLessons(PdfPageLayout original, PdfPageLayout changed)
+    {
+        Assert.Equivalent(PdfScheduleParser.Special([original], MaterialKind.ExamReturn),
+            PdfScheduleParser.Special([changed], MaterialKind.ExamReturn), strict: true);
+        var (doc, result) = RecoveryRules.Recover([changed], RecoveryKind.Return, Digest);
+        var prior = RecoveryRules.Recover([original], RecoveryKind.Return, Digest);
+        Assert.Equivalent(RecoveryConversion.Special(prior.Document, prior.Result), RecoveryConversion.Special(doc, result), strict: true);
+        var saved = new RecoveryAdopted(doc, result, RecoveryValidator.Accept(doc, result, DateTimeOffset.UnixEpoch));
+        Assert.True(RecoveryValidator.CanReuse(DataCodec.Decode<RecoveryAdopted>(DataCodec.Encode(saved)), Digest));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReturnDatesUseThePrintedDayDividers(bool leftAligned)
+    {
+        var page = Page("return-merged");
+        var moved = page.Glyphs.Select(g => g.Y == 70 ? g with { X = g.X + (leftAligned ? -9.5 : 297.5) }
+            : leftAligned && g.Y == 100 ? g with { X = g.X + 16 } : g);
+        SameReturnLessons(page, page with { Glyphs = [.. moved] });
+        var outside = page with { Glyphs = [.. moved.Select(g => g.Y == 70 ? g with { X = g.X + (leftAligned ? -10 : 10) } : g)] };
+        Assert.Equal("P10", Assert.Throws<PdfParseException>(() => PdfScheduleParser.Special([outside], MaterialKind.ExamReturn)).Stage);
+        Assert.Equal("P10", Assert.Throws<RecoveryException>(() => RecoveryRules.Recover([outside], RecoveryKind.Return, Digest)).Stage);
+    }
+
+    [Fact]
+    public void ReturnNoteCoversEveryOrdinaryColumn()
+    {
+        var page = Page("return-merged");
+        var outside = page with { Glyphs = [.. page.Glyphs.Select(g => g.Y == 70 && g.Text == "3" ? g with { Text = "6" } : g)] };
+        Assert.Equal("P05", Assert.Throws<PdfParseException>(() => PdfScheduleParser.Special([outside], MaterialKind.ExamReturn)).Stage);
+        Assert.Throws<RecoveryException>(() => RecoveryRules.Recover([outside], RecoveryKind.Return, Digest));
+    }
+
+    [Fact]
+    public void ReturnClocksFollowTheFirstPrintedColumnAfterRecovery()
+    {
+        var page = Page("return-merged");
+        var moved = page.Glyphs.Select(g => g.Y == 70 && g.X % 320 == 158
+            ? g with { Text = g.Text switch { "1" => "2", "2" => "4", "3" => "1", "4" => "3", _ => g.Text } }
+            : g.Y == 700 && g.X == 1308 ? g with { Text = "2" }
+            : g.Y == 720 && g.X == 1308 ? g with { Text = "1" } : g);
+        var changed = page with { Glyphs = [.. moved] };
+        var ordinary = PdfScheduleParser.Special([changed], MaterialKind.ExamReturn);
+        var (doc, result) = RecoveryRules.Recover([changed], RecoveryKind.Return, Digest);
+        var recovered = RecoveryConversion.Special(DataCodec.Decode<RecoveryDocument>(DataCodec.Encode(doc)), result);
+        Assert.Equal("2026-04-02", ordinary.DedicatedTimeDate);
+        Assert.Equal(ordinary.DedicatedTimeDate, recovered.DedicatedTimeDate);
+        Assert.Equal(ordinary.CoveredDates, recovered.CoveredDates);
+        foreach (var day in ordinary.CoveredDates.Select(DateOnly.Parse))
+            Assert.Equal(ordinary.PeriodTime(day, 5), recovered.PeriodTime(day, 5));
+    }
+
+    [Fact]
+    public void SteppedKomaRulesUseEachPeriodsOwnTop()
+    {
+        var page = Page("return-header-band");
+        var lines = page.Lines.Where(l => !l.Horizontal || l.Y1 != 140);
+        SameReturnLessons(page, page with { Lines = [.. lines, new(140, 140, 450, 140), new(470, 143, 1740, 143)] });
+    }
+
+    [Theory]
+    [InlineData(440, 470)]
+    [InlineData(430, 474)]
+    public void WideDayGapsStillBoundADividedReturnClass(double leftEnd, double rightStart)
+    {
+        var page = Page("return-merged");
+        var lines = page.Lines.SelectMany(l => l.Horizontal && l.Y1 == 170
+            ? new[] { l with { X2 = leftEnd }, l with { X1 = rightStart } } : [l]);
+        var divided = page with
+        {
+            Lines = [.. lines, new(110, 160, 180, 160)],
+            Glyphs = [.. page.Glyphs, new("架空上", 142, 161, 10, 1), new("架空中", 142, 164, 10, 1), new("架空下", 142, 167, 10, 1)]
+        };
+        var parsed = PdfScheduleParser.Special([divided], MaterialKind.ExamReturn);
+        var (doc, result) = RecoveryRules.Recover([divided], RecoveryKind.Return, Digest);
+        foreach (var value in new[] { parsed, RecoveryConversion.Special(doc, result) })
+            Assert.Equal("1_2", Assert.Single(value.Lessons, l => l.Names.Subject == "架空上").ClassName);
+    }
+
+    [Fact]
+    public void MissingReturnSeparatorIsAllowedOnlyAcrossEmptyCells()
+    {
+        var page = Page("return-merged");
+        var lines = page.Lines.SelectMany(l => l.Horizontal && l.Y1 == 170
+            ? new[] { l with { X2 = 420 }, l with { X1 = 500 } } : [l]);
+        var broken = page with { Lines = [.. lines] };
+        SameReturnLessons(page, broken);
+        var ambiguous = broken with { Glyphs = [.. page.Glyphs, new("架空不明", 422, 162, 12, 3)] };
+        Assert.Equal("P14", Assert.Throws<PdfParseException>(() => PdfScheduleParser.Special([ambiguous], MaterialKind.ExamReturn)).Stage);
+        Assert.Equal("P14", Assert.Throws<RecoveryException>(() => RecoveryRules.Recover([ambiguous], RecoveryKind.Return, Digest)).Stage);
+    }
+
+    [Fact]
+    public void BoxedReturnNoteNeedsItsOwnClassColumnLabel()
+    {
+        var page = Page("return-merged");
+        var lines = page.Lines.Select(l => l.Vertical && l.X1 is 110 or 140 or 1740 ? l with { Y2 = 570 } : l);
+        var unlabelled = page with { Lines = [.. lines, new(110, 570, 1740, 570)], Glyphs = [.. page.Glyphs, new("架空注記", 155, 550, 15, 4)] };
+        Assert.Equal("P14", Assert.Throws<PdfParseException>(() => PdfScheduleParser.Special([unlabelled], MaterialKind.ExamReturn)).Stage);
+        Assert.Equal("P14", Assert.Throws<RecoveryException>(() => RecoveryRules.Recover([unlabelled], RecoveryKind.Return, Digest)).Stage);
+        SameReturnLessons(page, unlabelled with { Glyphs = [.. unlabelled.Glyphs, new("備考", 115, 550, 12, 4)] });
+    }
+
+    [Fact]
+    public void SteppedExamHeadingKeepsTheFirstDateInBothReaders()
+    {
+        var page = Page("exam-plain");
+        var lines = page.Lines.Where(l => !l.Horizontal || l.Y1 != 170);
+        var stepped = page with { Lines = [.. lines, new(0, 170, 90, 170), new(90, 173, 170, 173), new(170, 170, 330, 170)] };
+        Assert.Equivalent(PdfScheduleParser.Special([page], MaterialKind.Exam),
+            PdfScheduleParser.Special([stepped], MaterialKind.Exam), strict: true);
+        var (doc, result) = RecoveryRules.Recover([stepped], RecoveryKind.Exam, Digest);
+        Assert.Equal(["2026-04-01", "2026-04-02"], RecoveryConversion.Special(doc, result).Lessons.Select(l => l.Date));
+    }
+
+    [Fact]
+    public void SpecialCellTextDoesNotAllocateAPageSizedSortPerCell()
+    {
+        var page = Page("return-merged");
+        var extra = Enumerable.Range(0, 5000).Select(i => new PdfGlyph("注", 5, 900 + i % 10, 2, 2));
+        var grid = new PdfGrid(page with { Glyphs = [.. page.Glyphs, .. extra] });
+        var box = new PdfBox(140, 220, 180, 245);
+        Assert.Equal("架空科目A", grid.TimetableText(box)[0]);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++) grid.TimetableText(box);
+        // Even one array of all glyph references per call exceeds this.
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 2_000_000);
     }
 }

@@ -21,11 +21,18 @@ internal sealed class PdfTimetableGrid(PdfGrid grid, IReadOnlyList<PdfGlyph> per
         if (rows.Count == 0 || rows.Zip(rows.Skip(1)).Any(p => Math.Abs(p.First.Bottom - p.Second.Top) > 0.8))
             throw Ambiguous();
         var tops = FirstEdges(rows[0], headerBottom, labelY);
+        // A ruled strip across the whole table below a common grade,
+        // class and period border is a footer. Individual periods can
+        // still extend past the class label, including merged lower cells.
+        var bottom = rows[^1].Bottom;
+        var ends = periods.Select((p, i) => LastEdge(p.Cx, Math.Max(tops[i], rows[^1].Top), bottom)).ToArray();
+        var footer = ends.All(y => y > bottom + 0.6)
+            && grid.AtHeight(bottom, 0.3).Any(l => l.X1 < rows[^1].Left - 0.8 && l.X2 >= periods[^1].Cx);
         var result = new IReadOnlyList<PdfBox>[rows.Count, periods.Count];
         for (var column = 0; column < periods.Count; column++)
         {
             var x = periods[column].Cx;
-            var end = LastEdge(x, Math.Max(tops[column], rows[^1].Top), rows[^1].Bottom);
+            var end = footer ? bottom : ends[column];
             for (var index = 0; index < rows.Count; index++)
             {
                 var row = rows[index];

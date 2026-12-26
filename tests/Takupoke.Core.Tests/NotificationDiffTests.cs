@@ -246,4 +246,20 @@ public sealed class NotificationDiffTests
         Assert.Empty(updated.Pending!); Assert.Equal(new("file", 9), updated.Source);
         Assert.Equal(1, Compare(updated, [Row("2_CN", after: "架空科目D")], new("next", 9)).Pending!["changes"].Count);
     }
+
+    [Fact]
+    public void SameSlotWithdrawalsKeepTheirTargetsAndRetryTagInEitherOrder()
+    {
+        var rows = NotificationDiff.Fingerprints([Change("架空甲"), Change("架空乙")]);
+        NotificationBaseline Removed(IReadOnlyList<ChangeFingerprint> before) =>
+            NotificationDiff.Reconcile(new(Changes: before), [], NoSpecials, Today, Classes, true, false);
+        var first = Removed(rows);
+        var notice = first.Pending!["changes"];
+        var second = Removed(rows.Reverse().ToArray()).Pending!["changes"];
+        Assert.Equal(1, notice.Count);
+        Assert.Equal(notice.ChangeTargets!.ToArray(), second.ChangeTargets!.ToArray());
+        Assert.Equal(notice.Revision, second.Revision);
+        var retry = NotificationDiff.Reconcile(first, [], NoSpecials, Today, Classes, true, false);
+        Assert.Equal(notice.Fingerprint, retry.Pending!["changes"].Fingerprint);
+    }
 }

@@ -1,7 +1,7 @@
 # 通知・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`719b27beb793413dcb34697641d8d9d62830483c0be0c649e9a85e9820f5b896`
+`b0d615f7abf4d2957ab14db283090b63ea223ecc419faee49424da21818f784e`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -43,6 +43,7 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `OneWorkbookRowForSeveralClassesCountsAsOneChange`
 - `UnconfirmedPlacesAndRowsKeptFromAnEarlierFileDoNotNotify`
 - `AnAppUpdateThatReadsTheSameFileDifferentlyDoesNotNotify`
+- `SameSlotWithdrawalsKeepTheirTargetsAndRetryTagInEitherOrder`
 
 ## [tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs](../../tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs)
 

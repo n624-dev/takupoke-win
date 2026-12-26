@@ -72,6 +72,50 @@ public sealed class RecoveryAdoptionTests : IDisposable
         Assert.Equal(RecoveryCode.DifferentPeriod, await Refusal(() => coordinator.RecoverAsync(Kind, () => true)));
     }
 
+    // Hand-transcribed schema from 5dc8e418 (RecoveryModels, DataCodec,
+    // RecoveryValidator.Accept). One class, five eight-period cells. Hash
+    // the compact camel-case JSON, including nulls and uppercase Unicode escapes.
+    [Fact]
+    public void PublishedRecoveryFingerprintsSurviveDecoding()
+    {
+        var saved = DataCodec.Decode<RecoveryAdopted>(File.ReadAllBytes(Path.Combine(Fixtures, "fictional-recovery-v2.json")));
+        Assert.Equal(saved.Acceptance.ScopeHash, RecoveryValidator.Fingerprint(saved.Document));
+        Assert.Equal(saved.Acceptance.ResultHash, RecoveryValidator.Fingerprint(saved.Result));
+        Assert.Equal(new RecoveryMetadata("rule", "rules", "3", "3", "1", 2, 9, "2"), saved.Result.Metadata);
+        Assert.Equal(saved.Result.Metadata, saved.Acceptance.Metadata);
+        Assert.Equal(["versions"], RecoveryValidator.Validate(saved.Document, saved.Result));
+        Assert.False(RecoveryValidator.CanReuse(saved, saved.Document.PdfHash));
+        var lessons = RecoveryConversion.Timetable(saved.Document, saved.Result).Lessons;
+        Assert.Equal(Enumerable.Range(1, 8), lessons.Select(l => l.Period));
+        Assert.All(lessons, lesson => Assert.Equal("架空甲", lesson.Names.Subject));
+    }
+
+    [Fact]
+    public async Task RecoveryOnlyUpgradeReadsTheLocalCopyBeforeContactingTheProvider()
+    {
+        await using (var store = Store())
+        {
+            var coordinator = await Refused(store);
+            var preview = await coordinator.RecoverAsync(Kind, () => true);
+            var source = (await Read<SourceRecord>(store, "selection"))!;
+            var result = preview.Result with { Metadata = preview.Result.Metadata with { ValidatorVersion = 10 } };
+            var saved = RecoveryConversion.Analysis(source, new(preview.Document, result, RecoveryValidator.Accept(preview.Document, result, _clock.Now)));
+            await store.SaveAnalysisAsync(await store.BeginAsync(), saved);
+        }
+        File.Delete(_file);
+        await using var reopened = Store();
+        var next = Coordinator(reopened);
+        var sourceAfter = (await Read<SourceRecord>(reopened, "selection"))!;
+        var previous = (await Read<MaterialAnalysis>(reopened, "analysis"))!;
+        Assert.True(MaterialCoordinator.NeedsMigration(sourceAfter, previous, await Read<MaterialAttempt>(reopened, "attempt"), 2026));
+        Assert.False((await next.RefreshAsync(Kind, 2026)).Parsed);
+        var attempt = (await Read<MaterialAttempt>(reopened, "attempt"))!;
+        Assert.Equal("P03", attempt.Failure);
+        Assert.False(MaterialCoordinator.NeedsMigration(sourceAfter, previous, attempt, 2026));
+        Assert.Equal(DataCodec.Encode(previous), DataCodec.Encode((await Read<MaterialAnalysis>(reopened, "analysis"))!));
+        Assert.Equal(RecoveryMetadata.Rules, (await next.RecoverAsync(Kind, () => true)).Result.Metadata);
+    }
+
     [Fact]
     public async Task AdoptedResultIsUsedAndKeptWhileTheSameFileIsSelected()
     {
@@ -109,13 +153,16 @@ public sealed class RecoveryAdoptionTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task EarlierGridRulesRequireFreshConfirmationAfterRestart(bool manual)
+    [InlineData(false, 13)]
+    [InlineData(true, 13)]
+    [InlineData(false, 14)]
+    [InlineData(true, 14)]
+    public async Task EarlierGridRulesRequireFreshConfirmationAfterRestart(bool manual, int parserVersion)
     {
-        Assert.Equal(15, PdfScheduleParser.TimetableVersion);
-        Assert.Equal(14, PdfScheduleParser.SpecialVersion);
-        var oldRules = new RecoveryMetadata("rule", "rules", "3", "3", "1", 2, 9, "2");
+        Assert.Equal(16, PdfScheduleParser.TimetableVersion);
+        Assert.Equal(15, PdfScheduleParser.SpecialVersion);
+        var oldRules = parserVersion == 13 ? new RecoveryMetadata("rule", "rules", "3", "3", "1", 2, 9, "2")
+            : new RecoveryMetadata("rule", "rules", "4", "4", "1", 3, 10, "3");
         await using (var store = Store())
         {
             var coordinator = await Refused(store);
@@ -123,7 +170,7 @@ public sealed class RecoveryAdoptionTests : IDisposable
             var oldResult = preview.Result with { Metadata = oldRules };
             var acceptance = RecoveryValidator.Accept(preview.Document, oldResult, _clock.Now);
             var source = (await Read<SourceRecord>(store, "selection"))!;
-            var saved = RecoveryConversion.Analysis(source, new(preview.Document, oldResult, acceptance)) with { ParserVersion = 13 };
+            var saved = RecoveryConversion.Analysis(source, new(preview.Document, oldResult, acceptance)) with { ParserVersion = parserVersion };
             await store.SaveAnalysisAsync(await store.BeginAsync(), saved);
         }
         await using var reopened = Store();

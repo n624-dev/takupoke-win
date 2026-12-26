@@ -48,12 +48,13 @@ public static class RecoveryConversion
             var clock = first == last ? document.Times.GetValueOrDefault($"{l.Slot.Day}:{first}") : document.SpanTimes.GetValueOrDefault($"{l.Slot.Day}:{first}-{last}");
             return ClassAssignment.Assign(new SpecialLesson(l.Slot.Day, l.Slot.ClassName, l.Slot.Period, first, last, Clock(clock), l.Lines, l.Cell.Page));
         });
-        var times = Enumerable.Range(1, document.Kind == RecoveryKind.Exam ? 6 : 8).ToDictionary(p => p, p => Clock(document.Times[$"{days[0]}:{p}"])!);
+        var firstDay = document.ClockDays()[0];
+        var times = Enumerable.Range(1, document.Kind == RecoveryKind.Exam ? 6 : 8).ToDictionary(p => p, p => Clock(document.Times[$"{firstDay}:{p}"])!);
         var scopes = document.Cells.GroupBy(c => c.Page).OrderBy(g => g.Key).Select(page => new SpecialScope(page.Key,
             [.. page.SelectMany(c => c.Slots).Select(s => s.ClassName).Distinct().Order(StringComparer.Ordinal)], [.. page.SelectMany(c => c.Slots).Select(s => s.Day).Distinct().Order(StringComparer.Ordinal)]));
         var spans = new Dictionary<string, TimeRange>();
         foreach (var key in document.ExplicitSpanTimeKeys ?? []) { var binding = document.ClockBindings[key]; spans[$"{binding.SpanStart}-{binding.SpanEnd}"] = Clock(document.SpanTimes[key])!; }
         return new(document.Kind == RecoveryKind.Exam ? MaterialKind.Exam : MaterialKind.ExamReturn, document.SchoolYear, days, [.. document.Classes.Order(StringComparer.Ordinal)], times,
-            [.. lessons], document.Kind == RecoveryKind.Return ? days[0] : null, [.. scopes], spans);
+            [.. lessons], document.Kind == RecoveryKind.Return ? firstDay : null, [.. scopes], spans);
     }
 }

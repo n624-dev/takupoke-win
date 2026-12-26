@@ -94,6 +94,25 @@ public sealed partial class AppLifecycleTests
     }
 
     [Fact]
+    public async Task ForwardedSubscriptionStaysHiddenAfterOfflineRestart()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true);
+        const string prefix = "https://f.invalid/?u=";
+        var link = prefix + Uri.EscapeDataString(FictionalFeed);
+        f.Server.Body = Feed($"予定 ({link})").Replace("架空の予定表", link);
+        var calendar = await f.Add();
+        Assert.Equal("…", calendar.Name);
+        var store = new PersonalCalendarStore(f.App.Root, f.App.Protector);
+        var shortened = (prefix + FictionalFeed)[..(PersonalCalendar.MaximumName - 1)] + "…";
+        await store.SaveAsync(f.Model.PersonalCalendars with { Calendars = [calendar with { Name = shortened }] });
+        f.Server.Offline = true;
+        await f.Start();
+        var item = Assert.Single(f.Model.PersonalItems(new(2032, 4, 6))).Event;
+        Assert.Equal("予定 (…)", item.Title);
+        Assert.Equal("…", item.CalendarTitle);
+    }
+
+    [Fact]
     public async Task SharedAddressIsHiddenBeforeShorteningAndOnLegacyReload()
     {
         await using var f = new PersonalFixture(); await f.Start(enable: true);

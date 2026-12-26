@@ -30,8 +30,10 @@ public sealed partial class RecoveryDocumentBuilder
         for (var r = 0; r < rows.Length; r++)
             for (var c = 0; c < sheet.Periods.Count; c++)
             {
-                var row = rows[r];
-                boxes[r, c] ??= grid.Slices(row, sheet.Periods[c].Cx);
+                var row = sheet.ReturnRows?[r, c] ?? rows[r];
+                if (r == 0 && sheet.ExamStarts is { } starts) row = row with { Top = starts[c] };
+                boxes[r, c] ??= sheet.ReturnRows is null ? grid.Slices(row, sheet.Periods[c].Cx)
+                    : PdfScheduleParser.ReturnSlices(grid, row, sheet.Periods[c].Cx);
                 foreach (var part in boxes[r, c])
                 {
                     _work.Charge();

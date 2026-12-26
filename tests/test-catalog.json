@@ -380,6 +380,7 @@
       ],
       "sources": [
         "src/Takupoke.Infrastructure/Materials/MaterialCoordinator.Recovery.cs",
+        "tests/Takupoke.Integration.Tests/fixtures/fictional-recovery-v2.json",
         "src/Takupoke.Infrastructure/Recovery/RecoveryConversion.cs",
         "src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Cells.cs",
         "src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Clocks.cs",

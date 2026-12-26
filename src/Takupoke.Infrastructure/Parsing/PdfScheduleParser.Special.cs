@@ -48,28 +48,16 @@ public static partial class PdfScheduleParser
         if (!analysis.ValidScopes()) throw new PdfParseException("P16");
         return analysis;
     }
-    private static double? ExamBodyTop(PdfGrid grid, IReadOnlyList<PdfGlyph> periods, double below)
-    {
-        var rules = grid.Horizontal.Where(l => l.Y1 > below).ToArray();
-        for(var start=0;start<rules.Length;) {
-            grid.Charge(1);
-            var y=rules[start].Y1;var end=start+1;
-            while(end<rules.Length && rules[end].Y1-y<=0.8)end++;
-            var column=0;
-            foreach(var rule in rules[start..end].OrderBy(l=>l.X1)) {
-                if(column==periods.Count || rule.X1-0.8>periods[column].Cx)break;
-                while(column<periods.Count && rule.X1-0.8<=periods[column].Cx && periods[column].Cx<=rule.X2+0.8)column++;
-            }
-            if(column==periods.Count)return y;
-            start=end;
-        }
-        return null;
-    }
-
-    internal static void CheckExamRows(PdfPageLayout page, PdfGrid grid, IReadOnlyList<PdfGlyph> periods, IReadOnlyList<PdfBox> rows, int number)
+    internal static double[] CheckExamRows(PdfPageLayout page, PdfGrid grid, IReadOnlyList<PdfGlyph> periods, IReadOnlyList<PdfBox> rows, int number)
     {
         var first = rows[0];
-        var top = ExamBodyTop(grid, periods, periods[0].Cy) ?? throw new PdfParseException("P07", number);
+        var header = periods[0].Cy;
+        // A stepped border can precede the first complete horizontal
+        // rule. Keep each column's first edge, never a later lesson split.
+        double[] FirstEdges(double below) => [.. periods.Select(p => grid.Edges(p.Cx).FirstOrDefault(y => y > below, double.NaN))];
+        var starts = FirstEdges(header);
+        if (starts.Any(y => !double.IsFinite(y))) throw new PdfParseException("P07", number);
+        var top = starts.Min();
         var bottom = first.Top;
         foreach (var rule in grid.Vertical.Where(l => Math.Abs(l.X1 - first.Right) < 0.8).OrderBy(l => l.Y1))
             if (rule.Y1 <= bottom + 0.8 && rule.Y2 > bottom) bottom = rule.Y2;
@@ -81,12 +69,23 @@ public static partial class PdfScheduleParser
             if (first.Top - top >= (first.Bottom - first.Top) / 2
                 || page.Glyphs.Any(g => first.Left < g.Cx && g.Cx < right && top < g.Cy && g.Cy < first.Top && !string.IsNullOrWhiteSpace(g.Text)))
                 throw new PdfParseException("P10", number);
-            top = ExamBodyTop(grid, periods, first.Top - 1) ?? throw new PdfParseException("P10", number);
+            if (starts.Max() < first.Top - 1 || first.Top - top > 3)
+            {
+                starts = FirstEdges(first.Top - 1);
+                top = starts.Min();
+            }
         }
-        if (Math.Abs(first.Top - top) > 1 || Math.Abs(rows[^1].Bottom - bottom) > 1
+        if (starts.Any(y => !double.IsFinite(y) || y < first.Top - 3 || y > first.Top + 3 || y > top + 3)
+            || Math.Abs(rows[^1].Bottom - bottom) > 1
             || rows.Zip(rows.Skip(1)).Any(pair => Math.Abs(pair.First.Bottom - pair.Second.Top) > 1)
             || page.Glyphs.Any(g => first.Right < g.Cx && g.Cx < right && top < g.Cy && g.Cy < bottom
                 && !rows.Any(row => row.Top < g.Cy && g.Cy < row.Bottom))) throw new PdfParseException("P10", number);
+        if (starts.Max() > first.Top && grid.Glyphs(new(first.Right, first.Top, right, starts.Max())).Any(g =>
+        {
+            var column = Enumerable.Range(0, periods.Count).MinBy(i => Math.Abs(periods[i].Cx - g.Cx));
+            return g.Cy < starts[column] && !string.IsNullOrWhiteSpace(g.Text);
+        })) throw new PdfParseException("P10", number);
+        return starts;
     }
 
     private static ParsedSpecialPage ExamPage(PdfPageLayout page, int year, int number, PdfTimes times, CancellationToken token)
@@ -115,7 +114,7 @@ public static partial class PdfScheduleParser
         // A note, range or second date elsewhere in the date cell must not disappear.
         foreach (var (pair, row) in dates.Zip(rows))
             if (Date(PdfGrid.Key(string.Concat(grid.TimetableText(row))), year, false) != pair.Day) throw new PdfParseException("P10", number);
-        CheckExamRows(page, grid, periods, rows, number);
+        var starts = CheckExamRows(page, grid, periods, rows, number);
         for (var column=0;column<columns;column++)
         {
             var xs=periods.Skip(column*6).Take(6).Select(g=>g.Cx).ToArray();
@@ -128,13 +127,16 @@ public static partial class PdfScheduleParser
             {
                 var xs = Enumerable.Range(0, 6).Select(i => periods[column * 6 + i].Cx).ToArray();
                 for (var period = 1; period <= 6; period++)
-                    foreach (var box in grid.Slices(row, xs[period - 1]))
+                {
+                    var bounds = row == rows[0] ? row with { Top = starts[column * 6 + period - 1] } : row;
+                    foreach (var box in grid.Slices(bounds, xs[period - 1]))
                     {
                         token.ThrowIfCancellationRequested();
-                        if (box.Top < row.Top-0.8 || box.Bottom > row.Bottom+0.8 || periods.Select((g,i)=>(g,i))
+                        if (box.Top < bounds.Top - 0.8 || box.Bottom > row.Bottom+0.8 || periods.Select((g,i)=>(g,i))
                             .Any(p=>p.i/6!=column && box.Left+0.5<p.g.Cx && p.g.Cx<box.Right-0.5)) throw new PdfParseException("P08",number);
                         if (SpecialCell(grid, box, pair.Day!.Value, names[column], period, xs, times, number) is { } lesson) lessons.Add(lesson);
                     }
+                }
             }
         }
         return new(dates.Select(p => p.Day!.Value.Iso()).ToArray(), names, lessons);
@@ -172,19 +174,33 @@ public static partial class PdfScheduleParser
     // A class label may occupy only one part of a divided cell. Short
     // separators are internal. Between two complete borders no class can
     // silently claim (or discard) a printed lesson.
-    internal static PdfBox[] ReturnRows(PdfGrid grid, IReadOnlyList<PdfBox> labels, IReadOnlyList<PdfGlyph> periods)
+    internal static PdfBox[,] ReturnRows(PdfGrid grid, IReadOnlyList<PdfBox> labels, IReadOnlyList<PdfGlyph> periods)
     {
         if (labels.Count == 0) throw new PdfParseException("P14", 1);
         static double Center(PdfBox box) => (box.Left + box.Right) / 2;
         static double Middle(PdfBox box) => (box.Top + box.Bottom) / 2;
         var rows = labels.Select(label => grid.Box(Center(label), Middle(label))).ToArray();
         var rules = grid.Horizontal;
-        bool EndsRow(double y)
+        // Above the first label there is no preceding class to anchor
+        // an extension. Never absorb unbounded text from that strip.
+        bool Continuous(double y)
         {
             var reached = periods[0].Cx;
             foreach (var rule in grid.AtHeight(y, 0.5).OrderBy(l => l.X1))
                 if (rule.X1 <= reached + 3) reached = Math.Max(reached, rule.X2);
             return reached >= periods[^1].Cx;
+        }
+        bool EndsRow(double y)
+        {
+            var lines = grid.AtHeight(y, 0.5).OrderBy(l => l.X1).ToArray();
+            var column = 0;
+            foreach (var line in lines)
+            {
+                if (line.X1 > periods[column].Cx + 2) return false;
+                while (periods[column].Cx <= line.X2 + 2)
+                    if (++column == periods.Count) return true;
+            }
+            return false;
         }
         var first = rows[0]; var header = periods.Max(g => g.Cy);
         var right = grid.Column(periods[^1].Cx, Middle(labels[0])).Right;
@@ -201,7 +217,7 @@ public static partial class PdfScheduleParser
         if (first.Top < header || !EndsRow(first.Top))
         {
             var limit = first.Top < header ? labels[0].Top : first.Top;
-            var top = borders.LastOrDefault(y => y < limit && EndsRow(y));
+            var top = borders.LastOrDefault(y => y < limit && Continuous(y));
             if (top > 0) first = first with { Top = top };
             else if (first.Top < header) throw new PdfParseException("P14", 1);
         }
@@ -210,9 +226,14 @@ public static partial class PdfScheduleParser
         for (var index = 0; index < rows.Length - 1; index++)
         {
             var (upper, lower) = (rows[index], rows[index + 1]);
+            if (lower.Top < upper.Bottom - 0.6) throw new PdfParseException("P14", 1);
             if (lower.Top - upper.Bottom <= 0.6) continue;
             var edges = grid.Edges(Center(labels[index])).Where(y => upper.Bottom - 0.5 <= y && y <= lower.Top + 0.5 && EndsRow(y)).ToArray();
-            if (edges.Length == 0) throw new PdfParseException("P14", 1);
+            if (edges.Length == 0)
+            {
+                RequireBlank(upper.Bottom, lower.Top);
+                continue;
+            }
             RequireBlank(edges[0], edges[^1]);
             rows[index] = upper with { Bottom = edges[0] };
             rows[index + 1] = lower with { Top = edges[^1] };
@@ -241,35 +262,87 @@ public static partial class PdfScheduleParser
         // full-width split with lesson text above it.
         var band = grid.Glyphs(new(first.Right, first.Top, right, labels[0].Top));
         var headings = Runs(band).Where(run => Regex.IsMatch(run.Text, @"\A[1-8]コマ(?:目)?(?:\([^\r\n]*\))?\z")).ToArray();
+        double[]? starts = null;
         if (headings.Length > 0)
         {
             int Nearest(Run run) => Enumerable.Range(0, periods.Count).MinBy(i => Math.Abs(periods[i].Cx - run.Cx));
             var headingY = headings.Max(h => h.Cy);
             var edge = rules.Where(l => l.X2 >= periods[0].Cx && l.X1 <= periods[^1].Cx && l.Y1 > headingY
                 && l.Y1 < labels[0].Top).Select(l => l.Y1).FirstOrDefault();
-            if (edge == 0 || !EndsRow(edge)) throw new PdfParseException("P14", 1);
+            if (edge == 0) throw new PdfParseException("P14", 1);
+            var cuts = periods.Select(p => grid.Edges(p.Cx, 2).FirstOrDefault(y => y > headingY)).ToArray();
+            if (cuts.Any(y => y < edge || y > edge + 3 || y >= labels[0].Top)) throw new PdfParseException("P14", 1);
             if (headings.Select(h => Nearest(h) / 8).Distinct().Count() > 1)
             {
                 RequireBlank(first.Top, edge, allowHeading: true);
+                foreach (var glyph in grid.Glyphs(new(first.Right, edge, right, cuts.Max())))
+                {
+                    var i = Enumerable.Range(0, periods.Count).MinBy(i => Math.Abs(periods[i].Cx - glyph.Cx));
+                    if (glyph.Cy < cuts[i] - 0.3 && !string.IsNullOrWhiteSpace(glyph.Text)) throw new PdfParseException("P14", 1);
+                }
+                starts = cuts;
                 rows[0] = rows[0] with { Top = edge };
             }
         }
-        return rows;
+        var result = new PdfBox[rows.Length, periods.Count];
+        for (var r = 0; r < rows.Length; r++)
+            for (var c = 0; c < periods.Count; c++)
+                result[r, c] = r == 0 && starts is not null ? rows[r] with { Top = starts[c] } : rows[r];
+        return result;
+    }
+
+    // A broken class separator can leave a blank cell spanning two rows.
+    // Never split a printed lesson across that missing boundary.
+    internal static IReadOnlyList<PdfBox> ReturnSlices(PdfGrid grid, PdfBox row, double x)
+    {
+        var parts = grid.Slices(row, x, 2).ToArray();
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var part = parts[i];
+            if (part.Top >= row.Top - 0.8 && part.Bottom <= row.Bottom + 0.8) continue;
+            if (grid.Glyphs(part).Any(g => !string.IsNullOrWhiteSpace(g.Text))) throw new PdfParseException("P14", 1);
+            parts[i] = part with { Top = Math.Max(part.Top, row.Top), Bottom = Math.Min(part.Bottom, row.Bottom) };
+        }
+        return parts;
+    }
+
+    internal static (double Left, double Right) ReturnDayBand(PdfGrid grid, IReadOnlyList<PdfGlyph> periods, int day, double y)
+    {
+        var first = day * 8;
+        var last = first + 7;
+        var step = periods[1].Cx - periods[0].Cx;
+        // The numbers may be inset differently in each period. Prefer
+        // dividers through the date itself, then the ruled body below it.
+        double Boundary(int index, bool left)
+        {
+            var x = periods[index].Cx;
+            var adjacent = index + (left ? -1 : 1);
+            var limit = adjacent >= 0 && adjacent < periods.Count ? periods[adjacent].Cx : x + (left ? -step : step);
+            grid.Charge(grid.Vertical.Count);
+            return grid.Vertical.Where(l => l.X1 > Math.Min(x, limit) && l.X1 < Math.Max(x, limit) && l.Y2 >= y
+                    && l.Y1 <= periods[index].Cy + step)
+                .OrderBy(l => Math.Max(l.Y1, y)).ThenBy(l => Math.Abs(l.X1 - x))
+                .Select(l => l.X1).FirstOrDefault(x + (left ? -step : step) / 2);
+        }
+        return (Boundary(first, true), Boundary(last, false));
     }
 
     // A date heading is a row with one date over each group of eight
     // periods. Its distance from the numbers and other labels on the same
     // line do not identify the row.
-    internal static IReadOnlyList<PdfGlyph> ReturnDateRow(PdfPageLayout page, IReadOnlyList<PdfGlyph> periods, int year)
+    internal static IReadOnlyList<PdfGlyph> ReturnDateRow(PdfPageLayout page, PdfGrid grid, IReadOnlyList<PdfGlyph> periods, int year)
     {
-        var step = periods[1].Cx - periods[0].Cx;
         IReadOnlyList<PdfGlyph>? found = null;
         foreach (var row in PdfGrid.Rows(page.Glyphs.Where(g => g.Cy < periods[0].Cy - 2)))
         {
             var dates = Runs(row).Where(run => Date(run.Text, year, true) is not null).ToArray();
             if (dates.Length != 5) continue;
-            if (found is not null || dates.Where((run, i) => run.Cx < periods[i * 8].Cx - step / 2
-                || run.Cx > periods[i * 8 + 7].Cx + step / 2).Any()) throw new PdfParseException("P10", 1);
+            if (found is not null) throw new PdfParseException("P10", 1);
+            for (var i = 0; i < dates.Length; i++)
+            {
+                var band = ReturnDayBand(grid, periods, i, dates[i].Cy);
+                if (dates[i].Cx < band.Left || dates[i].Cx > band.Right) throw new PdfParseException("P10", 1);
+            }
             found = row;
         }
         return found ?? throw new PdfParseException("P10", 1);
@@ -279,23 +352,28 @@ public static partial class PdfScheduleParser
     {
         var periods = PeriodHeader(page, "12345678", 5, 1); var headerY = periods[0].Cy; var step = periods[1].Cx - periods[0].Cx;
         if (step <= 5) throw new PdfParseException("P05", 1);
-        var dates = Runs(ReturnDateRow(page, periods, year))
+        var grid = new PdfGrid(page, token);
+        var dates = Runs(ReturnDateRow(page, grid, periods, year))
             .Select(run => (Run: run, Day: Date(run.Text, year, true))).Where(p => p.Day is not null).OrderBy(p => p.Run.Cx).ToArray();
         if (dates.Length != 5 || dates.Select(p => p.Day).Distinct().Count() != 5) throw new PdfParseException("P10", 1);
-        var specialDay = dates[0].Day!.Value; var ordinaryStart = dates[1].Day!.Value; var ordinaryEnd = dates[^1].Day!.Value;
-        var note = PdfGrid.Key(string.Concat(PdfGrid.Rows(page.Glyphs).Select(Joined))).Replace('～', '~').Replace('〜', '~');
-        if (ordinaryStart.Month != ordinaryEnd.Month || !note.Contains($"{specialDay.Month}月{specialDay.Day}日の時間割は以下のとおり")
-            || !note.Contains($"{ordinaryStart.Month}月{ordinaryStart.Day}日~{ordinaryEnd.Day}日は通常の授業日どおりの授業時間")) throw new PdfParseException("P05", 1);
+        var specialDay = dates[0].Day!.Value; var ordinaryDays = dates.Skip(1).Select(p => p.Day!.Value).Order().ToArray();
+        var ordinaryStart = ordinaryDays[0]; var ordinaryEnd = ordinaryDays[^1];
+        var note = string.Join("\n", PdfGrid.Rows(page.Glyphs).Select(row => PdfGrid.Key(Joined(row)))).Replace('～', '~').Replace('〜', '~');
+        bool HasNote(string value) => Regex.IsMatch(note, @"(?<![0-9])" + Regex.Escape(value));
+        if (ordinaryStart.Month != ordinaryEnd.Month || !HasNote($"{specialDay.Month}月{specialDay.Day}日の時間割は以下のとおり")
+            || !HasNote($"{ordinaryStart.Month}月{ordinaryStart.Day}日~{ordinaryEnd.Day}日は通常の授業日どおりの授業時間")) throw new PdfParseException("P05", 1);
         var ordinary = new PdfTimes(ScheduleTimes.Normal, new Dictionary<string, TimeRange>());
-        var left = Runs(page.Glyphs.Where(g => g.Cx < periods[0].Cx - step * 0.15 && g.Cy > headerY + 5 && g.Cy < page.Height * 0.7));
-        var gradeMax = periods[0].Cx - step * 0.8;
+        var classRight = ReturnDayBand(grid, periods, 0, dates[0].Run.Cy).Left;
+        var left = Runs(page.Glyphs.Where(g => g.Cx < classRight && g.Cy > headerY + 5 && g.Cy < page.Height * 0.7));
+        var gradeMax = grid.Vertical.Where(l => l.X1 < classRight - 0.8 && l.Y2 > headerY && l.Y1 < headerY + step)
+            .Select(l => l.X1).DefaultIfEmpty(periods[0].Cx - step * 0.8).Max();
         var grades = left.Where(run => run.Cx < gradeMax && Regex.IsMatch(run.Text, "^(?:[1-5]|AI)$")).ToArray();
         var classRuns = left.Where(run => run.Cx >= gradeMax && Regex.IsMatch(run.Text, "^(?:[1-3]|CN|ES|IT)$")).OrderBy(run => run.Cy).ToArray();
         if (grades.Length != 6 || classRuns.Length != 17) throw new PdfParseException("P14", 1);
-        var classes = new HashSet<string>(); var lessons = new List<SpecialLesson>(); var grid = new PdfGrid(page, token);
+        var classes = new HashSet<string>(); var lessons = new List<SpecialLesson>();
         var owners = ReturnGrades(grades, classRuns, grid) ?? throw new PdfParseException("P15", 1);
         var rows = ReturnRows(grid, [.. classRuns.Select(run => run.Box)], periods);
-        foreach (var (run, grade, row) in classRuns.Zip(owners, rows))
+        foreach (var (run, grade, index) in classRuns.Zip(owners, Enumerable.Range(0, classRuns.Length)))
         {
             var name = grade.Text == "AI" ? "AI_" + run.Text : grade.Text + "_" + run.Text;
             if (!classes.Add(name)) throw new PdfParseException("P16", 1);
@@ -304,7 +382,7 @@ public static partial class PdfScheduleParser
                 var dayTimes = dayIndex == 0 ? times : ordinary; var day = dates[dayIndex].Day!.Value;
                 var xs = Enumerable.Range(0, 8).Select(i => periods[dayIndex * 8 + i].Cx).ToArray();
                 for (var period = 1; period <= 8; period++)
-                    foreach (var box in grid.Slices(row, xs[period - 1]))
+                    foreach (var box in ReturnSlices(grid, rows[index, dayIndex * 8 + period - 1], xs[period - 1]))
                     {
                         token.ThrowIfCancellationRequested();
                         if (SpecialCell(grid, box, day, name, period, xs, dayTimes, 1) is { } lesson) lessons.Add(lesson);

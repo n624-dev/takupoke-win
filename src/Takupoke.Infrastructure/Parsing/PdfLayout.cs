@@ -39,7 +39,7 @@ public sealed class PdfGrid(PdfPageLayout page, CancellationToken token = defaul
     public static string Key(string text) => Regex.Replace(text.Normalize(NormalizationForm.FormKC), @"\s", "");
     private long _remaining = 64_000_000;
     private PdfRule[]? _vertical, _horizontal;
-    private readonly Dictionary<double, double[]> _edges = [];
+    private readonly Dictionary<(double X, double Tolerance), double[]> _edges = [];
     internal void Charge(long count)
     {
         token.ThrowIfCancellationRequested();
@@ -105,11 +105,11 @@ public sealed class PdfGrid(PdfPageLayout page, CancellationToken token = defaul
             yield return rules[i];
         }
     }
-    internal double[] Edges(double x)
+    internal double[] Edges(double x, double tolerance = 0.8)
     {
-        if (_edges.TryGetValue(x, out var known)) return known;
+        if (_edges.TryGetValue((x, tolerance), out var known)) return known;
         Charge(Horizontal.Count);
-        return _edges[x] = [.. Horizontal.Where(l => l.X1 - 0.8 <= x && x <= l.X2 + 0.8).Select(l => l.Y1).Distinct()];
+        return _edges[(x, tolerance)] = [.. Horizontal.Where(l => l.X1 - tolerance <= x && x <= l.X2 + tolerance).Select(l => l.Y1).Distinct()];
     }
     internal (double Left, double Right) Column(double x, double y)
     {
@@ -192,9 +192,10 @@ public sealed class PdfGrid(PdfPageLayout page, CancellationToken token = defaul
     }
     // Work from consecutive physical edges, including the part of a merged
     // cell outside the label row. A midpoint lookup loses very short parts.
-    public IReadOnlyList<PdfBox> Slices(PdfBox row, double x)
+    public IReadOnlyList<PdfBox> Slices(PdfBox row, double x) => Slices(row, x, 0.8);
+    internal IReadOnlyList<PdfBox> Slices(PdfBox row, double x, double tolerance)
     {
-        var edges = Edges(x); Charge(edges.Length);
+        var edges = Edges(x, tolerance); Charge(edges.Length);
         var cells = new List<PdfBox>();
         if (edges.Length < 2 || edges[0] > row.Top + 0.8 || edges[^1] < row.Bottom - 0.8)
             throw new PdfParseException("P08");

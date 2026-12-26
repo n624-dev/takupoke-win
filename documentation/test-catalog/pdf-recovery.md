@@ -1,7 +1,7 @@
 # PDFの復旧・原文検証・採用
 
 対応関係・宣言名・実行方法のSHA-256：
-`e1977bf46efdae29bf2fb9614efb6b40b95fa3eb5468a6523227adaf1db3637a`
+`5c76adda76e51b61f33119570f82a8a9e9f01571edeef628d1086f2ff77f6c3a`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -13,6 +13,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## 変更時に確認するソース
 
 - [src/Takupoke.Infrastructure/Materials/MaterialCoordinator.Recovery.cs](../../src/Takupoke.Infrastructure/Materials/MaterialCoordinator.Recovery.cs)
+- [tests/Takupoke.Integration.Tests/fixtures/fictional-recovery-v2.json](../../tests/Takupoke.Integration.Tests/fixtures/fictional-recovery-v2.json)
 - [src/Takupoke.Infrastructure/Recovery/RecoveryConversion.cs](../../src/Takupoke.Infrastructure/Recovery/RecoveryConversion.cs)
 - [src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Cells.cs](../../src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Cells.cs)
 - [src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Clocks.cs](../../src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Clocks.cs)
@@ -37,6 +38,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## [tests/Takupoke.Integration.Tests/RecoveryAdoptionTests.cs](../../tests/Takupoke.Integration.Tests/RecoveryAdoptionTests.cs)
 
 - `PagesDatedInTheCurrentHalfAreRecoveredAndOthersAreNot`
+- `PublishedRecoveryFingerprintsSurviveDecoding`
+- `RecoveryOnlyUpgradeReadsTheLocalCopyBeforeContactingTheProvider`
 - `AdoptedResultIsUsedAndKeptWhileTheSameFileIsSelected`
 - `EarlierGridRulesRequireFreshConfirmationAfterRestart`
 - `AlteredAdoptionIsNotUsedAgain`
@@ -71,6 +74,17 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ShortBreakInTheSavedPdfSurvivesExtractionAndRecovery`
 - `OffsetHalvesOfABrokenSideStillCloseTheMergedBottom`
 - `RecoveryDoesNotClassifyAnEntireUpperTierAsNotes`
+- `DayTotalsBelowTheCommonBottomStayOutsideBothTimetables`
+- `MajorityThirdsKeepTheSharedLessonInBothReaders`
+- `ReturnDatesUseThePrintedDayDividers`
+- `ReturnNoteCoversEveryOrdinaryColumn`
+- `ReturnClocksFollowTheFirstPrintedColumnAfterRecovery`
+- `SteppedKomaRulesUseEachPeriodsOwnTop`
+- `WideDayGapsStillBoundADividedReturnClass`
+- `MissingReturnSeparatorIsAllowedOnlyAcrossEmptyCells`
+- `BoxedReturnNoteNeedsItsOwnClassColumnLabel`
+- `SteppedExamHeadingKeepsTheFirstDateInBothReaders`
+- `SpecialCellTextDoesNotAllocateAPageSizedSortPerCell`
 
 ## [tests/Takupoke.Integration.Tests/RecoveryParityTests.cs](../../tests/Takupoke.Integration.Tests/RecoveryParityTests.cs)
 

@@ -1,7 +1,7 @@
 # Strict PDF・文字・罫線・試験・返却
 
 対応関係・宣言名・実行方法のSHA-256：
-`a4015b19707cd57683244a178a3bf42a0927524c06d901f0ed93b53b67a44835`
+`b5a1f40ca37551db463afa3016f20c8a2f829553048f2c6326287e4791bc23e2`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -78,6 +78,17 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ShortBreakInTheSavedPdfSurvivesExtractionAndRecovery`
 - `OffsetHalvesOfABrokenSideStillCloseTheMergedBottom`
 - `RecoveryDoesNotClassifyAnEntireUpperTierAsNotes`
+- `DayTotalsBelowTheCommonBottomStayOutsideBothTimetables`
+- `MajorityThirdsKeepTheSharedLessonInBothReaders`
+- `ReturnDatesUseThePrintedDayDividers`
+- `ReturnNoteCoversEveryOrdinaryColumn`
+- `ReturnClocksFollowTheFirstPrintedColumnAfterRecovery`
+- `SteppedKomaRulesUseEachPeriodsOwnTop`
+- `WideDayGapsStillBoundADividedReturnClass`
+- `MissingReturnSeparatorIsAllowedOnlyAcrossEmptyCells`
+- `BoxedReturnNoteNeedsItsOwnClassColumnLabel`
+- `SteppedExamHeadingKeepsTheFirstDateInBothReaders`
+- `SpecialCellTextDoesNotAllocateAPageSizedSortPerCell`
 
 ## [tests/Takupoke.Integration.Tests/PdfVisibilityTests.cs](../../tests/Takupoke.Integration.Tests/PdfVisibilityTests.cs)
 

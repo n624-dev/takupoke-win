@@ -13,7 +13,7 @@ namespace Takupoke.Infrastructure.Recovery;
 public static class RecoveryValidator
 {
     public const int SchemaVersion = 3;
-    public const int Version = 10;
+    public const int Version = 11;
 
     public static IReadOnlyList<string> Validate(RecoveryDocument document, RecoveryResult result, CancellationToken token = default) =>
         Validate(document, result, new RecoveryWork(token));
@@ -44,7 +44,7 @@ public static class RecoveryValidator
         private const string Clock = @"\A(?:[01][0-9]|2[0-3]):[0-5][0-9]〜(?:[01][0-9]|2[0-3]):[0-5][0-9]\z";
         private readonly List<string> _errors = [];
         private readonly int _periods = doc.Kind == RecoveryKind.Exam ? 6 : 8;
-        private readonly string[] _days = [.. doc.Days.Order(StringComparer.Ordinal)];
+        private readonly string[] _days = doc.ClockDays();
         private readonly HashSet<string> _times = [.. doc.TimeEvidence], _notes = [.. doc.NormalTimeNoteEvidence];
         private RecoverySourceIndex _index = null!;
         private Dictionary<int, HashSet<string>> _periodIds = [];

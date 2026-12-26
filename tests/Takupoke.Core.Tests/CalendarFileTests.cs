@@ -307,4 +307,44 @@ public sealed class CalendarFileTests
         var endless = Calendar("UID:a\nDTSTART:00010101T090000\nRRULE:FREQ=DAILY;COUNT=2000000000", "UID:b\nDTSTART:20320401T090000");
         found = Events(endless); Assert.False(found.Complete); Assert.Single(found.Events);
     }
+
+    [Theory]
+    [InlineData("https://feed.example.invalid/key-a/?one=key-b&two=key-c")]
+    [InlineData("https://feed.example.invalid/key-a/")]
+    public void SubscriptionIsHiddenBeforeTruncationWithoutChangingParameterizedUid(string address)
+    {
+        var text = $"BEGIN:VCALENDAR\nNAME:({address})\nBEGIN:VEVENT\nUID;VALUE=TEXT:{address}\nDTSTART:20320401T090000\n"
+            + $"SUMMARY:前 ({address}) 後\nLOCATION:{address}\nEND:VEVENT\nEND:VCALENDAR";
+        var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address);
+        Assert.Equal("(…)", file.Name);
+        var item = Assert.Single(Events(file).Events);
+        Assert.Equal("前 (…) 後", item.Title);
+        Assert.Equal("…", item.Location);
+        Assert.Contains("|" + address + "|", item.Id);
+    }
+
+    [Fact]
+    public void ForwardingLinksHideOnlyCompleteNestedSubscriptions()
+    {
+        const string address = "https://feed.example.invalid/key-a/?one=key-b&two=key-c";
+        const string keep = "key-a https://other.example.invalid/key-a/?one=key-b&two=key-c";
+        const string prefix = "https://forward.example.invalid/go?next=";
+        var value = "webcal://FEED.example.invalid:443/key-a/?one=key-b&two=key-c";
+        for (var level = 0; level < 3; level++)
+        {
+            var link = prefix + value + "&lang=ja";
+            var text = $"BEGIN:VCALENDAR\nNAME:{link}\nBEGIN:VEVENT\nUID;a=b:entry\nDTSTART:20320401T090000\n"
+                + $"SUMMARY:{keep} ({link})\nLOCATION:{link}\nEND:VEVENT\nEND:VCALENDAR";
+            var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address);
+            Assert.Equal("…", file.Name);
+            var item = Assert.Single(Events(file).Events);
+            Assert.Equal(keep + " (…)", item.Title);
+            Assert.Equal("…", item.Location);
+            value = Uri.EscapeDataString(value);
+        }
+        var distinct = prefix + Uri.EscapeDataString(address + "x");
+        Assert.Equal(distinct, CalendarAddress.Hide(distinct, address));
+        var differentPath = prefix + "https://feed.example.invalid/a%2Fb";
+        Assert.Equal(differentPath, CalendarAddress.Hide(differentPath, "https://feed.example.invalid/a/b"));
+    }
 }

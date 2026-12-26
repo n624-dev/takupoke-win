@@ -49,7 +49,9 @@ public sealed record PersonalCalendarSettings
 public static class CalendarAddress
 {
     public const int MaximumLength = 4096;
-    // Read whole URLs, including unrelated ones, so a path, a word or another URL's query is never searched for a token.
+    // Only compare complete addresses, never individual words or keys.
+    private static readonly Regex SubscriptionStart = new(@"(?:https|webcals?)://",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     private static readonly Regex Links = new("""[a-z][a-z0-9+.\-]*://[^\s<>"\u300c-\u3011\uff08\uff09\u3002\u3001\uff0c\uff01\uff1f]+""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
@@ -74,19 +76,60 @@ public static class CalendarAddress
     {
         if (address is null || !text.Contains("://", StringComparison.Ordinal) || !TryRead(address, out var source, out _)) return text;
         var target = Target(source);
+        var parameters = source.PathAndQuery.Count(c => c == '&');
+        var shortened = savedName && text.Length == PersonalCalendar.MaximumName;
+        bool Matches(string candidate, bool prefix = false)
+        {
+            if (!TryRead(candidate, out var uri, out _) || !SameHost(source, uri)) return false;
+            var value = Target(uri);
+            return prefix ? target.StartsWith(value, StringComparison.Ordinal) : value == target;
+        }
+        bool ContainsSubscription(string link)
+        {
+            // Inspect each level separately. Escaped delimiters in an inner
+            // address still belong to its components at that level.
+            var body = link[(link.IndexOf("://", StringComparison.Ordinal) + 3)..];
+            for (var level = 0; ; level++)
+            {
+                foreach (var start in SubscriptionStart.EnumerateMatches(body))
+                {
+                    var length = Math.Min(MaximumLength + 1, body.Length - start.Index);
+                    var nested = body.AsSpan(start.Index, length);
+                    var remaining = parameters;
+                    for (var i = start.Length; i < length; i++)
+                    {
+                        if (nested[i] == '&' && remaining-- == 0 || char.IsWhiteSpace(nested[i]))
+                        {
+                            nested = nested[..i];
+                            break;
+                        }
+                    }
+                    var candidate = nested.ToString();
+                    if (Matches(candidate) || Matches(candidate.TrimEnd(')', ']', '}', ',', ';', '.', '!', '?'))) return true;
+                    if (shortened && candidate.EndsWith('…') && Matches(candidate[..^1], prefix: true)) return true;
+                }
+                if (level == 3 || !body.Contains('%')) return false;
+                // An already visible scheme has been checked with its
+                // original component boundaries. Do not reinterpret %2F
+                // in that address as a path separator on the next pass.
+                var decoded = Uri.UnescapeDataString(SubscriptionStart.Replace(body, " "));
+                if (decoded == body) return false;
+                body = decoded;
+            }
+        }
+
         return Links.Replace(text, match =>
         {
             var link = match.Value;
             var trimmed = link.TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '…');
             foreach (var candidate in new[] { trimmed, link })
             {
-                if (!TryRead(candidate, out var uri, out _) || !SameHost(source, uri)) continue;
-                var value = Target(uri);
+                if (Matches(candidate)) return "…" + link[candidate.Length..];
                 // Older automatic names could have been shortened before the address was hidden.
-                if (value == target) return "…" + link[candidate.Length..];
-                if (savedName && text.Length == PersonalCalendar.MaximumName && link.EndsWith('…') && candidate == trimmed && target.StartsWith(value, StringComparison.Ordinal)) return "…";
+                if (shortened && link.EndsWith('…') && candidate == trimmed && Matches(candidate, prefix: true)) return "…";
             }
-            return link;
+            if (!ContainsSubscription(link)) return link;
+            return shortened && link.EndsWith('…') ? "…" : "…" + link[trimmed.Length..];
         });
     }
 
