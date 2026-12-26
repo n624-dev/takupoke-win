@@ -1,7 +1,7 @@
 # 暗号化DB・原子保存・設定・年度期限
 
 対応関係・宣言名・実行方法のSHA-256：
-`0d9d785e0f32d9d86357cb97f2daa6b43e85b30adf5c822afdea57048c9dec3e`
+`d4c2e5e26312d5f36e68613566ca47a70cb78accc284c3050df0efd75347ef03`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -66,6 +66,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.cs)
 
+- `HalfYearTickUpdatesOnlyUnreachableWeeks`
+- `RetentionPauseRechecksWithoutActivationAndRespectsUserStop`
 - `HomeBoundaryNotificationsDoNotReplaceTheTimetablePeriodicClock`
 - `ProjectionOwnersReuseAcceptedInputsAndDiscardPrivateReferencesOnLock`
 - `LinkNavigationCoalescesAndCachedChecksAvoidBusyAndRedrawWithoutHidingErrorsOrRetention`

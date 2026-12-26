@@ -1,7 +1,7 @@
 # 通知・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`c6f45f1fdb918e13fb3514ffee84d92dad1e1ff637f200624aafb1a015c73d89`
+`8def7a7b1122468bb4f936f7f1c00a46e732641640b258e7776fc7284500dbf2`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -46,6 +46,8 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs](../../tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs)
 
+- `DifferentWithdrawalsAndReissuedPdfsGetFreshWindowsTags`
+- `NewDeliveryTagsSurviveAnInterruptionBeforeAcknowledgement`
 - `UnrelatedUpdatesRetainPendingTargetsAndTheSameOsTagAcrossRestart`
 - `FirstImportAndClassSwitchDoNotNotifyButChangedSelectedSlotDoes`
 - `FailedSendSurvivesStoreRestartAndIsSentOnlyOnce`
@@ -62,6 +64,8 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.cs)
 
+- `HalfYearTickUpdatesOnlyUnreachableWeeks`
+- `RetentionPauseRechecksWithoutActivationAndRespectsUserStop`
 - `HomeBoundaryNotificationsDoNotReplaceTheTimetablePeriodicClock`
 - `ProjectionOwnersReuseAcceptedInputsAndDiscardPrivateReferencesOnLock`
 - `LinkNavigationCoalescesAndCachedChecksAvoidBusyAndRedrawWithoutHidingErrorsOrRetention`
@@ -108,6 +112,7 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs)
 
+- `SpecialNoticeSkipsHiddenWeeks`
 - `ANoticeThatStartsTheAppOpensItsWeekOnceTheSavedDataIsLoaded`
 - `RemovingAnOptionalMaterialDeletesItsSavedDataAndNoticeButNotTheFile`
 - `APastSchoolYearIsCheckedOnlyOnRequest`

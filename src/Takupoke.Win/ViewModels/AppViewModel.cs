@@ -79,7 +79,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public bool RetentionRecoveryNeeded { get; private set; }
     private bool _notificationsInitialized;
     private bool _protocolRegistered;
-    private enum RefreshPause { None, Temporary, User }
+    private enum RefreshPause { None, Temporary, Retention, User }
     private RefreshPause _refreshPause;
     public bool AutomaticRefreshPaused => _refreshPause != RefreshPause.None;
     public bool Locked { get; private set; }
@@ -87,6 +87,19 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public string Status { get => _status; private set { _statusUntil = _clock.GetUtcNow().AddSeconds(5); SetProperty(ref _status, value); } }
     public string OperationStatus { get => _operationStatus; private set => SetProperty(ref _operationStatus, value); }
     public void DismissStatus() => Status = "";
+    internal void ReportWriteFailure(string message) => Status = message;
+
+    // Windows automation can hold the real write inside its edit lock while it operates the window.
+    private async Task<IDisposable?> WaitForOfflineWriteAsync()
+    {
+        if (!OfflineTest) return null;
+        var path = Path.Combine(Root, "hold-write");
+        if (!File.Exists(path)) return null;
+        var waiting = new FileStream(path + ".waiting", FileMode.Create, FileAccess.Write, FileShare.Read, 1, FileOptions.DeleteOnClose);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (File.Exists(path) && elapsed.Elapsed < TimeSpan.FromSeconds(60)) await Task.Delay(50);
+        return waiting;
+    }
     public bool Busy { get => _busy; private set => SetProperty(ref _busy, value); }
     public bool OfflineTest { get; } = Environment.GetEnvironmentVariable("TAKUPOKE_OFFLINE_TEST_MODE") == "1";
     public string Root { get; }
@@ -178,6 +191,14 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Program.ProtocolCallback = uri => _dispatcher.TryEnqueue(() => { if (!OpenCountdownLink(uri)) _authentication.HandleCallback(uri); }); Program.DrainCallbacks();
     }
     private DateTimeOffset _nextCheck;
+    private DateTimeOffset? _retentionRetry;
+    private void UpdateNavigationPeriod()
+    {
+        if (SchoolDataPeriod.FromInstant(NavigationAnchor.AtJapanTime()) == SchoolDataPeriod.FromInstant(_clock.GetUtcNow())) return;
+        NavigationAnchor = Today;
+        var bounds = Engine.ReachableWeeks(NavigationAnchor, Preferences.SelectedClasses);
+        if (WeekStart < bounds.Lower || WeekStart > bounds.Upper) WeekStart = Today.Monday();
+    }
     private DateOnly? _lastDay;
     private DateTimeOffset _lastClock;
     private long _operationGeneration;
@@ -187,8 +208,17 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         if (!Busy && Status.Length > 0 && now >= _statusUntil) DismissStatus();
         if (_displayPeriod is { } displayed && displayed != SchoolDataPeriod.FromInstant(now))
         {
-            _session.Cancel(); _authentication.Cancel(); ClearPrivateData();
+            ClearPrivateData();
+            UpdateNavigationPeriod();
             _ = _refreshPause == RefreshPause.User ? ReloadWhileStoppedAsync() : RefreshAsync();
+            return;
+        }
+        UpdateNavigationPeriod();
+        if (!Locked && !Busy && now >= _retentionRetry)
+        {
+            // Reopen local data even when the user has stopped file checks. A failed read schedules the next attempt.
+            _retentionRetry = now.AddMinutes(1);
+            _ = ReloadWhileStoppedAsync();
             return;
         }
         if (!AutomaticRefreshPaused && Preferences.KeepInTray && now >= _nextCheck) { _nextCheck = now.AddMinutes(15); _ = RefreshAutomaticallyAsync(force: true); }
@@ -197,9 +227,14 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         if (_homeClock.Tick(now)) HomeClockChanged?.Invoke();
         if (_lastDay != Today || now - _lastClock >= TimeSpan.FromSeconds(15)) { _lastDay = Today; _lastClock = now; ClockChanged?.Invoke(); }
     }
-    private void ClearPrivateData()
+    private void ClearPrivateData(bool retention = true)
     {
-        if (_displayPeriod is not null) Cancel();
+        if (retention)
+        {
+            _retentionRetry = _clock.GetUtcNow().AddMinutes(1);
+            if (_refreshPause == RefreshPause.None) _refreshPause = RefreshPause.Retention;
+            if (_displayPeriod is not null) Cancel();
+        }
         PrivateEpoch++;
         _homeClock.Clear(); _projectionData = null; _projectionMappings = null; _presentation = null; _engines.Clear();
         Data = Data with { Timetable = null, Changes = null, PendingChanges = null, PersonalChanges = null, Specials = null, Times = null };
@@ -505,6 +540,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         var saved = false; string? failure = null;
         await RunAsync(async token =>
         {
+            using var waiting = await WaitForOfflineWriteAsync();
             try { await _materials.SaveChangeEditsAsync(session, view, edits, ParserYear, token); saved = true; }
             catch (Exception error) when (error is ChangeParseException || error is InvalidDataException && !_school.Damaged) { failure = Tr(error.Message); }
             // The check before saving may have taken over a newer file.
@@ -573,6 +609,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             new[] { snapshots[MaterialKind.Exam].Analysis?.Special, snapshots[MaterialKind.ExamReturn].Analysis?.Special }.OfType<SpecialAnalysis>().ToArray(), events, times,
             snapshots[MaterialKind.Changes].Analysis?.UnresolvedChanges, snapshots[MaterialKind.Changes].Analysis?.PersonalNotice);
         _displayPeriod = lease.Period;
+        UpdateNavigationPeriod();
+        _retentionRetry = null;
+        if (_refreshPause == RefreshPause.Retention) _refreshPause = RefreshPause.None;
         try { await _school.CollectOriginalsAsync(lease, token); }
         catch (Exception error) when (error is not OperationCanceledException) { /* Unused originals can be removed at the next start. */ }
         if (!AutomaticRefreshPaused && !_session.IsCancellationRequested) _watcher.Replace(snapshots.Values.Select(s => s.Source?.Path).OfType<string>());
@@ -662,9 +701,15 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         RetentionRecoveryNeeded = false;
         // Retention invalidates the old session while resetting the store.
         // Load through a new operation rather than applying its cancelled lease.
-        _refreshPause = RefreshPause.None; _pendingRefresh = true;
+        ResumeAfterReset();
         Status = Tr("学校データを初期化しました。資料を選び直し、学校アカウントのデータを再取得してください。");
     });
+
+    private void ResumeAfterReset()
+    {
+        if (_refreshPause == RefreshPause.User) _dispatcher.TryEnqueue(() => _ = ReloadWhileStoppedAsync());
+        else { _refreshPause = RefreshPause.None; _pendingRefresh = true; }
+    }
 
     public void Cancel()
     {
@@ -681,7 +726,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     }
     public async Task SetLockedAsync(bool locked)
     {
-        Locked = locked; Cancel(); if (locked) ClearPersonalEvents(); ClearPrivateData();
+        Locked = locked; Cancel(); if (locked) ClearPersonalEvents(); ClearPrivateData(retention: false);
         await _school.SetProtectedDataAvailableAsync(!locked);
         if (locked || Locked) return;
         await LoadPersonalEventsAsync(CancellationToken.None);

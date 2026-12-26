@@ -123,12 +123,13 @@ public sealed partial class AppViewModel
     /// <summary>Changes the choices. False means that nothing has changed.</summary>
     public async Task<bool> SavePersonalCalendarsAsync(Func<PersonalCalendarSettings, PersonalCalendarSettings> edit)
     {
-        PersonalCalendarSettings previous;
+        PersonalCalendarSettings previous; var published = false;
         await _personalEdits.WaitAsync();
         try
         {
             if (PersonalStorage != PersonalCalendarStorage.Ready || Locked) return false;
             previous = PersonalCalendars; var next = edit(previous);
+            using var waiting = await WaitForOfflineWriteAsync();
             await _personalStore.SaveAsync(next);
             if (Locked) return false;
             PersonalCalendars = next; PersonalMessage = null;
@@ -136,13 +137,14 @@ public sealed partial class AppViewModel
             foreach (var id in _personalFiles.Keys.Union(_personalStatuses.Keys).Where(id => !kept.Contains(id)).ToArray())
             { _personalFiles.Remove(id); _personalStatuses.Remove(id); _personalAttempts.Remove(id); }
             if (previous.Enabled && !next.Enabled) CancelPersonalUpdates();
-            try { _personalStore.DeleteContents(kept); }
+            _personalWeeks.Clear(); SnapshotChanged?.Invoke(); published = true;
+            try { await Task.Run(() => _personalStore.DeleteContents(kept)); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            { PersonalMessage = Key("保存済みの予定の一部を削除できませんでした。次に設定を変更したときに、もう一度削除します。"); }
+            { published = false; PersonalMessage = Key("保存済みの予定の一部を削除できませんでした。次に設定を変更したときに、もう一度削除します。"); }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or System.Security.Cryptography.CryptographicException)
         { PersonalMessage = Key("個人予定の設定を保存できませんでした。前の設定を保持しています。"); return false; }
-        finally { _personalWeeks.Clear(); _personalEdits.Release(); SnapshotChanged?.Invoke(); }
+        finally { _personalEdits.Release(); if (!published) SnapshotChanged?.Invoke(); }
         RefreshPersonalEvents(force: false);
         return true;
     }

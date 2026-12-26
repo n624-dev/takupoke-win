@@ -122,11 +122,8 @@ public sealed partial class MainWindow
     private PersonalEventGridDay[] PersonalGridDays(IReadOnlyList<DateOnly> days, IReadOnlyList<string> classes, int periodCount, IReadOnlyList<DayLayout> layouts)
     {
         var engine = _model.Engine;
-        var common = Enumerable.Range(1, periodCount).Select(period => engine.CommonPeriodTime(period, days, classes)).ToArray();
         return days.Select((day, index) => new PersonalEventGridDay(_model.PersonalItems(day),
-            // Boxes follow the day's own clock where it differs from the week's.
-            Enumerable.Range(1, periodCount).Select(period => MinuteRange.From(engine.CommonPeriodTime(period, [day], classes) ?? _model.Data.Times?.Time(day, period)
-                ?? common[period - 1] ?? ScheduleTimes.Normal.GetValueOrDefault(period))).ToArray(),
+            engine.PersonalPeriodTimes(day, days, classes, periodCount),
             layouts[index].Placements.Select(place => new PersonalEventLesson(place.Card.Block.StartPeriod - 1, place.Card.Block.EndPeriod - 1, MinuteRange.From(engine.CardTime(day, place.Card)))).ToArray())).ToArray();
     }
     /// <summary>Adds the events that cover or frame a lesson to its spoken name.</summary>
@@ -325,13 +322,20 @@ public sealed partial class MainWindow
         var add = AccentButton(Tr("追加"), async () =>
         {
             if (_personalAdding) return;
+            var visit = _pageVersion;
             _personalAdding = true; _personalError = null; _formRefresh?.Invoke();
             string? error;
             try { error = await _model.AddPersonalAddressAsync(_personalAddress, _personalName); }
             finally { _personalAdding = false; }
+            if (visit != _pageVersion)
+            {
+                if (error is not null) _model.ReportWriteFailure(error);
+                if (_page == "personal.add") _formRefresh?.Invoke();
+                return;
+            }
             _personalError = error;
-            if (error is null) { _personalAddress = _personalName = ""; if (_page == "personal.add") { _formPage = null; await OpenPage("personal"); } }
-            else if (_page == "personal.add") _formRefresh?.Invoke();
+            if (error is null) { _personalAddress = _personalName = ""; _formPage = null; await OpenPage("personal"); }
+            else _formRefresh?.Invoke();
         }, "personal-add");
         Add(Card(Panel(SettingField(Tr("カレンダーの共有URL（iCal形式）"), address), SettingField(Tr("名前（任意）"), name), add, result)));
         Add(SettingsSectionTitle(Tr("URLの調べ方")));
@@ -351,29 +355,34 @@ public sealed partial class MainWindow
     {
         if (_model.PersonalCalendars.Calendars.FirstOrDefault(item => item.Id == _personalItem) is not { } calendar) { _page = _renderedPage = "personal"; BuildPersonalEvents(); return; }
         TitleText(Tr("カレンダーの設定"), "page-personal-item"); Add(IconButton(Tr("個人予定に戻る"), "back", () => OpenPage("personal"), "back-personal"));
-        var id = calendar.Id;
+        var id = calendar.Id; var visit = _pageVersion;
+        bool Current() => visit == _pageVersion && _page == "personal.item" && _personalItem == id;
         var shown = Identified(Switch(Tr("このカレンダーを表示"), calendar.Shown), "personal-shown");
-        shown.Toggled += async (_, _) => { if (shown.IsLoaded && !await _model.EditPersonalCalendarAsync(id, current => current with { Shown = shown.IsOn })) RebuildForm(); };
+        shown.Toggled += async (_, _) => { if (shown.IsLoaded && !await _model.EditPersonalCalendarAsync(id, current => current with { Shown = shown.IsOn }) && Current()) RebuildForm(); };
         var name = Identified(new TextBox { Text = calendar.Name, MaxLength = PersonalCalendar.MaximumName }, "personal-name");
         var save = Button(Tr("名前を保存"), () => _model.EditPersonalCalendarAsync(id, current => current with { Name = name.Text.Trim() }), "personal-save-name");
         var keys = new List<(string Key, string Label)>();
         if (_model.HasOwnColor(id) || calendar.Color == PersonalCalendar.OwnColor) keys.Add((PersonalCalendar.OwnColor, Tr("カレンダーの色")));
         keys.AddRange(PersonalCalendar.Colors.Select(item => (item.Key, item.Label)));
         var color = Identified(new ComboBox { ItemsSource = keys.Select(item => item.Label).ToArray(), SelectedIndex = keys.FindIndex(item => item.Key == calendar.Color) }, "personal-color");
-        color.SelectionChanged += async (_, _) => { if (color.IsLoaded && color.SelectedIndex >= 0 && !await _model.EditPersonalCalendarAsync(id, current => current with { Color = keys[color.SelectedIndex].Key })) RebuildForm(); };
+        color.SelectionChanged += async (_, _) => { if (color.IsLoaded && color.SelectedIndex >= 0 && !await _model.EditPersonalCalendarAsync(id, current => current with { Color = keys[color.SelectedIndex].Key }) && Current()) RebuildForm(); };
         var problem = Panel();
         Add(Card(Panel(shown, SettingField(Tr("名前"), name), save, SettingField(Tr("色"), color), problem)));
         var state = Panel(); Add(Card(state));
         Add(Button(Tr("このカレンダーを削除"), async () =>
         {
-            if (await Dialog(Tr("カレンダーを削除しますか？"), Text(Tr("登録と、読み取った予定をこのPCから削除します。元のカレンダーは変わりません。")), Tr("削除"), Tr("キャンセル")) == ContentDialogResult.Primary
-                && await _model.RemovePersonalCalendarAsync(id)) { _formPage = null; await OpenPage("personal"); }
+            if (await Dialog(Tr("カレンダーを削除しますか？"), Text(Tr("登録と、読み取った予定をこのPCから削除します。元のカレンダーは変わりません。")), Tr("削除"), Tr("キャンセル")) != ContentDialogResult.Primary) return;
+            if (await _model.RemovePersonalCalendarAsync(id))
+            {
+                if (Current()) { _formPage = null; await OpenPage("personal"); }
+            }
+            else if (!Current() && _model.PersonalMessage is { } failure) _model.ReportWriteFailure(failure);
         }, "personal-remove"));
         _formPage = _page;
         _formRefresh = () =>
         {
             if (_model.PersonalCalendars.Calendars.FirstOrDefault(item => item.Id == id) is not { } current)
-            { DispatcherQueue.TryEnqueue(() => { if (_page == "personal.item" && _personalItem == id) { _formPage = null; Render(); } }); return; }
+            { DispatcherQueue.TryEnqueue(() => { if (Current()) { _formPage = null; Render(); } }); return; }
             save.IsEnabled = PersonalCalendar.ValidName(name.Text.Trim()) && name.Text.Trim() != current.Name;
             Refill(problem, _model.PersonalMessage is { } message ? [CountdownWarning(message)] : []);
             var status = _model.PersonalStatus(id);

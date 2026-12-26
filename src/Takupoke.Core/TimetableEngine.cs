@@ -20,6 +20,23 @@ public sealed record ScheduleBlock(int StartPeriod, int EndPeriod, BlockContent 
 {
     /// <summary>The lessons of the later periods that were joined to this card, one per period.</summary>
     public IReadOnlyList<BlockContent> Continuation { get; init; } = [];
+    public string SourceText
+    {
+        get
+        {
+            static string Source(BlockContent item) => item switch
+            {
+                NormalContent normal => normal.Lesson.SourceText,
+                SpecialContent special => string.Join("\n", special.Lesson.Lines),
+                _ => ""
+            };
+            var first = Source(Content);
+            if (Continuation.Count == 0) return first;
+            var texts = Continuation.Select(Source).Prepend(first).ToArray();
+            if (texts.All(text => text == first)) return first;
+            return string.Join("\n\n", texts.Select((text, index) => Trf($"{StartPeriod + index}限") + "\n" + text));
+        }
+    }
     public bool Equals(ScheduleBlock? other) => other is not null && StartPeriod == other.StartPeriod && EndPeriod == other.EndPeriod
         && Content == other.Content && Continuation.SequenceEqual(other.Continuation);
     public override int GetHashCode() => HashCode.Combine(StartPeriod, EndPeriod, Content);
@@ -113,6 +130,12 @@ public sealed partial class TimetableEngine(ScheduleData data, bool includesChan
         else if (rows.Length > 0) rows = rows.Where(c => c.RetainedFrom == rows[^1].RetainedFrom).ToArray();
         return rows.LastOrDefault(c => c.IsMakeup) ?? rows.LastOrDefault();
     }
+
+    public IEnumerable<string> VisibleSpecialDates(MaterialKind kind, IReadOnlyList<string> classes) =>
+        Specials.Where(source => source.Kind == kind).SelectMany(source => source.Lessons)
+            .Where(lesson => classes.Contains(lesson.ClassName)).Select(lesson => (lesson.Date, lesson.ClassName)).Distinct()
+            .Where(pair => SchoolDate.TryParse(pair.Date, out var day) && Blocks(day, pair.ClassName, classes)
+                .Any(block => block.Content is SpecialContent special && special.Kind == kind)).Select(pair => pair.Date);
 
     private bool Visible(string className, params string[] subjects) => international ||
         !subjects.Any(s => DisplayText.IsInternational(s) || internationalRule?.Invoke(s, className, null) == true);
@@ -301,6 +324,26 @@ public sealed partial class TimetableEngine(ScheduleData data, bool includesChan
             }).ToArray();
             return clocks.All(clock => clock is not null) ? new TimeRange(clocks[0]!.Start, clocks[^1]!.End) : null;
         }));
+    /// <summary>Fill free rows only after placing the day's lessons, so a borrowed clock cannot displace them.</summary>
+    public MinuteRange?[] PersonalPeriodTimes(DateOnly day, IReadOnlyList<DateOnly> days, IReadOnlyList<string> classes, int periodCount)
+    {
+        var periods = Enumerable.Range(1, periodCount).ToArray();
+        var times = periods.Select(period => MinuteRange.From(CommonPeriodTime(period, [day], classes))).ToArray();
+        var sources = Specials.Where(source => classes.Any(name => source.Applies(day, name))).ToArray();
+        foreach (var period in periods)
+        {
+            var row = period - 1;
+            if (times[row] is not null) continue;
+            var local = UniqueTime(sources.Select(source => source.PeriodTime(day, period))) ?? data.Times?.Time(day, period);
+            var fallback = ScheduleTimes.Normal.GetValueOrDefault(period);
+            var time = MinuteRange.From(local ?? fallback ?? CommonPeriodTime(period, days, classes));
+            if (time is null || times.Take(row).Any(before => before?.End > time.Value.Start)
+                || times.Skip(period).Any(after => after?.Start < time.Value.End)) continue;
+            times[row] = time;
+        }
+        return times;
+    }
+
     public TimeRange? CommonPeriodTime(int period, IReadOnlyList<DateOnly> days, IReadOnlyList<string> classes)
     {
         var times = new List<TimeRange?>();

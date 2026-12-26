@@ -102,6 +102,7 @@ public sealed partial class AppViewModel
         {
             if (CountdownStorage != CountdownStorageState.Ready) return false;
             var next = edit(Countdown);
+            using var waiting = await WaitForOfflineWriteAsync();
             await _countdownStore.SaveAsync(next);
             Countdown = next; CountdownMessage = null;
         }

@@ -179,8 +179,15 @@ public sealed partial class MainWindow
             }
             actions.Children.Add(Button(Tr("削除"), async () =>
             {
+                var visit = _pageVersion;
                 if (await Dialog(Tr("この予定を削除しますか？"), Text(card.Title), Tr("削除"), Tr("キャンセル")) != ContentDialogResult.Primary) return;
-                if (await _model.DeleteCountdownAsync(card.Id)) await OpenCountdownList();
+                var deleted = await _model.DeleteCountdownAsync(card.Id);
+                if (visit != _pageVersion || _page != "countdown.item" || _countdownItem != card.Id || _countdownNoticeTarget != target)
+                {
+                    if (!deleted) _model.ReportWriteFailure(Tr("予定を削除できませんでした"));
+                    return;
+                }
+                if (deleted) await OpenCountdownList();
                 else await Message(Tr("予定を削除できませんでした"), Tr("前の設定を保持しています。"));
             }, "countdown-delete"));
             Add(Card(actions));

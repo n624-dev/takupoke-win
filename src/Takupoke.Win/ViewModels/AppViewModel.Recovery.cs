@@ -66,7 +66,7 @@ public sealed partial class AppViewModel
         if (await _school.RecoverDamagedAsync(token))
         {
             // The reset ends this session; the new data is loaded by an operation of its own.
-            _refreshPause = RefreshPause.None; _pendingRefresh = true;
+            ResumeAfterReset();
             Status = Tr("破損した学校データを隔離して初期化しました。資料を選び直し、学校アカウントのデータを再取得してください。");
         }
         else { await ReloadAsync(token); Status = Tr("保存した学校データを読み込めました。"); }

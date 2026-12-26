@@ -170,15 +170,19 @@ public static partial class PdfScheduleParser
         }
         if (Column(periods[0].Cx) is not { } first || Column(periods[^1].Cx) is not { } last) return classCell.Top;
         var grid = new PdfGrid(page);
+        static bool HeadingRun(Run run) => Regex.IsMatch(run.Text, @"\A[1-8]コマ(?:目)?(?:\([^\r\n]*\))?\z");
         foreach (var bottom in page.Lines.Where(l => l.Horizontal && l.X1 - 0.8 <= first.Left && last.Right <= l.X2 + 0.8
             && classCell.Top + 0.3 < l.Y1 && l.Y1 < firstClass.Box.Top).Select(l => l.Y1).Distinct().Order())
         {
             token.ThrowIfCancellationRequested();
             var days = Runs(grid.Glyphs(new(first.Left, classCell.Top, last.Right, bottom)))
-                .Where(run => Regex.IsMatch(run.Text, @"\A[1-8]コマ(?:目)?(?:\([^\r\n]*\))?\z"))
+                .Where(HeadingRun)
                 .Select(run => Enumerable.Range(0, periods.Count).MinBy(index => Math.Abs(periods[index].Cx - run.Cx)) / 8).Distinct().Count();
             if (days > 1) return bottom;
         }
+        // A heading without a proven lower edge cannot be interpreted as a lesson.
+        if (Runs(grid.Glyphs(new(first.Left, classCell.Top, last.Right, firstClass.Box.Top))).Any(HeadingRun))
+            throw new PdfParseException("P14", 1);
         return classCell.Top;
     }
 
@@ -199,6 +203,19 @@ public static partial class PdfScheduleParser
             foreach (var rule in rules.Where(l => Math.Abs(l.Y1 - y) <= 0.5).OrderBy(l => l.X1))
                 if (rule.X1 <= reached + 2) reached = Math.Max(reached, rule.X2);
             return reached >= periods[^1].Cx;
+        }
+        // A short rule above the first label may cut through only part of the first class.
+        // Look below the period headings, including borders drawn separately from the class column.
+        var first = rows[0];
+        var header = periods.Max(g => g.Y + g.Height);
+        if (first.Top < header || !EndsRow(first.Top))
+        {
+            var limit = first.Top < header ? classes[0].Box.Top : first.Top;
+            var top = rules.Where(l => l.X1 <= periods[0].Cx && periods[0].Cx <= l.X2 && header <= l.Y1 && l.Y1 < limit)
+                .Select(l => l.Y1).Distinct().OrderDescending().FirstOrDefault(EndsRow);
+            if (top > 0) rows[0] = first with { Top = top };
+            else if (first.Top < header || page.Glyphs.Any(g => header < g.Cy && g.Cy < first.Top && first.Right < g.Cx))
+                throw new PdfParseException("P14", 1);
         }
         for (var index = 0; index < rows.Length - 1; index++)
         {
@@ -232,9 +249,9 @@ public static partial class PdfScheduleParser
         var classRuns = left.Where(run => run.Cx >= gradeMax && Regex.IsMatch(run.Text, "^(?:[1-3]|CN|ES|IT)$")).OrderBy(run => run.Cy).ToArray();
         if (grades.Length != 6 || classRuns.Length != 17) throw new PdfParseException("P14", 1);
         var classes = new HashSet<string>(); var lessons = new List<SpecialLesson>(); var grid = new PdfGrid(page);
-        var contentTop = ReturnContentTop(page, classRuns[0], grid.Box(classRuns[0].Cx, classRuns[0].Cy), periods, token);
         var owners = ReturnGrades(grades, classRuns, page) ?? throw new PdfParseException("P15", 1);
         var rows = ReturnRows(page, grid, classRuns, periods);
+        var contentTop = ReturnContentTop(page, classRuns[0], rows[0], periods, token);
         foreach (var (run, grade, row) in classRuns.Zip(owners, rows))
         {
             var name = grade.Text == "AI" ? "AI_" + run.Text : grade.Text + "_" + run.Text;

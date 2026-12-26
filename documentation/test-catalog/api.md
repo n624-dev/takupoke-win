@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`a13a699cd556a81ed99f1e23286932d5fc56e654e7821a359c92d8424e4490c9`
+`a5e3f624d1f5a5842508429d880a2714a9886f9c7a8f8ddabf6fdd3a269f0e23`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -94,6 +94,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs)
 
+- `SpecialNoticeSkipsHiddenWeeks`
 - `ANoticeThatStartsTheAppOpensItsWeekOnceTheSavedDataIsLoaded`
 - `RemovingAnOptionalMaterialDeletesItsSavedDataAndNoticeButNotTheFile`
 - `APastSchoolYearIsCheckedOnlyOnRequest`

@@ -204,18 +204,20 @@ public sealed partial class MainWindow
         Add(AccentButton(_setupStep == 2 ? Tr("はじめる") : Tr("次へ"), async () =>
         {
             if (_setupStep < 2) { _setupStep++; Render(); return; }
+            var visit = _pageVersion;
             if (!_model.Preferences.NotificationsSetupCompleted)
             {
                 var allow = await Dialog(Tr("更新の通知"), Text(Tr("選択中クラスの時間割変更と試験・返却PDFの更新を通知します。種類別に設定から変更できます。")), Tr("通知を有効にする"), Tr("今は有効にしない"));
                 await _model.SavePreferencesAsync(current => current with { NotificationsSetupCompleted = true, NotifyChanges = allow == ContentDialogResult.Primary, NotifySpecials = allow == ContentDialogResult.Primary });
             }
-            await FinishSetup();
+            await FinishSetup(visit);
         }, "setup-next"));
-        Add(Button(Tr("あとで設定"), FinishSetup, "setup-later"));
+        Add(Button(Tr("あとで設定"), () => FinishSetup(_pageVersion), "setup-later"));
     }
-    private async Task FinishSetup()
+    private async Task FinishSetup(long visit)
     {
         await _model.SavePreferencesAsync(current => current with { SetupCompleted = true });
+        if (visit != _pageVersion || _page != "setup") return;
         _page = "home"; Navigation.SelectedItem = Navigation.MenuItems[0]; Render();
     }
     private void BuildHelp()

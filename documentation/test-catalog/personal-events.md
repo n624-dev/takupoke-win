@@ -1,7 +1,7 @@
 # 個人予定・カレンダーの読み取り・重ね表示
 
 対応関係・宣言名・実行方法のSHA-256：
-`639774e2e5f5e767e27b022c9f47d21336d05f76c97b4eb29f7903f8b8ccdb42`
+`11f7657d2962f4e071252ebd1ea9da141685519976b034b09ab355917ad6262e`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -47,6 +47,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.PersonalEvents.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.PersonalEvents.cs)
 
+- `DisablingCalendarsPublishesEmptyWeekBeforeDeletingFiles`
 - `PersonalEventsStartOffAndAreStoredEncryptedAcrossRestarts`
 - `UpdatesAreConditionalAndNotRepeatedTooSoon`
 - `ACalendarThatCannotBeReadIsNotRegistered`

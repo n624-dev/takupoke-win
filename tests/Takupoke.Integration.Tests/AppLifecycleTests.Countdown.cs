@@ -41,16 +41,24 @@ public sealed partial class AppLifecycleTests
         }
         public string[] Fires(bool? isPrivate = null) => WindowsCountdownScheduler.Reserved.Values.Where(n => isPrivate is null || n.IsPrivate == isPrivate)
             .Select(n => n.FireAt.ToOffset(TimeSpan.FromHours(9)).ToString("yyyy-MM-dd HH:mm")).Order().ToArray();
-        public async Task SeedClassExam(string subject = "架空科目A")
+        public async Task SeedClassExam(string subject = "架空科目A", MaterialKind kind = MaterialKind.Exam, bool earlierInternational = false)
         {
             await App.Preferences();
             await using var store = new SchoolDataStore(App.Root, App.Protector, Clock);
             var lease = await store.BeginAsync(); var bytes = System.Text.Encoding.UTF8.GetBytes("%PDF-fictional-" + subject); var digest = NotificationDiff.Digest(bytes);
-            var source = new SourceRecord(Guid.NewGuid().ToString("N"), MaterialKind.Exam, Path.Combine(App.Root, "fictional.pdf"), "fictional-identity", "fictional.pdf", digest, bytes.Length, Clock.Now, Clock.Now, Clock.Now);
+            var source = new SourceRecord(Guid.NewGuid().ToString("N"), kind, Path.Combine(App.Root, "fictional.pdf"), "fictional-identity", "fictional.pdf", digest, bytes.Length, Clock.Now, Clock.Now, Clock.Now);
             await store.SaveOriginalAsync(lease, source, bytes);
             var times = new Dictionary<int, TimeRange> { [1] = new("09:00", "09:45") };
-            await store.SaveAnalysisAsync(lease, new(source.Id, MaterialKind.Exam, MaterialCoordinator.ParserVersion(MaterialKind.Exam), digest, source.OriginalName, Clock.Now, 2032,
-                Special: new(MaterialKind.Exam, 2032, ["2032-04-21"], ["3_IT"], times, [new("2032-04-21", "3_IT", 1, 1, 1, times[1], [subject], 1)], Scopes: [new(1, ["3_IT"], ["2032-04-21"])])));
+            var dates = earlierInternational ? new[] { "2032-04-14", "2032-04-21" } : ["2032-04-21"];
+            var lessons = dates.Select(date => new SpecialLesson(date, "3_IT", 1, 1, 1, times[1], [date == dates[^1] ? subject : "留架空科目B"], 1)).ToArray();
+            string[] classes = ["3_IT"];
+            if (kind == MaterialKind.ExamReturn)
+            {
+                classes = ["1_1", "1_2", "1_3", "2_CN", "2_ES", "2_IT", "3_CN", "3_ES", "3_IT", "4_CN", "4_ES", "4_IT", "5_CN", "5_ES", "5_IT", "AI_1", "AI_2"];
+                dates = [.. dates, "2032-04-22", "2032-04-23", "2032-04-26"];
+            }
+            await store.SaveAnalysisAsync(lease, new(source.Id, kind, MaterialCoordinator.ParserVersion(kind), digest, source.OriginalName, Clock.Now, 2032,
+                Special: new(kind, 2032, dates, classes, times, lessons, kind == MaterialKind.ExamReturn ? dates[0] : null, [new(1, classes, dates)])));
         }
         public async ValueTask DisposeAsync() { await App.DisposeAsync(); Handler.Dispose(); WindowsCountdownScheduler.Reset(); }
     }

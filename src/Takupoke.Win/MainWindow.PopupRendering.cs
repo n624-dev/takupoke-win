@@ -130,6 +130,11 @@ public sealed partial class MainWindow
             foreach (var close in _activePopups.Values.ToArray()) close();
             _activePopups.Clear(); _popupRenderPending = false;
             // Privacy clearing cannot wait for a popup/dialog close animation.
+            _linkQuery = ""; _recoveryClass = null;
+            _timetableScroller = null; _timetableScrollPosition = null; _timetableScrollKey = "";
+            _operationControls.Clear(); _preferenceControls.Clear();
+            _formRefresh = null; _formPage = null;
+            if (_countdownOrigin?.Key.IsPrivate == true) { _countdownOrigin = null; _countdownTargetChanged = true; }
             PageContent.Children.Clear(); _renderedPage = null;
         }
         finally { _clearingPrivatePopups = false; }

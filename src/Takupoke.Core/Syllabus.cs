@@ -32,7 +32,10 @@ public sealed record SyllabusData(int SchemaVersion, int SchoolId, IReadOnlyList
     }
 }
 
-public sealed record SyllabusCandidate(string Name, Uri Url);
+public sealed record SyllabusCandidate(string Name, Uri Url)
+{
+    public string Label { get; init; } = Name;
+}
 /// <summary>Where 「シラバスを開く」 goes for one lesson.</summary>
 public abstract record SyllabusDestination
 {
@@ -78,9 +81,26 @@ public static class SyllabusLookup
         var grade = Grade(className);
         var inGrade = subjects.Where(item => grade is null || item.Grades.Contains(grade.Value)).ToArray();
         SyllabusSubject[] Named(IEnumerable<SyllabusSubject> source, string key) => source.Where(item => MappingRules.Comparable(item.Name) == key).ToArray();
-        SyllabusCandidate[] Open(IEnumerable<SyllabusSubject> found) => found.Select(item => new SyllabusCandidate(item.Name,
-            new($"{Pages}PublicSyllabus?school_id={school}&department_id={departmentId}&{item.LinkParameter}={item.SubjectCode}&year={item.LinkYear}&lang=ja")))
-            .DistinctBy(item => item.Url.AbsoluteUri).ToArray();
+        SyllabusCandidate[] Open(IEnumerable<SyllabusSubject> found)
+        {
+            var items = found.DistinctBy(item => (item.LinkParameter, item.SubjectCode, item.LinkYear)).ToArray();
+            var names = items.CountBy(item => item.Name).ToDictionary();
+            string Grades(SyllabusSubject item) => string.Join(Tr("・"), item.Grades.Select(value => Trf($"{value}年")));
+            var grades = items.CountBy(item => (item.Name, Grades(item))).ToDictionary();
+            var years = items.CountBy(item => (item.Name, Grades(item), item.LinkYear)).ToDictionary();
+            string Label(SyllabusSubject item)
+            {
+                if (names[item.Name] == 1) return item.Name;
+                var grade = Grades(item);
+                var parts = new List<string> { grade };
+                if (grades[(item.Name, grade)] > 1) parts.Add(Trf($"{item.LinkYear}年度"));
+                if (years[(item.Name, grade, item.LinkYear)] > 1) parts.Add(item.SubjectCode);
+                return Trf($"{item.Name}（{string.Join(Tr("、"), parts)}）");
+            }
+            return items.Select(item => new SyllabusCandidate(item.Name,
+                new($"{Pages}PublicSyllabus?school_id={school}&department_id={departmentId}&{item.LinkParameter}={item.SubjectCode}&year={item.LinkYear}&lang=ja"))
+                { Label = Label(item) }).ToArray();
+        }
         SyllabusDestination? Answer(SyllabusCandidate[] found) => found.Length switch
         { 0 => null, 1 => new SyllabusDestination.Subject(found[0].Url), _ => new SyllabusDestination.Candidates(found) };
         if (Answer(Open(Named(inGrade, name) is { Length: > 0 } exact ? exact : Named(subjects, name))) is { } direct) return direct;

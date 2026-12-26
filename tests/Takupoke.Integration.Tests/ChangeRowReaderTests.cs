@@ -10,6 +10,24 @@ public sealed class ChangeRowReaderTests
 {
     private static readonly XNamespace Ns = FictionalChangeWorkbook.Namespace;
 
+    [Theory]
+    [InlineData(ChangeGroupAction.Undo)]
+    [InlineData(ChangeGroupAction.Value)]
+    public void BulkEditWaitsForCurrentCheckAndPreservesNewerCorrections(ChangeGroupAction action)
+    {
+        var draft = new ChangeEditorDraft(XlsxChangeReader.ReadEditable(FictionalChangeWorkbook.WithWeekdayTail()), 2032);
+        foreach (var row in new[] { 2, 3, 5 }) draft.SetValue(row, 0, "2");
+        var group = Assert.Single(Verify(draft).SavedGroups, item => item.SavedValue == "2");
+        draft.SetValue(3, 0, "3");
+        draft.Apply(group, action, group.Rows, "4");
+        Assert.Equal("3", draft.FieldText(3, 0)); Assert.Equal("2", draft.FieldText(2, 0));
+        Assert.Empty(draft.ActiveRows(group));
+        Verify(draft); Assert.True(draft.ActiveRows(group).SetEquals([2, 5]));
+        draft.Apply(group, action, group.Rows, "4");
+        Assert.Equal("3", draft.FieldText(3, 0));
+        Assert.Equal(action == ChangeGroupAction.Undo ? null : "4", draft.Edit(2).Values.GetValueOrDefault(0));
+    }
+
     [Fact]
     public void IdenticalWeekdayTailIsOneGroupAndEveryRowNeedsItsOwnDecision()
     {
@@ -22,7 +40,7 @@ public sealed class ChangeRowReaderTests
         Assert.Equal(Enumerable.Range(200, 101), groups[2].Rows); Assert.Equal("200〜300行目", ChangeIssueGroup.DescribeRanges(groups[2].Rows));
         Assert.Equal(103, draft.PendingRows.Count); Assert.False(draft.CanApply);
 
-        draft.SetExcluded(3, true); draft.Apply(groups[1], ChangeGroupAction.Exclude, [4]);
+        draft.SetExcluded(3, true); Verify(draft); draft.Apply(groups[1], ChangeGroupAction.Exclude, [4]); Verify(draft);
         draft.Apply(groups[2], ChangeGroupAction.Exclude, Enumerable.Range(200, 100));
         Assert.Equal([300], Verify(draft).Groups.Single().Rows); Assert.False(draft.CanApply);
         Assert.Equal(ChangeErrorCode.WeekdayOnly, Assert.Throws<ChangeParseException>(() => view.Table.Resolve(draft.Edits, 2032)).Code);

@@ -1,7 +1,7 @@
 # 時間割変更・曜日・行除外・原文保持
 
 対応関係・宣言名・実行方法のSHA-256：
-`350ba2be452484383f976963a83fccde273ddd8e28db05ed5ad8dcddb50ea2ac`
+`e78efb9ed71ae88aa03278ed98aad89d85d65c3de4c1b14514ee38075efff8fb`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -65,6 +65,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/ChangeRowReaderTests.cs](../../tests/Takupoke.Integration.Tests/ChangeRowReaderTests.cs)
 
+- `BulkEditWaitsForCurrentCheckAndPreservesNewerCorrections`
 - `IdenticalWeekdayTailIsOneGroupAndEveryRowNeedsItsOwnDecision`
 - `RowRangesListEachRowOnce`
 - `CorrectedValuesReplaceTheWrittenOnesOnlyInTheResult`

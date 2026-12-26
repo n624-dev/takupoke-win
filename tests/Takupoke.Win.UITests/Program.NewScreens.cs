@@ -23,6 +23,7 @@ internal static partial class Program
             Start(executable);
             CheckDisplayOrder();
             CheckCountdown(executable);
+            CheckNavigationDuringWrites(root);
             CheckPersonalCalendar(executable, root);
             CheckSyllabusAndDataSelection();
             CheckStatusDetails();
@@ -132,6 +133,49 @@ internal static partial class Program
         Wait(() => Find("page-countdown") is not null && Find("countdown-list-card-0") is null, "deleting removes the countdown");
     }
 
+    private static void EnterOnce(string id, string value)
+    {
+        var box = WaitElement(id);
+        Require(box.Current.IsEnabled, id + " accepts input");
+        ((ValuePattern)box.GetCurrentPattern(ValuePattern.Pattern)).SetValue(value);
+        Wait(() => ((ValuePattern)WaitElement(id).GetCurrentPattern(ValuePattern.Pattern)).Current.Value == value, "the field shows " + value);
+    }
+
+    private static void DuringWrite(string root, Action start, Action whileWaiting)
+    {
+        var hold = Path.Combine(root, "hold-write");
+        File.WriteAllText(hold, "");
+        try
+        {
+            start();
+            Wait(() => File.Exists(hold + ".waiting"), "the app reached the real write");
+            whileWaiting();
+            Require(File.Exists(hold + ".waiting"), "the edit lock remained held throughout the interaction");
+        }
+        finally { File.Delete(hold); }
+        Wait(() => !File.Exists(hold + ".waiting"), "the write finished");
+    }
+
+    private static void CheckNavigationDuringWrites(string root)
+    {
+        const string saved = "架空予定A", draft = "架空予定B";
+        Invoke("countdown-add-manual"); EnterOnce("countdown-name", saved);
+        DuringWrite(root, () => Invoke("countdown-save"), () =>
+        {
+            Invoke("countdown-cancel"); Invoke("countdown-add-manual"); EnterOnce("countdown-name", draft);
+        });
+        Require(Find("page-countdown-edit") is not null
+            && ((ValuePattern)WaitElement("countdown-name").GetCurrentPattern(ValuePattern.Pattern)).Current.Value == draft,
+            "finishing the earlier save leaves the newer draft open");
+        Invoke("countdown-cancel");
+        Wait(() => Find("countdown-list-card-0")?.Current.Name.Contains(saved) == true, "the first countdown was saved");
+        Invoke("countdown-list-card-0");
+        DuringWrite(root, () => { Invoke("countdown-delete"); Confirm(); }, () => Navigate("home"));
+        Require(Find("page-home") is not null, "deletion leaves Home open");
+        OpenSetting("countdown");
+        Require(Find("countdown-list-card-0") is null, "the deletion still completed");
+    }
+
     private static void CheckPersonalCalendar(string executable, string root)
     {
         // Every day has one event for the whole day and one exactly as long as the first period.
@@ -167,6 +211,12 @@ internal static partial class Program
         OpenSetting("personal"); RemovePersonalCalendar(capture: true);
         Require(File.Exists(path), "Removing the calendar keeps the user's own file.");
         Navigate("home"); Require(!Shows("今日の個人予定"), "A removed calendar leaves no event behind.");
+        OpenSetting("personal"); PickFile("personal-add-file", path);
+        InvokeFirst(() => Identified("personal-calendar-"), "the re-added calendar");
+        DuringWrite(root, () => { Invoke("personal-remove"); Confirm(); }, () => Navigate("home"));
+        Require(Find("page-home") is not null, "calendar removal leaves Home open");
+        OpenSetting("personal");
+        Require(Identified("personal-calendar-").Length == 0, "the removal still completed");
     }
 
     private static void RemovePersonalCalendar(bool capture)

@@ -13,7 +13,7 @@ internal static partial class Program
     private static void CheckChangeCorrections(string executable, string root)
     {
         Stop();
-        PrepareChangeRowsAsync(root).GetAwaiter().GetResult();
+        var workbook = PrepareChangeRowsAsync(root).GetAwaiter().GetResult();
         Start(executable);
         OpenChangeDetails();
         OpenChangeEditor();
@@ -28,7 +28,11 @@ internal static partial class Program
         OpenChangeEditor();
         Wait(() => WaitElement("change-pending-row-count").Current.Name.Contains("103行"), "Discarded choices are not silently restored.");
         ExcludeRow(MismatchGroup, 3);
+        var layout = WaitElement("change-layout");
+        ((ExpandCollapsePattern)layout.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        InvokeVisible("change-use-header-row");
         ExcludeRow(SingleGroup, 4);
+        Require(WaitElement("change-edited-rows").Current.Name.Contains("2行"), "Keeping the same header preserves both exclusions.");
         OpenGroup(TailGroup);
         Select("change-select-all");
         Require(Checked(WaitElement("change-select-row-200")), "Selecting all marks the listed rows.");
@@ -37,7 +41,13 @@ internal static partial class Program
         Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(), "Entering corrections alone does not save an analysis.");
         Invoke(ByName("反映する"));
         Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(), "The last question appears before anything is saved.");
-        Invoke(ByName("この内容で反映する"));
+        DuringWrite(root, () => Invoke(ByName("この内容で反映する")), () =>
+        {
+            Wait(() => Shows("修正を保存しています。"), "the correction page reports the write in progress");
+            Require(Find("change-editor-back") is null && !ByName("この内容で反映する").Current.IsEnabled,
+                "the user cannot return to editing or submit again during the write");
+            Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(), "the delayed write has not yet replaced the analysis");
+        });
         Wait(() => Find("change-skipped-count")?.Current.Name.Contains("103行を除外中") == true, "The material details show the number of excluded rows.");
         Require(ReadChangeStateAsync(root).GetAwaiter().GetResult(), "The corrections were saved together with a result of only A and C.");
 
@@ -46,9 +56,29 @@ internal static partial class Program
         OpenChangeDetails();
         Wait(() => Find("change-skipped-count")?.Current.Name.Contains("103行を除外中（3〜4行目、200〜300行目）") == true, "The corrections survive a restart.");
         Require(ReadChangeStateAsync(root).GetAwaiter().GetResult(), "Restart keeps the saved result and its corrections.");
+
+        Invoke("edit-changes");
+        Wait(() => Find("change-edited-rows") is not null && ByName("反映する").Current.IsEnabled, "the saved corrections are verified");
+        InvokeVisible("change-all-rows"); InvokeVisible("change-editor-row-2");
+        var field = "change-editor-field-6";
+        EnterOnce(field, "架空科目D");
+        Wait(() => ByName("反映する").Current.IsEnabled, "the replacement can be applied");
+        Invoke(ByName("反映する"));
+        try
+        {
+            DuringWrite(root, () => Invoke(ByName("この内容で反映する")), () => File.Move(workbook, workbook + ".away"));
+            WaitElement("change-review-operation-warning");
+            Require(Shows("2行目") && IsEnabled(field)
+                && ((ValuePattern)WaitElement(field).GetCurrentPattern(ValuePattern.Pattern)).Current.Value == "架空科目D",
+                "a missing original returns to the same editable row with the unsaved value");
+            EnterOnce(field, "架空科目E");
+            Invoke(ByName("閉じる")); Invoke("change-discard");
+            Wait(() => Find("change-discard") is null, "the failed save can be discarded");
+        }
+        finally { if (File.Exists(workbook + ".away")) File.Move(workbook + ".away", workbook); }
     }
 
-    private static async Task PrepareChangeRowsAsync(string root)
+    private static async Task<string> PrepareChangeRowsAsync(string root)
     {
         var preferences = new PreferencesStore(root);
         await preferences.SaveAsync((await preferences.LoadAsync()) with { DefaultSchoolYear = "2032" });
@@ -62,6 +92,7 @@ internal static partial class Program
         await File.WriteAllBytesAsync(path, FictionalChangeWorkbook.WithWeekdayTail());
         Require(!(await coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed,
             "The updated invalid file retains the previous valid result.");
+        return path;
     }
 
     private static async Task<bool> ReadChangeStateAsync(string root)

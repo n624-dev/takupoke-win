@@ -88,6 +88,45 @@ public sealed partial class AppLifecycleTests
         public override long TimestampFrequency => 1;
         public override long GetTimestamp() => Seconds;
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HalfYearTickUpdatesOnlyUnreachableWeeks(bool overlap)
+    {
+        await using var fixture = new Fixture(); await fixture.Preferences();
+        var clock = new HomeClockProvider(); var model = fixture.Create(clock: clock); await model.InitializeLocalAsync();
+        var timer = Assert.Single(fixture.Dispatcher.Timers); var anchor = model.NavigationAnchor;
+        var selected = overlap ? new DateOnly(2032, 10, 1).Monday() : anchor.Monday();
+        model.OpenWeek(selected); clock.Now = clock.Now.AddDays(1); timer.Fire();
+        Assert.Equal(anchor, model.NavigationAnchor); Assert.Equal(selected, model.WeekStart);
+        clock.Now = DateTimeOffset.Parse("2032-10-11T08:00:00+09:00"); timer.Fire();
+        await Observe(model, () => !model.Busy && model.Materials.Count == 4);
+        Assert.Equal(model.Today, model.NavigationAnchor);
+        Assert.Equal(overlap ? selected : model.Today.Monday(), model.WeekStart);
+        Assert.False(model.AutomaticRefreshPaused);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetentionPauseRechecksWithoutActivationAndRespectsUserStop(bool stopped)
+    {
+        await using var fixture = new Fixture(); await fixture.Preferences();
+        var clock = new HomeClockProvider(); var model = fixture.Create(clock: clock); await model.InitializeLocalAsync();
+        var timer = Assert.Single(fixture.Dispatcher.Timers);
+        var path = Path.Combine(fixture.Root, "school-data-period.json"); var marker = await File.ReadAllBytesAsync(path);
+        File.Delete(path); Directory.CreateDirectory(path); await model.RefreshAsync();
+        Assert.True(model.AutomaticRefreshPaused); Assert.False(model.RetentionRecoveryNeeded); Assert.Empty(model.Materials);
+        if (stopped) model.SuspendAutomaticRefresh();
+        var epoch = model.PrivateEpoch; timer.Fire(); Assert.Equal(epoch, model.PrivateEpoch);
+        clock.Now = clock.Now.AddMinutes(1); timer.Fire(); await Observe(model, () => !model.Busy);
+        Assert.True(model.PrivateEpoch > epoch); Assert.True(model.AutomaticRefreshPaused);
+        Directory.Delete(path); await File.WriteAllBytesAsync(path, marker); clock.Now = clock.Now.AddMinutes(1); timer.Fire();
+        await Observe(model, () => !model.Busy);
+        Assert.Equal(4, model.Materials.Count); Assert.False(model.RetentionRecoveryNeeded);
+        Assert.Equal(stopped, model.AutomaticRefreshPaused);
+    }
+
     private sealed class HomeClockProvider : TimeProvider
     {
         public DateTimeOffset Now = DateTimeOffset.Parse("2032-04-05T08:00:00+09:00");

@@ -14,7 +14,9 @@ namespace Takupoke.Win;
 public sealed partial class MainWindow : Window
 {
     private readonly AppViewModel _model;
-    private string _page = "home";
+    // A visit ends even when the user later returns to the same page and item.
+    private long _pageVersion;
+    private string _page { get; set { if (field != value) _pageVersion++; field = value; } } = "home";
     private string? _renderedPage;
     private object? _dialogOwner;
     private bool _dialogOpen => _dialogOwner != null;

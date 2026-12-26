@@ -93,7 +93,7 @@ public sealed class ChangeEditorDraft
     /// <summary>The rows of an opened group that still belong to it.</summary>
     public IReadOnlySet<int> ActiveRows(ChangeIssueGroup group)
     {
-        if (Verification is not { } verification) return new HashSet<int>();
+        if (!Verified || Verification is not { } verification) return new HashSet<int>();
         if (group.Saved is not null)
             return verification.SavedGroups.Where(live => live.Saved == group.Saved && live.Column == group.Column && live.SavedValue == group.SavedValue)
                 .SelectMany(live => live.Rows).Intersect(group.Rows).Except(_conflicts).ToHashSet();

@@ -42,6 +42,44 @@ public sealed class NotificationCoordinatorTests : IAsyncLifetime
     public Task InitializeAsync() => Task.CompletedTask;
     public Task DisposeAsync() { _protector.Dispose(); if (Directory.Exists(_root)) Directory.Delete(_root, true); return Task.CompletedTask; }
 
+    [Fact]
+    public async Task DifferentWithdrawalsAndReissuedPdfsGetFreshWindowsTags()
+    {
+        await using var store = new SchoolDataStore(_root, _protector);
+        var sink = new Sink(); var coordinator = new NotificationCoordinator(store, sink);
+        foreach (var edition in new[] { "A", "", "B", "" })
+        {
+            var pdf = NotificationDiff.Digest(edition);
+            await coordinator.CheckAsync(edition == "" ? new(Changes: []) : Changes("架空科目" + edition),
+                new Dictionary<MaterialKind, string> { [MaterialKind.Exam] = pdf, [MaterialKind.ExamReturn] = pdf }, Preferences, Today);
+        }
+        foreach (var kind in new[] { "changes", "exam", "examReturn" })
+            Assert.Equal(3, sink.Delivered.Count(item => item.Kind == kind));
+    }
+
+    [Fact]
+    public async Task NewDeliveryTagsSurviveAnInterruptionBeforeAcknowledgement()
+    {
+        var sink = new Sink();
+        var files = new Dictionary<MaterialKind, string> { [MaterialKind.Exam] = "first", [MaterialKind.ExamReturn] = "first" };
+        await using (var store = new SchoolDataStore(_root, _protector))
+        {
+            var coordinator = new NotificationCoordinator(store, sink);
+            await coordinator.CheckAsync(Changes("架空科目A"), files, Preferences, Today);
+            files[MaterialKind.Exam] = files[MaterialKind.ExamReturn] = "second";
+            sink.AfterAccepted = () => throw new IOException("fictional interruption");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.CheckAsync(new(Changes: []), files, Preferences, Today));
+            var pending = (await store.ReadAsync<NotificationBaseline>(await store.BeginAsync(), "notifications"))!.Pending!;
+            Assert.Equal(3, pending.Count);
+            Assert.All(pending, pair => Assert.Contains((pair.Key, pair.Value.Fingerprint), sink.Delivered));
+        }
+        sink.AfterAccepted = null;
+        await using var reopened = new SchoolDataStore(_root, _protector);
+        await new NotificationCoordinator(reopened, sink).CheckAsync(new(Changes: []), files, Preferences, Today);
+        Assert.Equal(3, sink.Attempts);
+        Assert.Empty((await reopened.ReadAsync<NotificationBaseline>(await reopened.BeginAsync(), "notifications"))!.Pending!);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

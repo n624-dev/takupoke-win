@@ -8,6 +8,18 @@ namespace Takupoke.Integration.Tests;
 
 public sealed partial class AppLifecycleTests
 {
+    [Theory]
+    [InlineData(MaterialKind.Exam, "exam")]
+    [InlineData(MaterialKind.ExamReturn, "examReturn")]
+    public async Task SpecialNoticeSkipsHiddenWeeks(MaterialKind kind, string key)
+    {
+        await using var f = new CountdownFixture(); await f.SeedClassExam(kind: kind, earlierInternational: true); await f.Start();
+        var notice = ScheduleNotice.Create(key, new('d', 64), null);
+        f.Model.OpenNotice(notice); Assert.Equal(new DateOnly(2032, 4, 19), f.Model.WeekStart);
+        await f.Model.SavePreferencesAsync(p => p with { International = true });
+        f.Model.OpenNotice(notice); Assert.Equal(new DateOnly(2032, 4, 12), f.Model.WeekStart);
+    }
+
     [Fact]
     public async Task ANoticeThatStartsTheAppOpensItsWeekOnceTheSavedDataIsLoaded()
     {

@@ -54,11 +54,11 @@ public sealed partial class MainWindow
             Open(OverviewPage); Verify();
         });
 
-        private void Open(Func<UIElement> page) { if (_pages.Count == 0 || _pages.Peek() != page) _pages.Push(page); Render(top: true); }
-        private void Back() { if (_pages.Count > 1) _pages.Pop(); Render(top: true); }
+        private void Open(Func<UIElement> page) { if (_saving) return; if (_pages.Count == 0 || _pages.Peek() != page) _pages.Push(page); Render(top: true); }
+        private void Back() { if (_saving) return; if (_pages.Count > 1) _pages.Pop(); Render(top: true); }
         private void Render(bool top = false)
         {
-            if (!Available || _pages.Count == 0) return;
+            if (!Available || _saving || _pages.Count == 0) return;
             _verified = null; _confirming = _pages.Peek() == ConfirmPage;
             var page = _pages.Peek()(); var content = Panel();
             if (_pages.Count > 1) content.Children.Add(Link(Tr("戻る"), () => Back(), "change-editor-back"));
@@ -200,7 +200,8 @@ public sealed partial class MainWindow
             }
             if (_draft.RequiresLayoutConfirmation)
                 content.Children.Add(Link(Tr("このシートと見出しを使う"), () => { _draft.ConfirmLayout(); Render(); Verify(); }, "change-confirm-layout"));
-            var section = Fold(Tr("シート・見出しの設定"), content); section.IsExpanded = _layoutOpen || _draft.RequiresLayoutConfirmation;
+            var section = Fold(Tr("シート・見出しの設定"), content); AutomationProperties.SetAutomationId(section, "change-layout");
+            section.IsExpanded = _layoutOpen || _draft.RequiresLayoutConfirmation;
             section.Expanding += (_, _) => _layoutOpen = true; section.Collapsed += (_, _) => _layoutOpen = false;
             // Column names are typed here: the check only refreshes the page once no field of it is in use.
             _verified = () => { if (!HasInputFocus(content)) Render(); };
@@ -221,8 +222,13 @@ public sealed partial class MainWindow
         {
             try
             {
+                if (sheet == _draft.Table.Sheet && headerRow == _draft.Layout.HeaderRow)
+                {
+                    if (_draft.RequiresLayoutConfirmation) { _draft.ConfirmLayout(); Render(); Verify(); }
+                    return;
+                }
                 var session = await window._model.OpenChangeEditorAsync(sheet, headerRow);
-                if (!Available) return;
+                if (!Available || _saving) return;
                 _session = session; _draft = new(session.Review, session.SchoolYear); _failure = null; _layoutOpen = true;
             }
             catch (OperationCanceledException) { return; }
@@ -267,7 +273,8 @@ public sealed partial class MainWindow
             Open(Page);
             UIElement Page()
             {
-                var active = _draft.ActiveRows(group); selected.IntersectWith(active);
+                var verified = _draft.Verified; var active = _draft.ActiveRows(group);
+                if (verified) selected.IntersectWith(active);
                 var actions = new List<(Button Button, Func<bool> Enabled)>(); var checks = new Dictionary<int, CheckBox>();
                 var section = Panel(Text(ChangeIssueGroup.DescribeRanges(group.Rows)));
                 if (group.OffersPriorExclusion) section.Children.Add(Text(Tr("以前は除外されていました。")));
@@ -303,7 +310,7 @@ public sealed partial class MainWindow
                 }));
                 Update();
                 // The rows are listed again only when their state really changed, so that a finished check does not move what is being read.
-                _verified = () => { if (!_draft.ActiveRows(group).SetEquals(active)) Render(); };
+                _verified = () => { if (!verified || !_draft.ActiveRows(group).SetEquals(active)) Render(); };
                 return Panel(Heading(title), Card(section), Card(rows));
 
                 void Action(string label, ChangeGroupAction action, string id, Func<bool>? enabled = null)
@@ -311,7 +318,7 @@ public sealed partial class MainWindow
                     var button = Link(label, () => { _draft.Apply(group, action, selected, replacement); Back(); Verify(); }, id);
                     actions.Add((button, enabled ?? (() => true))); section.Children.Add(button);
                 }
-                void Update() { foreach (var (button, enabled) in actions) button.IsEnabled = selected.Count > 0 && enabled(); }
+                void Update() { foreach (var (button, enabled) in actions) button.IsEnabled = _draft.Verified && selected.Count > 0 && enabled(); }
             }
         }
         /// <summary>Listens to the state and not to clicks, so that a screen reader's own toggling counts too.</summary>
@@ -430,6 +437,7 @@ public sealed partial class MainWindow
             if (!Available || _saving || !_draft.CanApply) return;
             if (!_confirming) { _failure = null; Open(ConfirmPage); return; }
             _saving = true; UpdatePrimary();
+            _host.Child = Heading(Tr("修正を保存しています。"));
             try { _failure = await window._model.SaveChangeEditsAsync(_session, _draft.Reviewed, _draft.Edits.ToDictionary()); }
             finally { _saving = false; }
             if (_failure is null) { _leaving = true; _dialog?.Hide(); }
