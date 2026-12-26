@@ -138,7 +138,6 @@ internal static partial class Program
         Wait(() => Find("page-countdown") is not null && Find("countdown-list-card-0") is null, "deleting removes the countdown");
     }
 
-<<<<<<< HEAD
     private static void EnterOnce(string id, string value)
     {
         var box = WaitElement(id);
@@ -181,9 +180,8 @@ internal static partial class Program
         OpenSetting("countdown");
         Require(Find("countdown-list-card-0") is null, "the deletion still completed");
     }
-=======
+
     private static string PersonalCalendarPath(string root) => Path.Combine(root, "calendar-input", "fictional-personal.ics");
->>>>>>> claude/fullday-crash
 
     private static void CheckPersonalCalendar(string executable, string root)
     {
