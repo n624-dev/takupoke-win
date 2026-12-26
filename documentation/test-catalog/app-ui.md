@@ -1,7 +1,7 @@
 # WinUI画面・行選択・表示領域・実操作・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`c94fd49e784cfd069c1d2ee012b33171582272b4ce5cab7d67a3b11999eef58e`
+`50ef8447a5ac16154fe5b59ac1c1f021e1bf8350b7d2c676718d3908684f9192`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -149,6 +149,7 @@
 - `CheckSyllabusAndDataSelection`
 - `CheckStatusDetails`
 - `CheckWeekEvents`
+- `CheckPersonalEventColumns`
 - `CheckScrollingAcrossRedraws`
 - `CheckEnglish`
 - `CheckPdfRecovery`

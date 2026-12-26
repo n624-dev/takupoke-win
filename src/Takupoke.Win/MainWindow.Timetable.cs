@@ -170,7 +170,7 @@ public sealed partial class MainWindow
         void AddOpening() => grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
         var secondary = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
         var personalDays = PersonalGridDays(days, classes, periodCount, layouts); var personalLayers = new List<Canvas>();
-        var nestedRows = new List<Grid>(); var lessonCards = new List<(Button Button, Grid Cells, double Share)>();
+        var lessonGrids = new List<Grid>(); var lessonCards = new List<(Button Button, Grid Cells, double Share)>();
         var fullDayCards = new List<Border>();
         var timeLabels = new List<Border>();
         for (var period = 1; period <= periodCount; period++)
@@ -196,6 +196,16 @@ public sealed partial class MainWindow
         if (!allNoClass)
         {
             var periods = CenteredText(Tr("時限"), 12, bold: true); periods.Margin = new Thickness(0, 6, 0, 0); periods.VerticalAlignment = VerticalAlignment.Top; grid.Children.Add(periods);
+        }
+        void AddDayContent(FrameworkElement content, int column)
+        {
+            // Every day has a layer above its lessons or full-day card. Clicks beside the boxes pass through.
+            var layer = new Canvas { HorizontalAlignment = HorizontalAlignment.Stretch };
+            personalLayers.Add(layer);
+            foreach (var element in new FrameworkElement[] { content, layer })
+            {
+                Grid.SetColumn(element, column); Grid.SetRow(element, 1); Grid.SetRowSpan(element, allRows); grid.Children.Add(element);
+            }
         }
         for (var dayIndex = 0; dayIndex < days.Count; dayIndex++)
         {
@@ -226,7 +236,9 @@ public sealed partial class MainWindow
             {
                 var title = Text(fullDay, 14); title.FontWeight = Microsoft.UI.Text.FontWeights.Bold; title.TextAlignment = TextAlignment.Center;
                 title.VerticalAlignment = VerticalAlignment.Center;
-                var card = EventCard(title); card.Padding = new Thickness(16); fullDayCards.Add(card); Grid.SetColumn(card, dayIndex + 1); Grid.SetRow(card, 1); Grid.SetRowSpan(card, allRows); grid.Children.Add(card); continue;
+                AutomationProperties.SetAutomationId(title, "timetable-full-day-" + day.Iso());
+                var card = EventCard(title); card.Padding = new Thickness(16); fullDayCards.Add(card);
+                AddDayContent(card, dayIndex + 1); continue;
             }
             var cellGrid = new Grid { ColumnSpacing = 0, RowSpacing = 0 };
             for (var row = 0; row < allRows; row++) cellGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(row % 2 == 0 ? 0 : 100 * scale) });
@@ -257,11 +269,8 @@ public sealed partial class MainWindow
                 var empty = plan.IsNoClass ? EventCard(mark) : LessonBox(mark);
                 Grid.SetColumnSpan(empty, edges.Length - 1); Grid.SetRow(empty, RowOf(period) - 1); cellGrid.Children.Add(empty);
             }
-            nestedRows.Add(cellGrid);
-            Grid.SetColumn(cellGrid, dayIndex + 1); Grid.SetRow(cellGrid, 1); Grid.SetRowSpan(cellGrid, allRows); grid.Children.Add(cellGrid);
-            // Without a background, clicks beside the boxes reach the lessons below.
-            var layer = new Canvas { HorizontalAlignment = HorizontalAlignment.Stretch }; personalLayers.Add(layer);
-            Grid.SetColumn(layer, dayIndex + 1); Grid.SetRow(layer, 1); Grid.SetRowSpan(layer, allRows); grid.Children.Add(layer);
+            lessonGrids.Add(cellGrid);
+            AddDayContent(cellGrid, dayIndex + 1);
         }
         grid.ColumnDefinitions[0].Width = new GridLength(timeWidth);
         void FitRows()
@@ -312,12 +321,12 @@ public sealed partial class MainWindow
             {
                 var gap = new GridLength(Math.Max(0, gaps[row]));
                 grid.RowDefinitions[row * 2 + 1].Height = gap;
-                foreach (var cells in nestedRows) cells.RowDefinitions[row * 2].Height = gap;
+                foreach (var cells in lessonGrids) cells.RowDefinitions[row * 2].Height = gap;
                 if (row == periodCount) break;
                 grid.RowDefinitions[RowOf(row + 1)].Height = new GridLength(heights[row]);
-                foreach (var cells in nestedRows) cells.RowDefinitions[row * 2 + 1].Height = new GridLength(heights[row]);
+                foreach (var cells in lessonGrids) cells.RowDefinitions[row * 2 + 1].Height = new GridLength(heights[row]);
             }
-            if (boxes is not null) for (var index = 0; index < days.Count; index++) DrawPersonalBoxes(personalLayers[index], days[index], boxes[index], nestedRows[index].ActualWidth, scale);
+            if (boxes is not null) for (var index = 0; index < days.Count; index++) DrawPersonalBoxes(personalLayers[index], days[index], boxes[index], scale);
         }
         grid.Loaded += (_, _) => FitRows();
         grid.SizeChanged += (_, args) => { if (Math.Abs(args.PreviousSize.Width - args.NewSize.Width) > 0.5) FitRows(); };

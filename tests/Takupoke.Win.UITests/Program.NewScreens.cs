@@ -164,12 +164,18 @@ internal static partial class Program
         Invoke(ByName("閉じる"));
         Stop(); Start(executable);
         Wait(() => Shows("今日の個人予定") && Shows("架空の面談"), "Home shows today's personal events after a restart");
-        OpenSetting("personal"); InvokeFirst(() => Identified("personal-calendar-"), "the registered calendar");
-        Wait(() => Find("page-personal-item") is not null, "the calendar's settings open"); Capture("New-personal-item");
-        Invoke("personal-remove"); Confirm();
-        Wait(() => Find("page-personal") is not null && Identified("personal-calendar-").Length == 0, "removing the calendar leaves no registration");
+        OpenSetting("personal"); RemovePersonalCalendar(capture: true);
         Require(File.Exists(path), "Removing the calendar keeps the user's own file.");
         Navigate("home"); Require(!Shows("今日の個人予定"), "A removed calendar leaves no event behind.");
+    }
+
+    private static void RemovePersonalCalendar(bool capture)
+    {
+        InvokeFirst(() => Identified("personal-calendar-"), "the registered calendar");
+        Wait(() => Find("page-personal-item") is not null, "the calendar's settings open");
+        if (capture) Capture("New-personal-item");
+        Invoke("personal-remove"); Confirm();
+        Wait(() => Find("page-personal") is not null && Identified("personal-calendar-").Length == 0, "removing the calendar leaves no registration");
     }
 
     private static void CheckSyllabusAndDataSelection()
@@ -205,11 +211,17 @@ internal static partial class Program
     private static void CheckWeekEvents(string executable, string root)
     {
         Stop();
-        var today = SchoolDate.InJapan(DateTimeOffset.UtcNow); var monday = today.AddDays(1 - today.SchoolWeekday());
-        // Two weeks, because a weekend can already show the next one; a school year ends inside its last week.
+        var today = SchoolDate.InJapan(DateTimeOffset.UtcNow); var start = today.DisplayWeekStart();
+        // Keep all five weekdays of the mixed week inside the seeded timetable's term.
+        var term = SchoolDataPeriod.FromInstant(today.AtJapanTime());
+        var monday = start.AddDays(4).AtJapanTime() >= term.EndsAt ? start.AddDays(-7)
+            : SchoolDataPeriod.FromInstant(start.AtJapanTime()) != term ? start.AddDays(7) : start;
+        var holidays = monday.AddDays(7);
         foreach (var year in Enumerable.Range(0, 14).Select(monday.AddDays).GroupBy(day => day.SchoolYear()))
         {
-            var rows = year.Select(day => new Takupoke.Infrastructure.Api.EventRow(day.Iso(), day.Iso(), day.SchoolWeekday() == 3 ? "架空休業日" : "架空行事", day.SchoolWeekday() == 3 ? "授業なし" : "行事")).ToArray();
+            var rows = year.Select(day => day >= holidays || day.SchoolWeekday() == 3
+                ? new Takupoke.Infrastructure.Api.EventRow(day.Iso(), day.Iso(), "架空休業日", "授業なし")
+                : new Takupoke.Infrastructure.Api.EventRow(day.Iso(), day.Iso(), "架空行事", "行事")).ToArray();
             var saved = new Takupoke.Infrastructure.Api.SavedEvents(DateTimeOffset.UtcNow, new("v1", year.Key, new string('a', 64), null, rows), "\"fake-events\"", "sha256-" + new string('b', 64));
             new PublicEventsStore(root).SaveAsync(saved).GetAwaiter().GetResult();
             // The server no longer compares these years with a PDF.
@@ -217,6 +229,8 @@ internal static partial class Program
                 { SourceLink = EventSourceLink.None }, Takupoke.Infrastructure.Api.EventSourceTarget.From(saved))).GetAwaiter().GetResult();
         }
         Start(executable); Navigate("timetable");
+        if (monday != start) Invoke(monday < start ? "timetable-previous" : "timetable-next");
+        WaitElement("timetable-day-" + monday.Iso());
         var lines = Read(() => Identified("timetable-week-events-") is { Length: 7 } found ? found.Select(line => line.Current.Name).ToArray() : null, "every day with an event has one line");
         Require(lines.All(line => System.Text.RegularExpressions.Regex.IsMatch(line, "^[0-9]+/[0-9]+ (架空行事|架空休業日)$")) && lines.Count(line => line.EndsWith("架空休業日", StringComparison.Ordinal)) == 1,
             "The lines have the date and the events as on iOS.");
@@ -230,6 +244,57 @@ internal static partial class Program
         OpenSetting("events");
         Wait(() => Find("events-no-source-link") is not null && Shows("この年度の元PDFへのリンクはありません。"), "a year without a comparison says that there is no link");
         Require(Find("events-source-link") is null, "No other year's PDF is offered instead."); Capture("New-events-no-link");
+        CheckPersonalEventColumns(root, monday, holidays);
+    }
+
+    private static void CheckPersonalEventColumns(string root, DateOnly monday, DateOnly holidays)
+    {
+        // Reopen the file kept by CheckPersonalCalendar. Its daily appointment exactly matches period one.
+        OpenSetting("personal"); PickFile("personal-add-file", Path.Combine(root, "fictional-personal.ics"));
+        Wait(() => Identified("personal-calendar-").Length == 1, "the daily calendar is registered again");
+        Navigate("timetable"); CheckWeek(monday, shown: true);
+        Invoke("timetable-next"); CheckWeek(holidays, shown: true);
+        ChangeOverlays(false);
+        Navigate("timetable"); CheckWeek(holidays, shown: false);
+        Invoke("timetable-previous"); CheckWeek(monday, shown: false);
+        ChangeOverlays(true); RemovePersonalCalendar(capture: false);
+
+        static void ChangeOverlays(bool shown)
+        {
+            OpenSetting("personal");
+            var previous = WaitElement("personal-timetable").GetRuntimeId();
+            Toggle("personal-timetable");
+            Wait(() => Find("personal-timetable") is { } current && !current.GetRuntimeId().SequenceEqual(previous)
+                && Checked(current) == shown, "the saved overlay setting is shown after redraw");
+        }
+
+        void CheckWeek(DateOnly week, bool shown)
+        {
+            WaitElement("timetable-day-" + week.Iso());
+            for (var offset = 0; offset < 5; offset++)
+            {
+                var day = week.AddDays(offset).Iso();
+                var fullDay = week == holidays || offset == 2;
+                var box = "personal-event-box-" + day + "-0";
+                var outline = "personal-event-outline-" + day + "-0";
+                if (fullDay) Require(WaitElement("timetable-full-day-" + day).Current.Name == "架空休業日", day + " keeps its full-day title");
+                if (!shown)
+                {
+                    var header = WaitElement("personal-events-" + day);
+                    Require(header.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "8:50")) is not null,
+                        day + " shows the timed start in the header");
+                    Require(Find(box) is null, day + " has no event button with overlays off");
+                    if (fullDay) { Require(Find(outline) is null, day + " has no lesson to outline"); continue; }
+                }
+                var id = shown ? box : outline;
+                var bounds = Read(() => Find(id) is { } item && Find("timetable-day-" + day) is { } column
+                    ? new { Event = item.Current.BoundingRectangle, Header = column.Current.BoundingRectangle } : null, id);
+                Require(bounds.Event.Width > 0 && bounds.Event.Height > 0 && bounds.Header.Width > 0
+                    && bounds.Event.Left >= bounds.Header.Left - 1 && bounds.Event.Right <= bounds.Header.Right + 1,
+                    $"{id} fits its day's column within pixel rounding: {bounds}");
+            }
+            Require(_process is { HasExited: false } && !File.Exists(Path.Combine(root, "ui-error.txt")), $"The week of {week.Iso()} stays open without a UI error");
+        }
     }
 
     /// <summary>The clock redraws the timetable while the user scrolls. The page must stay where the user went, not where it was before.</summary>
