@@ -323,6 +323,36 @@ public sealed class CalendarFileTests
         Assert.Contains("|" + address + "|", item.Id);
     }
 
+    [Theory]
+    [InlineData("部活", "")]
+    [InlineData("部%E6%B4%BB", "")]
+    [InlineData("%E9%83%A8活", "")]
+    [InlineData("部活", "は4/1まで")]
+    [InlineData("部活", "とhttps://feed.example.invalid/部活/calendarも確認")]
+    public void JapaneseSubscriptionSpellingsAreHiddenThroughoutTheCalendar(string folder, string suffix)
+    {
+        const string address = "https://feed.example.invalid/%E9%83%A8%E6%B4%BB/calendar";
+        var link = $"https://feed.example.invalid/{folder}/calendar{suffix}";
+        var source = $"BEGIN:VCALENDAR\nNAME:{link}\nBEGIN:VEVENT\nUID:a\nDTSTART:20320401T090000\n"
+            + $"SUMMARY:前 {link} 後\nLOCATION:{link}\nEND:VEVENT\nEND:VCALENDAR";
+        var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(source), address: address);
+        Assert.Equal("…", file.Name);
+        var item = Assert.Single(Events(file).Events);
+        Assert.Equal("前 … 後", item.Title);
+        Assert.Equal("…", item.Location);
+    }
+
+    [Theory]
+    [InlineData("%5B2032%5Drooms.pdf")]
+    [InlineData("架空資料.pdf")]
+    [InlineData("【2032】架空資料.pdf")]
+    public void ChildDocumentsKeepTheirWholeAddress(string file)
+    {
+        const string address = "https://feed.example.invalid/calendar";
+        var link = address + "/" + file;
+        Assert.Equal(link, CalendarAddress.Hide(link, address));
+    }
+
     [Fact]
     public void ForwardingLinksHideOnlyCompleteNestedSubscriptions()
     {

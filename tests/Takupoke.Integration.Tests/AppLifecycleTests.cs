@@ -611,6 +611,7 @@ public sealed partial class AppLifecycleTests
         using var gate = new ReadGate(fixture.Identity); gate.Hold();
         var operation = model.RefreshAsync(); await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await model.SetLockedAsync(true); gate.Release(); await operation; fixture.Dispatcher.Drain();
+        await Until(() => !model.ReadingFile(MaterialKind.Changes));
         Assert.True(model.Locked); Assert.False(model.Busy); Assert.Null(model.Data.Changes); Assert.Empty(model.Materials);
         await model.SetLockedAsync(false);
         Assert.NotNull(model.Data.Changes);

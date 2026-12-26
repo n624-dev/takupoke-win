@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`5e76d79c7f3b4775a93887c3f73d7f9ddef76770c1f17c2a0446a7797d9b365f`
+`770210c969418417cd9a5cd612277bb9d640787b424b6ee74c2b6eb83314d818`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -83,6 +83,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `DataOfANewerVersionIsNotOfferedForAReset`
 - `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`
 - `DamagedResultIsAnalyzedAgainAndADamagedOriginalIsReported`
+- `NullRowInCachedAnalysisIsRebuiltFromTheWorkbook`
 - `UnexpectedParserFailureBelongsToThatFileOnly`
 - `DamagedNotificationBaselineIsRebuiltSilentlyAndNotifiesTheNextChange`
 - `OneFailingKindStaysPendingWithoutStoppingOrRepeatingTheOthers`

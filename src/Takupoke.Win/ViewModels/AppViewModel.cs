@@ -298,10 +298,20 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public Task ResumeAutomaticRefreshAsync(bool force = false, bool refresh = true)
     {
         if (Locked) return Task.CompletedTask;
-        force |= _refreshPause == RefreshPause.User;
+        var stopped = _refreshPause == RefreshPause.User;
+        force |= stopped;
+        var cancelling = stopped && _session.IsCancellationRequested ? _idle?.Task : null;
         ResumeFileMonitoring();
         SnapshotChanged?.Invoke();
-        return refresh ? RefreshAutomaticallyAsync(force) : Task.CompletedTask;
+        if (!refresh) return Task.CompletedTask;
+        return cancelling is null ? RefreshAutomaticallyAsync(force) : ResumeWhenIdleAsync(cancelling, _refreshGeneration);
+    }
+    private async Task ResumeWhenIdleAsync(Task cancelling, long generation)
+    {
+        // Unlock can have started another operation while the provider was still blocked.
+        // Await its cancellation so explicit resume also waits for the new snapshot.
+        await cancelling;
+        if (generation == _refreshGeneration) await RefreshAutomaticallyAsync(force: true);
     }
     public Task ResumeAfterSystemPauseAsync() => _refreshPause == RefreshPause.User
         ? Task.CompletedTask : ResumeAutomaticRefreshAsync(force: true);
@@ -778,7 +788,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             if (entered) _operations.Release();
             if (started)
             {
-                if (--_activeOperations == 0) { _idle?.TrySetResult(); _idle = null; Busy = false; }
+                if (--_activeOperations == 0)
+                {
+                    var idle = _idle; _idle = null; Busy = false; idle?.TrySetResult();
+                }
                 SnapshotChanged?.Invoke();
             }
             if (!automatic && Status.Length > 0) _statusUntil = _clock.GetUtcNow().AddSeconds(5);

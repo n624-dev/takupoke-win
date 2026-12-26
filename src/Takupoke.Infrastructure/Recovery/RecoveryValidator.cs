@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Takupoke.Core;
+using Takupoke.Infrastructure.Parsing;
 using Takupoke.Infrastructure.Storage;
 
 namespace Takupoke.Infrastructure.Recovery;
@@ -13,7 +14,7 @@ namespace Takupoke.Infrastructure.Recovery;
 public static class RecoveryValidator
 {
     public const int SchemaVersion = 3;
-    public const int Version = 11;
+    public const int Version = 12;
 
     public static IReadOnlyList<string> Validate(RecoveryDocument document, RecoveryResult result, CancellationToken token = default) =>
         Validate(document, result, new RecoveryWork(token));
@@ -191,10 +192,19 @@ public static class RecoveryValidator
         {
             if (doc.Kind == RecoveryKind.Timetable) { var label = day is "1" or "2" or "3" or "4" or "5" ? "月火水木金"[day[0] - '1'].ToString() : "?"; return [label, label + "曜", label + "曜日"]; }
             if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return [];
-            var text = $"{date.Month}月{date.Day}日"; string[] plain = [day, $"{date.Year}/{date.Month}/{date.Day}", $"{date.Month}/{date.Day}", text];
-            if (doc.Kind != RecoveryKind.Exam) return plain;
-            var weekday = RecoveryText.WeekdayName(date);
-            return [.. plain, .. new[] { weekday, weekday + "曜", weekday + "曜日" }.SelectMany(w => new[] { text + w, text + "(" + w + ")" })];
+            static IEnumerable<string> Numbers(int value) => value < 10 ? [value.ToString(), $"0{value}"] : [value.ToString()];
+            var labels = new List<string> { day, $"{date.Year}/{date.Month}/{date.Day}" };
+            foreach (var month in Numbers(date.Month))
+            foreach (var number in Numbers(date.Day))
+            {
+                var text = $"{month}月{number}日";
+                labels.Add($"{month}/{number}"); labels.Add(text);
+                if (doc.Kind != RecoveryKind.Exam) continue;
+                var weekday = RecoveryText.WeekdayName(date);
+                foreach (var suffix in new[] { weekday, weekday + "曜", weekday + "曜日" })
+                    labels.AddRange([text + suffix, text + "(" + suffix + ")"]);
+            }
+            return [.. labels];
         }
 
         private void CheckHeadings()
@@ -217,7 +227,7 @@ public static class RecoveryValidator
             if (dates[1].Month != dates[4].Month) return false;
             var expected = $"{dates[0].Month}月{dates[0].Day}日の時間割は以下のとおり{dates[1].Month}月{dates[1].Day}日〜{dates[4].Day}日は通常の授業日どおりの授業時間";
             return doc.NormalTimeNoteEvidence.GroupBy(PageOf).All(page => _pageCells.ContainsKey(page.Key)
-                && Text(Original([.. page])).Replace('~', '〜').Replace("です。", "").Replace("。", "") == expected);
+                && PdfScheduleParser.ReturnNoteKey(Original([.. page])).Replace('~', '〜').Replace("です。", "").Replace("。", "") == expected);
         }
 
         private void CheckCoverage()

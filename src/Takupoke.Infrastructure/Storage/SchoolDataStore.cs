@@ -342,6 +342,20 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
+    // A digest check is also performed immediately before saving workbook edits.
+    // Commit the check once, including the successful attempt when it can be reused.
+    internal Task SaveCheckAsync(SchoolLease lease, SourceRecord source, MaterialAttempt? reused, CancellationToken token) =>
+        WithConnectionAsync(lease, async connection =>
+        {
+            using var transaction = connection.BeginTransaction();
+            await PutAsync(connection, transaction, "selection." + source.Kind, source, token);
+            await PutAsync(connection, transaction, "acquisition." + source.Kind,
+                new MaterialAttempt(source.LastCheckedAt, null, false, source.Digest), token);
+            if (reused is not null) await PutAsync(connection, transaction, "attempt." + source.Kind, reused, token);
+            token.ThrowIfCancellationRequested(); Verify(lease); await transaction.CommitAsync(token);
+            return true;
+        }, token);
+
     internal Task SaveFailureAsync(SchoolLease lease, SourceRecord source, byte[]? original, MaterialAttempt failure, CancellationToken token) =>
         WithConnectionAsync(lease, async connection =>
         {

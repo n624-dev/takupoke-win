@@ -1,7 +1,7 @@
 # Strict PDF・文字・罫線・試験・返却
 
 対応関係・宣言名・実行方法のSHA-256：
-`b5a1f40ca37551db463afa3016f20c8a2f829553048f2c6326287e4791bc23e2`
+`e858efa0d4ecc7b1f9f202764d5407500b141c08f4e9fc5ac47b6bb3ae23e89b`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -78,9 +78,13 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ShortBreakInTheSavedPdfSurvivesExtractionAndRecovery`
 - `OffsetHalvesOfABrokenSideStillCloseTheMergedBottom`
 - `RecoveryDoesNotClassifyAnEntireUpperTierAsNotes`
+- `MissingFirstPeriodRuleKeepsTheUpperLessonInBothReaders`
+- `OffsetRulesCannotSilentlyDiscardAnAnnotationShapedLesson`
 - `DayTotalsBelowTheCommonBottomStayOutsideBothTimetables`
 - `MajorityThirdsKeepTheSharedLessonInBothReaders`
 - `ReturnDatesUseThePrintedDayDividers`
+- `PaddedDateHeadingsAgreeInBothReaders`
+- `ReturnNotesDistinguishDecemberFromNumberedOrPaddedFebruary`
 - `ReturnNoteCoversEveryOrdinaryColumn`
 - `ReturnClocksFollowTheFirstPrintedColumnAfterRecovery`
 - `SteppedKomaRulesUseEachPeriodsOwnTop`

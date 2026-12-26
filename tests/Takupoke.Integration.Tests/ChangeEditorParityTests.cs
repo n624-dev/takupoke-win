@@ -86,10 +86,10 @@ public sealed class ChangeEditorParityTests
                     if (edit.DeriveWeekday || edit.KeepPrintedWeekday) draft.SetWeekday(row, edit.DeriveWeekday);
                     if (edit.Excluded) draft.SetExcluded(row, true);
                 }
-                await draft.VerifyAsync(default);
+                Assert.True(await draft.VerifyAsync(default));
                 view = draft.Reviewed;
                 var edits = draft.Edits;
-                var entered = View(view, edits);
+                var entered = View(view, edits, draft.Verification);
                 foreach (var key in entered.Select(pair => pair.Key).Except(correction["entered"]!.AsObject().Select(pair => pair.Key)).ToArray()) entered.Remove(key);
                 Compare(at + "entered", correction["entered"], entered);
                 string? saved = null;
@@ -180,9 +180,9 @@ public sealed class ChangeEditorParityTests
             ["id"] = group.Id, ["rows"] = Array(group.Rows), ["printed"] = group.Printed, ["formula"] = group.Formula, ["blank"] = group.BlankField, ["saved"] = group.SavedValue,
             ["carryover"] = group.Carryover is null ? null : group.OffersPriorExclusion
         };
-        private JsonObject View(ChangeWorkbookReview view, IReadOnlyDictionary<int, ChangeRowEdit> edits)
+        private JsonObject View(ChangeWorkbookReview view, IReadOnlyDictionary<int, ChangeRowEdit> edits, ChangeVerification? verified = null)
         {
-            var check = ChangeVerification.Evaluate(view, edits, view.Conflicts, _year);
+            var check = verified ?? ChangeVerification.Evaluate(view, edits, view.Conflicts, _year);
             return new()
             {
                 ["headers"] = Array(view.Table.Headers), ["original"] = Array(view.Layout.Original), ["headerRow"] = view.Layout.HeaderRow, ["width"] = view.Layout.PhysicalWidth,

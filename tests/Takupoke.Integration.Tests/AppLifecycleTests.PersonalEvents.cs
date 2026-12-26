@@ -113,6 +113,24 @@ public sealed partial class AppLifecycleTests
     }
 
     [Fact]
+    public async Task MixedJapaneseSubscriptionStaysHiddenAfterOfflineRestart()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true);
+        const string address = "https://calendar.example.invalid/%E9%83%A8%E6%B4%BB/calendar";
+        const string echo = "https://calendar.example.invalid/%E9%83%A8活/calendar";
+        f.Server.Body = Feed($"予定 {echo}と{address}は4/1まで").Replace("架空の予定表", echo + "は4/1まで");
+        var calendar = await f.Add(address);
+        Assert.Equal("…", calendar.Name);
+        var store = new PersonalCalendarStore(f.App.Root, f.App.Protector);
+        await store.SaveAsync(f.Model.PersonalCalendars with { Calendars = [calendar with { Name = echo + "は4/1まで" }] });
+        f.Server.Offline = true;
+        await f.Start();
+        var item = Assert.Single(f.Model.PersonalItems(new(2032, 4, 6))).Event;
+        Assert.Equal("予定 …", item.Title);
+        Assert.Equal("…", item.CalendarTitle);
+    }
+
+    [Fact]
     public async Task SharedAddressIsHiddenBeforeShorteningAndOnLegacyReload()
     {
         await using var f = new PersonalFixture(); await f.Start(enable: true);

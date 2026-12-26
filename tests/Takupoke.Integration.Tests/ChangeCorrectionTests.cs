@@ -384,6 +384,25 @@ public sealed class ChangeCorrectionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FailedDigestCheckPreservesTheLastAcquisitionAndSelection()
+    {
+        await Save(await Open(), Excluding(3, 4));
+        var before = await Source(); var lease = await _store.BeginAsync();
+        var acquisition = await _store.ReadAsync<MaterialAttempt>(lease, "acquisition.Changes");
+        _identity.Value = "fictional-replacement";
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        { DataSource = Path.Combine(DataRoot, "school", "school.sqlite"), Pooling = false }.ToString());
+        await connection.OpenAsync();
+        using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TRIGGER refuse_check BEFORE UPDATE ON entry " +
+            "WHEN NEW.key='attempt.Changes' BEGIN SELECT RAISE(ABORT,'fictional refusal'); END;";
+        await command.ExecuteNonQueryAsync();
+        await Assert.ThrowsAsync<SqliteException>(() => _coordinator.RefreshAsync(MaterialKind.Changes, 2032));
+        Assert.Equal(before, await Source());
+        Assert.Equal(acquisition, await _store.ReadAsync<MaterialAttempt>(lease, "acquisition.Changes"));
+    }
+
+    [Fact]
     public async Task ReplacementWriteFailureRollsBackTheCandidateAndItsAttempt()
     {
         var before = await Source();

@@ -1,7 +1,7 @@
 # 暗号化DB・原子保存・設定・年度期限
 
 対応関係・宣言名・実行方法のSHA-256：
-`2b0ace82886ab7708205daaeb1cb14aba60d54de8ec26b906d0afdca7864571a`
+`317bde5d9eec22c8404598f0b43daf40370151db2e1db43fe5373cb2bc5a421e`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -70,6 +70,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ReviewStateAloneInvalidatesBothSuccessAndFailure`
 - `UpgradingUsesTheSavedWorkbookEvenIfTheProviderDisappeared`
 - `CancelledCandidateNeverReplacesTheSelectionAfterRestart`
+- `FailedDigestCheckPreservesTheLastAcquisitionAndSelection`
 - `ReplacementWriteFailureRollsBackTheCandidateAndItsAttempt`
 - `CancellationAfterCommitKeepsTheNewSelectionAndResultTogetherUntilThePeriodEnds`
 - `LocalMigrationDropsTheOldExpansionOnlyForTheNewlyPendingRow`
@@ -123,6 +124,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `DataOfANewerVersionIsNotOfferedForAReset`
 - `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`
 - `DamagedResultIsAnalyzedAgainAndADamagedOriginalIsReported`
+- `NullRowInCachedAnalysisIsRebuiltFromTheWorkbook`
 - `UnexpectedParserFailureBelongsToThatFileOnly`
 - `DamagedNotificationBaselineIsRebuiltSilentlyAndNotifiesTheNextChange`
 - `OneFailingKindStaysPendingWithoutStoppingOrRepeatingTheOthers`

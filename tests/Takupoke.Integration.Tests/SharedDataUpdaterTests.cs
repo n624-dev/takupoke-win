@@ -374,7 +374,7 @@ public sealed class SharedDataUpdaterTests
             await store.WriteAsync(lease, "api.mapping", corrupt);
             using var http = new HttpClient(new Handler()); var updater = new SharedDataUpdater(new(http, new("https://example.invalid/")), store);
             Assert.Null(await updater.LoadMappingAsync(lease));
-            Assert.Equal(DataCodec.Encode(corrupt), DataCodec.Encode(await store.ReadAsync<SavedMapping>(lease, "api.mapping")));
+            Assert.Equal(DataCodec.Encode(corrupt), DataCodec.Encode(await store.ReadAsync<System.Text.Json.JsonElement>(lease, "api.mapping")));
             Assert.True((await updater.UpdateAsync(_ => Task.FromResult("fake-token"))).Single(r => r.Kind == DataSet.Mapping).Updated);
             Assert.NotNull(await updater.LoadMappingAsync(lease));
         }

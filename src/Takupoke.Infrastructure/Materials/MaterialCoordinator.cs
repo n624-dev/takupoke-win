@@ -130,24 +130,23 @@ public sealed partial class MaterialCoordinator(SchoolDataStore store, FileSourc
                 {
                     source = source with { FileIdentity = content.Identity, SourceModifiedAt = content.ModifiedAt };
                     source = await ConvertRowSkipsAsync(lease, source, content.Bytes, token);
-                    await store.WriteAsync(lease, "selection." + kind, source with { LastCheckedAt = now }, token);
-                    await store.WriteAsync(lease, "acquisition." + kind, new MaterialAttempt(now, null, false, digest), token);
+                    source = source with { LastCheckedAt = now };
                     var analysis = await ReadCacheAsync<MaterialAnalysis>(lease, "analysis." + kind, token);
-                    var attempt = await ReadCacheAsync<MaterialAttempt>(lease, "attempt." + kind, token);
                     var version = ParserVersion(kind);
                     if (analysis?.SourceDigest == digest && analysis.ParserVersion == version
                         && (kind != MaterialKind.Changes || analysis.SchoolYear == year && CorrectionsMatch(analysis, source, year))
                         && (analysis.Recovery is null || await RenewAsync(analysis, source, token) is not null))
                     {
-                        await store.WriteAsync(lease, "attempt." + kind,
-                            new MaterialAttempt(now, null, false, digest, year, ParserVersion: version), token);
+                        await store.SaveCheckAsync(lease, source, new(now, null, false, digest, year, ParserVersion: version), token);
                         return new(kind, false, true);
                     }
+                    await store.SaveCheckAsync(lease, source, null, token);
+                    var attempt = await ReadCacheAsync<MaterialAttempt>(lease, "attempt." + kind, token);
                     if (attempt?.SourceDigest == digest && attempt.Failure is not null && attempt.ParserVersion == version && (kind != MaterialKind.Changes || attempt.SchoolYear == year
                         && attempt.CorrectionKey == CorrectionKey(Personal(source, year))))
                         return new(kind, false, false, kind == MaterialKind.Changes || attempt.Failure == UnexpectedFailure ? attempt.Failure
                             : new PdfParseException(attempt.Failure, attempt.Page, attempt.Cell).Message);
-                    return await ParseAsync(lease, source with { LastCheckedAt = now }, content.Bytes, year, false, step, token);
+                    return await ParseAsync(lease, source, content.Bytes, year, false, step, token);
                 }
                 var target = Path.GetFullPath(selectedPath ?? source!.Path);
                 PersonalChangeSettings? corrections = null;

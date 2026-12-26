@@ -26,13 +26,16 @@ internal sealed class PdfTimetableGrid(PdfGrid grid, IReadOnlyList<PdfGlyph> per
         // still extend past the class label, including merged lower cells.
         var bottom = rows[^1].Bottom;
         var ends = periods.Select((p, i) => LastEdge(p.Cx, Math.Max(tops[i], rows[^1].Top), bottom)).ToArray();
-        var footer = ends.All(y => y > bottom + 0.6)
-            && grid.AtHeight(bottom, 0.3).Any(l => l.X1 < rows[^1].Left - 0.8 && l.X2 >= periods[^1].Cx);
+        var footer = grid.AtHeight(bottom, 0.8).Any(l => l.X1 < rows[^1].Left - 0.8 && l.X2 >= rows[^1].Right - 0.8)
+            ? grid.AtHeight(bottom, 3).Where(l => l.Y1 > rows[^1].Top + 0.6 && l.X1 <= periods[0].Cx && l.X2 >= periods[^1].Cx)
+                .OrderBy(l => Math.Abs(l.Y1 - bottom)).FirstOrDefault()
+            : null;
+        if (footer is not null && ends.Min() <= footer.Y1 + 0.6) footer = null;
         var result = new IReadOnlyList<PdfBox>[rows.Count, periods.Count];
         for (var column = 0; column < periods.Count; column++)
         {
             var x = periods[column].Cx;
-            var end = footer ? bottom : ends[column];
+            var end = footer?.Y1 ?? ends[column];
             for (var index = 0; index < rows.Count; index++)
             {
                 var row = rows[index];
@@ -54,25 +57,24 @@ internal sealed class PdfTimetableGrid(PdfGrid grid, IReadOnlyList<PdfGlyph> per
     {
         var start = Math.Max(header, row.Top);
         var cuts = periods.Select(p => grid.Edges(p.Cx).Where(y => y > header + 0.3 && y < labelY - 0.5).ToArray()).ToArray();
-        var first = cuts.Where(edges => edges.Length != 0).Select(edges => edges[0]).DefaultIfEmpty(labelY).Min();
+        var separate = row.Top > header + 0.8;
+        // Without a physical lower edge in every period, keep the entire
+        // first row. Text in another column cannot establish a missing rule.
+        double[] whole = [.. periods.Select(_ => start)];
+        if (cuts.Any(edges => edges.Length == 0)) return separate ? throw Ambiguous() : whole;
+        var first = cuts.Min(edges => edges[0]);
+        if (!separate && cuts.Any(edges => edges[0] > first + 3)) return whole;
         var (left, _) = grid.Column(periods[0].Cx, labelY);
         var (_, right) = grid.Column(periods[^1].Cx, labelY);
         var band = grid.Glyphs(new(left, header, right, first));
         var heading = PdfScheduleParser.HeadingStrip(band);
-        if (row.Top > header + 0.8)
+        if (separate)
         {
             var tolerance = heading ? 3 : 0.8;
             if (cuts.Any(edges => !edges.Any(y => Math.Abs(y - row.Top) <= tolerance))) throw Ambiguous();
             return [.. cuts.Select(edges => edges.MinBy(y => Math.Abs(y - row.Top)))];
         }
-        if (!heading && band.Any(g => !string.IsNullOrWhiteSpace(g.Text))) return [.. periods.Select(_ => start)];
-        // Never replace a missing lower edge with a later split through
-        // the lessons. All columns must establish a nearby boundary.
-        if (cuts.Any(edges => edges.Length == 0 || edges[0] > first + 3))
-        {
-            if (heading) throw Ambiguous();
-            return [.. periods.Select(_ => start)];
-        }
+        if (!heading && band.Any(g => !string.IsNullOrWhiteSpace(g.Text))) return whole;
         // A displaced edge must not remove text below the shortest strip.
         // Read only the portion bounded by that particular column.
         var last = cuts.Max(edges => edges[0]);
@@ -83,7 +85,7 @@ internal sealed class PdfTimetableGrid(PdfGrid grid, IReadOnlyList<PdfGlyph> per
                 var index = Enumerable.Range(0, periods.Count).MinBy(i => Math.Abs(periods[i].Cx - g.Cx));
                 return g.Cy < cuts[index][0] - 0.3 && !string.IsNullOrWhiteSpace(g.Text);
             }).ToArray();
-            if (extra.Length > 0 && !PdfScheduleParser.HeadingStrip(extra)) throw Ambiguous();
+            if (extra.Length > 0) throw Ambiguous();
         }
         // Conflicting divisions below a heading cannot both be the first
         // lesson boundary. A uniform split alone is entirely unambiguous.

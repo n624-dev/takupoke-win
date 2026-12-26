@@ -52,7 +52,7 @@ public static class CalendarAddress
     // Only compare complete addresses, never individual words or keys.
     private static readonly Regex SubscriptionStart = new(@"(?:https|webcals?)://",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
-    private static readonly Regex Links = new("""[a-z][a-z0-9+.\-]*://[^\s<>"\u300c-\u3011\uff08\uff09\u3002\u3001\uff0c\uff01\uff1f]+""",
+    private static readonly Regex Links = new("""[a-z][a-z0-9+.\-]*://[^\s<>"\u300c-\u300f\uff08\uff09\u3002\u3001\uff0c\uff01\uff1f]+""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private static string Canonical(string path, char separator) =>
@@ -80,9 +80,15 @@ public static class CalendarAddress
         var shortened = savedName && text.Length == PersonalCalendar.MaximumName;
         bool Matches(string candidate, bool prefix = false)
         {
+            // The length limit applies to registration, not to surrounding prose.
+            if (candidate.Length > MaximumLength) candidate = candidate[..MaximumLength];
             if (!TryRead(candidate, out var uri, out _) || !SameHost(source, uri)) return false;
             var value = Target(uri);
-            return prefix ? target.StartsWith(value, StringComparison.Ordinal) : value == target;
+            if (prefix) return target.StartsWith(value, StringComparison.Ordinal);
+            if (!value.StartsWith(target, StringComparison.Ordinal)) return false;
+            // A Japanese sentence can immediately follow the address. Match
+            // the canonical UTF-8 spelling, then hide the entire token.
+            return value.Length == target.Length || !char.IsAscii(Uri.UnescapeDataString(value[target.Length..])[0]);
         }
         bool ContainsSubscription(string link)
         {

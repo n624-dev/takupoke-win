@@ -1,7 +1,7 @@
 # 時間割変更・曜日・行除外・原文保持
 
 対応関係・宣言名・実行方法のSHA-256：
-`af740003117a1cce9f21ae7dd901b34a5e6ffc951e2d65bb1bdf93f5c2b824df`
+`eee68ff73578bc5a49b66027ec6931b37cd6fd400df5e2be49667e51d8e28e2a`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -69,6 +69,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ReviewStateAloneInvalidatesBothSuccessAndFailure`
 - `UpgradingUsesTheSavedWorkbookEvenIfTheProviderDisappeared`
 - `CancelledCandidateNeverReplacesTheSelectionAfterRestart`
+- `FailedDigestCheckPreservesTheLastAcquisitionAndSelection`
 - `ReplacementWriteFailureRollsBackTheCandidateAndItsAttempt`
 - `CancellationAfterCommitKeepsTheNewSelectionAndResultTogetherUntilThePeriodEnds`
 - `LocalMigrationDropsTheOldExpansionOnlyForTheNewlyPendingRow`

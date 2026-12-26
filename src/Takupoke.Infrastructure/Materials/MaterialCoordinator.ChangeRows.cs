@@ -57,13 +57,12 @@ public sealed partial class MaterialCoordinator
     {
         var saved = Personal(source, year)!;
         var view = await ParseInBackground(() => Review(source, bytes, year, null, null, token), token);
-        if (view.RequiresLayoutConfirmation) throw new ChangeParseException(ChangeErrorCode.StaleConfirmation);
         if (saved.ReviewedDigest != source.Digest)
         {
             var settled = view.Reconcile(saved, Identity(source), source.Digest, year);
             reconcile(settled);
         }
-        if (view.Conflicts.Count > 0) throw new ChangeParseException(ChangeErrorCode.StaleConfirmation);
+        if (view.RequiresLayoutConfirmation || view.Conflicts.Count > 0) throw new ChangeParseException(ChangeErrorCode.StaleConfirmation);
         var (analysis, personal) = await ParseInBackground(() => AnalyzeCorrected(source, view, view.Edits, year, now, previous, manual: false, token), token);
         // Nobody has seen this file yet, so it must not empty the schedule by itself.
         if (analysis.Changes!.Count == 0 && analysis.UnresolvedChanges is null && saved.ReviewedDigest != source.Digest)
@@ -83,8 +82,10 @@ public sealed partial class MaterialCoordinator
         return (Analysis(source, resolution, year, now, previous, withdrawals, personal: true, token) with { PersonalEdit = manual, NoticeEvidence = evidence, CorrectionKey = CorrectionKey(personal) }, personal);
     }
 
-    private static MaterialAnalysis AnalyzeChanges(SourceRecord source, byte[] bytes, int year, DateTimeOffset now, MaterialAnalysis? previous, CancellationToken token) =>
-        Analysis(source, XlsxChangeReader.Resolve(bytes, year, token), year, now, previous,
+    internal Func<byte[], int, CancellationToken, ChangeResolution> ResolveChanges { get; init; } = XlsxChangeReader.Resolve;
+
+    private MaterialAnalysis AnalyzeChanges(SourceRecord source, byte[] bytes, int year, DateTimeOffset now, MaterialAnalysis? previous, CancellationToken token) =>
+        Analysis(source, ResolveChanges(bytes, year, token), year, now, previous,
             ChangeWithdrawals.None with { Fingerprints = previous?.UndoneChanges ?? [] }, personal: false, token);
 
     private static MaterialAnalysis Analysis(SourceRecord source, ChangeResolution resolution, int year, DateTimeOffset now,

@@ -1,7 +1,7 @@
 # 個人予定・カレンダーの読み取り・重ね表示
 
 対応関係・宣言名・実行方法のSHA-256：
-`740485301bea73df3cca1a6014071747125876f6c6576e5328e2d278204a2dd1`
+`3b51dfda979f262e66c685276e27ae35352f4b74f9df8855f4bb7798290d1aed`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -50,6 +50,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ListingLimitIsStableForReversedEvents`
 - `TooManyOrEndlessEventsAreReportedAsIncomplete`
 - `SubscriptionIsHiddenBeforeTruncationWithoutChangingParameterizedUid`
+- `JapaneseSubscriptionSpellingsAreHiddenThroughoutTheCalendar`
+- `ChildDocumentsKeepTheirWholeAddress`
 - `ForwardingLinksHideOnlyCompleteNestedSubscriptions`
 
 ## [tests/Takupoke.Core.Tests/PersonalEventsTests.cs](../../tests/Takupoke.Core.Tests/PersonalEventsTests.cs)
@@ -63,6 +65,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `DisablingCalendarsPublishesEmptyWeekBeforeDeletingFiles`
 - `PersonalEventsStartOffAndAreStoredEncryptedAcrossRestarts`
 - `ForwardedSubscriptionStaysHiddenAfterOfflineRestart`
+- `MixedJapaneseSubscriptionStaysHiddenAfterOfflineRestart`
 - `SharedAddressIsHiddenBeforeShorteningAndOnLegacyReload`
 - `UnreadableUpdatesKeepTheSavedEventsAndValidators`
 - `EmptyAndCancelledCalendarsReplaceTheSavedEvents`

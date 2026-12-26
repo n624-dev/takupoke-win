@@ -348,6 +348,17 @@ public static partial class PdfScheduleParser
         return found ?? throw new PdfParseException("P10", 1);
     }
 
+    // Keep list markers separate from the printed decimal digits before
+    // compatibility normalization turns e.g. a circled one into a plain 1.
+    internal static string ReturnNoteKey(string text)
+    {
+        var key = PdfGrid.Key(Regex.Replace(text, @"\p{No}", "•")).Replace('〜', '~');
+        return Regex.Replace(key, @"(?<![0-9])(?:•0?|0)(?=[1-9][0-9]?月)", "");
+    }
+
+    internal static bool HasReturnNote(string key, string expected) =>
+        Regex.IsMatch(key, @"(?<![0-9])" + Regex.Escape(expected));
+
     private static ParsedSpecialPage ReturnPage(PdfPageLayout page, int year, PdfTimes times, CancellationToken token)
     {
         var periods = PeriodHeader(page, "12345678", 5, 1); var headerY = periods[0].Cy; var step = periods[1].Cx - periods[0].Cx;
@@ -358,8 +369,8 @@ public static partial class PdfScheduleParser
         if (dates.Length != 5 || dates.Select(p => p.Day).Distinct().Count() != 5) throw new PdfParseException("P10", 1);
         var specialDay = dates[0].Day!.Value; var ordinaryDays = dates.Skip(1).Select(p => p.Day!.Value).Order().ToArray();
         var ordinaryStart = ordinaryDays[0]; var ordinaryEnd = ordinaryDays[^1];
-        var note = string.Join("\n", PdfGrid.Rows(page.Glyphs).Select(row => PdfGrid.Key(Joined(row)))).Replace('～', '~').Replace('〜', '~');
-        bool HasNote(string value) => Regex.IsMatch(note, @"(?<![0-9])" + Regex.Escape(value));
+        var notes = string.Join("\n", PdfGrid.Rows(page.Glyphs).Select(row => ReturnNoteKey(Joined(row))));
+        bool HasNote(string value) => HasReturnNote(notes, value);
         if (ordinaryStart.Month != ordinaryEnd.Month || !HasNote($"{specialDay.Month}月{specialDay.Day}日の時間割は以下のとおり")
             || !HasNote($"{ordinaryStart.Month}月{ordinaryStart.Day}日~{ordinaryEnd.Day}日は通常の授業日どおりの授業時間")) throw new PdfParseException("P05", 1);
         var ordinary = new PdfTimes(ScheduleTimes.Normal, new Dictionary<string, TimeRange>());

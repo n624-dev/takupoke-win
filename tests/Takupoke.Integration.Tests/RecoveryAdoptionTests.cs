@@ -157,12 +157,15 @@ public sealed class RecoveryAdoptionTests : IDisposable
     [InlineData(true, 13)]
     [InlineData(false, 14)]
     [InlineData(true, 14)]
+    [InlineData(false, 15)]
+    [InlineData(true, 15)]
     public async Task EarlierGridRulesRequireFreshConfirmationAfterRestart(bool manual, int parserVersion)
     {
-        Assert.Equal(16, PdfScheduleParser.TimetableVersion);
-        Assert.Equal(15, PdfScheduleParser.SpecialVersion);
+        Assert.Equal(17, PdfScheduleParser.TimetableVersion);
+        Assert.Equal(16, PdfScheduleParser.SpecialVersion);
         var oldRules = parserVersion == 13 ? new RecoveryMetadata("rule", "rules", "3", "3", "1", 2, 9, "2")
-            : new RecoveryMetadata("rule", "rules", "4", "4", "1", 3, 10, "3");
+            : parserVersion == 14 ? new RecoveryMetadata("rule", "rules", "4", "4", "1", 3, 10, "3")
+            : new RecoveryMetadata("rule", "rules", "4", "4", "1", 3, 11, "4");
         await using (var store = Store())
         {
             var coordinator = await Refused(store);
