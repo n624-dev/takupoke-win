@@ -155,6 +155,64 @@ public sealed class PdfParsingTests
     }
 
     [Fact]
+    public void LaterClassKeepsTheUpperLessonsAcrossColumnsWhenPeriodOneIsSplit()
+    {
+        var page = TimetableLayout("架空科目A", "架空教員A", "架空教室A");
+        var lines = page.Lines.Select(l => l.Vertical ? l with { Y2 = 190 } : l).ToList();
+        lines.AddRange([new(0, 190, 440, 190), new(40, 158, 50, 158), new(50, 156, 60, 156)]);
+        var glyphs = page.Glyphs.ToList();
+        glyphs.AddRange([new("ES", 25, 162, 8, 8), new("1", 5, 162, 8, 8),
+            new("架空科目B", 41, 144, 8, 8), new("架空科目C", 51, 144, 8, 8), new("架空科目D", 41, 170, 8, 8)]);
+        var lessons = PdfScheduleParser.Timetable([page with { Lines = lines, Glyphs = glyphs }]).Lessons;
+        Assert.Equal([(1, "架空科目B"), (1, "架空科目D"), (2, "架空科目C")],
+            lessons.Where(l => l.ClassName == "1_ES").Select(l => (l.Period, l.Names.Subject)));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SplitFirstPeriodKeepsUpperLessonsAndSkipsOnlyTheSupplementaryHeading(bool heading, bool spans)
+    {
+        var page = SplitFirstRow(heading, spans);
+        var lessons = PdfScheduleParser.Timetable([page]).Lessons;
+        Assert.Equal([(1, "架空科目A"), (1, "架空科目B"), (2, "架空科目C")],
+            lessons.Select(l => (l.Period, l.Names.Subject)));
+    }
+
+    [Fact]
+    public void AmbiguousFirstRowBoundariesRejectThePage()
+    {
+        var page = SplitFirstRow(true, true);
+        page = page with { Lines = [.. page.Lines, new(50, 112, 440, 112)] };
+        Assert.Equal("P08", Assert.Throws<PdfParseException>(() => PdfScheduleParser.Timetable([page])).Stage);
+    }
+
+    [Fact]
+    public void MissingBoundaryBelowTheHeadingDoesNotTurnItIntoALesson()
+    {
+        var page = SplitFirstRow(true, false);
+        page = page with { Lines = page.Lines.Select(l => l.Y1 == 99 ? l with { X1 = 50 } : l).ToArray() };
+        Assert.Equal("P08", Assert.Throws<PdfParseException>(() => PdfScheduleParser.Timetable([page])).Stage);
+    }
+
+    private static PdfPageLayout SplitFirstRow(bool heading, bool spans)
+    {
+        var page = TimetableLayout("架空科目A", "架空教員A", "架空教室A");
+        var lines = page.Lines.ToList();
+        var glyphs = page.Glyphs.Where(g => g.SourceLine < 4).ToList();
+        if (heading)
+        {
+            lines.Add(new(40, 99, 440, 99));
+            if (!spans) lines.Add(new(0, 99.06, 40, 99.06));
+            glyphs.AddRange([new("架空見出し", 41, 92, 8, 4), new("架空見出し", 51, 92, 8, 4)]);
+        }
+        lines.AddRange([new(40, 112, 50, 112), new(50, 110, 60, 110)]);
+        glyphs.AddRange([new("架空科目A", 41, 101, 8, 6), new("架空科目B", 41, 121, 8, 6), new("架空科目C", 51, 101, 8, 6)]);
+        return page with { Lines = lines, Glyphs = glyphs };
+    }
+
+    [Fact]
     public void TimetablePreservesParallelLessonsAndEmptyRoom()
     {
         var analysis = PdfScheduleParser.Timetable([TimetableLayout("科A・科B", "教A・教B", "室A・")]);
@@ -180,6 +238,19 @@ public sealed class PdfParsingTests
         paths.Operation("re", [20, 20, 50, 30]); paths.Operation("f", []);
         var rule = Assert.Single(paths.Finish()); Assert.True(rule.Vertical); Assert.Equal(10.5, rule.X1);
     }
+    [Fact]
+    public void SavedPdfTextIsReadOnlyForTheRequestedPageEvenWithoutATimetableGrid()
+    {
+        var bytes = FictionalTimetablePdf.ViewerPages(Path.Combine(AppContext.BaseDirectory, "fixtures"));
+        using var stream = new MemoryStream(bytes);
+        Assert.Equal("架空教員B", PdfPigLayoutReader.PageText(stream, 2));
+        stream.Position = 0;
+        Assert.Equal("架空科目A", PdfPigLayoutReader.PageText(stream, 1));
+        stream.Position = 0;
+        Assert.Null(PdfPigLayoutReader.PageText(stream, 3));
+        Assert.Throws<OperationCanceledException>(() => PdfPigLayoutReader.PageText(stream, 1, new(true)));
+    }
+
     [Fact]
     public void ReaderVerifiesACompleteSyntheticPdfWithExplicitUnicodeAndFontMetrics()
     {

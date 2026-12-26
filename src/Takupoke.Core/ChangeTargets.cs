@@ -32,7 +32,7 @@ public sealed record ChangeEditionProvenance(string SourceDigest, string SourceN
 public sealed record RetainedChangeEdition(ChangeEditionProvenance Provenance, IReadOnlyList<ScheduleChange> Records, string? SourceIdentity = null, bool Personal = false);
 
 /// <summary>What the user took back or excluded, so that a kept earlier row does not bring it back.</summary>
-/// <param name="UndoneRows">Rows of the current file whose corrected target classes were withdrawn.</param>
+/// <param name="UndoneRows">Rows whose corrected class, date or period was withdrawn or replaced.</param>
 /// <param name="UndoneOriginals">The text of those rows that is unique in the file, for matching earlier versions.</param>
 /// <param name="ExcludedOriginals">The same for excluded rows.</param>
 /// <param name="Fingerprints">Rows already taken back while this same file was in use.</param>
@@ -46,16 +46,20 @@ public sealed record ChangeWithdrawals(IReadOnlySet<int> ExcludedRows, IReadOnly
     public static ChangeWithdrawals Create(ChangeEditTable table, IReadOnlyDictionary<int, ChangeRowEdit> before, IReadOnlyDictionary<int, ChangeRowEdit> after,
         ChangeResolution resolution, bool manual, IReadOnlyList<string> fingerprints, CancellationToken token = default)
     {
-        var targets = Enumerable.Range(0, table.Headers.Count).Where(column => ChangeNormalizer.Text(table.Headers[column]) is "学 年" or "学科・クラス").ToArray();
-        var undone = manual ? before.Where(pair => targets.Any(column => pair.Value.Values.ContainsKey(column) && after.GetValueOrDefault(pair.Key)?.Values.ContainsKey(column) != true))
+        var date = table.DateColumn;
+        var targets = Enumerable.Range(0, table.Headers.Count)
+            .Where(column => column == date || ChangeNormalizer.Text(table.Headers[column]) is "学 年" or "学科・クラス")
+            .Concat(ChangeNormalizer.Columns(table.Headers)[ChangeNormalizer.Field.Period]).ToArray();
+        var undone = manual ? before.Where(pair => targets.Any(column => pair.Value.Values.TryGetValue(column, out var old)
+                && after.GetValueOrDefault(pair.Key)?.Values.GetValueOrDefault(column) != old))
             .Select(pair => pair.Key).ToHashSet() : [];
         var excluded = after.Where(pair => pair.Value.Excluded).Select(pair => pair.Key).ToHashSet();
         if (resolution.Unresolved.Count == 0 || undone.Count == 0 && excluded.Count == 0) return new(excluded, undone, new HashSet<string>(), new HashSet<string>(), fingerprints);
         var counts = new Dictionary<ChangeOriginalRow, int>();
         foreach (var row in table.RowIds()) { token.ThrowIfCancellationRequested(); var original = table.Original(row); counts[original] = counts.GetValueOrDefault(original) + 1; }
         bool Unique(int row) => counts.GetValueOrDefault(table.Original(row)) == 1;
-        return new(excluded, undone, resolution.Unresolved.Where(pending => undone.Contains(pending.SourceRow) && Unique(pending.SourceRow)).Select(pending => pending.Original).ToHashSet(),
-            excluded.Where(Unique).Select(row => ChangeNormalizer.OriginalText(table.Rows[row - 1], table.OriginalHeaders ?? table.Headers)).ToHashSet(), fingerprints);
+        string Original(int row) => ChangeNormalizer.OriginalText(table.Rows[row - 1], table.OriginalHeaders ?? table.Headers);
+        return new(excluded, undone, undone.Where(Unique).Select(Original).ToHashSet(), excluded.Where(Unique).Select(Original).ToHashSet(), fingerprints);
     }
 }
 public sealed record ChangeRetentionResult(IReadOnlyList<RetainedChangeEdition> Editions, IReadOnlyList<string> Undone);

@@ -5,6 +5,45 @@ namespace Takupoke.Core.Tests;
 
 public sealed class TimetableEngineTests
 {
+    [Theory]
+    [InlineData(MaterialKind.Timetable)]
+    [InlineData(MaterialKind.Exam)]
+    [InlineData(MaterialKind.ExamReturn)]
+    public void MergedSourceNamesEachPeriodOnlyWhenItsNotesDiffer(MaterialKind kind)
+    {
+        string[] Lines(string note) => ["架空科目A", "架空教員A", "架空教室A", note];
+        string Source(string note) => string.Join("\n", Lines(note));
+        ScheduleBlock Card(string second)
+        {
+            var normal = Timetable(Lesson(1) with { SourceText = Source("架空注記A") }, Lesson(2) with { SourceText = Source(second) });
+            var special = Special(kind, ScheduleTimes.Normal[1]) with
+            {
+                Lessons = [new(Day.Iso(), "1_CN", 1, 1, 1, null, Lines("架空注記A"), 1), new(Day.Iso(), "1_CN", 2, 2, 2, null, Lines(second), 1)]
+            };
+            var engine = new TimetableEngine(kind == MaterialKind.Timetable ? new(Timetable: normal) : new(Specials: [special]));
+            return Assert.Single(engine.Blocks(Day, "1_CN"));
+        }
+        Assert.Equal(Source("架空注記A"), Card("架空注記A").SourceText);
+        Assert.Equal($"1限\n{Source("架空注記A")}\n\n2限\n{Source("架空注記B")}", Card("架空注記B").SourceText);
+    }
+
+    [Fact]
+    public void PersonalGridUsesLocalClocksBeforeBorrowingAndKeepsNeighbouringLessons()
+    {
+        var next = Day.AddDays(1);
+        var exam = Special(MaterialKind.Exam, new("12:00", "12:30"));
+        var data = new ScheduleData(Timetable: Timetable(Lesson(2) with { Weekday = next.SchoolWeekday() }), Specials: [exam]);
+        MinuteRange?[] Grid(ScheduleData source, DateOnly day) => new TimetableEngine(source).PersonalPeriodTimes(day, [Day, next], ["1_CN"], 2);
+        Assert.Equal(MinuteRange.From(ScheduleTimes.Normal[1]), Grid(data, next)[0]);
+        Assert.Equal(MinuteRange.From(ScheduleTimes.Normal[2]), Grid(data, next)[1]);
+        Assert.Null(Grid(data, Day)[1]);
+        Assert.Equal(new MinuteRange(720, 750), Grid(data, Day)[0]);
+        var registered = new ScheduleTimes(1, [new(next.Iso(), [new(1, "07:00", "07:30")])]);
+        Assert.Equal(new MinuteRange(420, 450), Grid(data with { Times = registered }, next)[0]);
+        var own = exam with { PeriodTimes = new Dictionary<int, TimeRange> { [2] = new("12:35", "13:00") } };
+        Assert.Equal(new MinuteRange(755, 780), Grid(data with { Specials = [own] }, Day)[1]);
+    }
+
     [Fact]
     public void ProjectionMemoIsScopedToItsEngineAndEvictionRetainsExactResults()
     {

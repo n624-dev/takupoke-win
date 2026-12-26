@@ -71,7 +71,7 @@ class Model
     private bool _failure;
     public Model(bool tray, bool setup, bool failure) { Preferences = new() { KeepInTray = tray, SetupCompleted = setup }; _failure = failure; }
     public Task SetLockedAsync(bool locked) => Task.CompletedTask;
-    public Task ResumeAutomaticRefreshAsync(bool force) => Task.CompletedTask;
+    public Task ResumeAfterSystemPauseAsync() => Task.CompletedTask;
     public void Cancel() {}
     private async Task RunAsync(Func<CancellationToken,Task> action) { await action(default); }
     private void InitializePlatform() {}

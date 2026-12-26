@@ -10,7 +10,7 @@ public sealed record ChangeTable(IReadOnlyList<IReadOnlyList<string>> Rows, IRea
 /// <summary>Reads only bounded XML parts in memory. Formulas are never run and links are never followed.</summary>
 public static partial class XlsxChangeReader
 {
-    public const int Version = ClassCatalog.Version;
+    public const int Version = ClassCatalog.Version + 1;
     public const string SheetName = "時間割変更";
     private const string SpreadsheetNamespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private const string RelationshipNamespace = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -107,8 +107,8 @@ public static partial class XlsxChangeReader
         foreach (var (row, issues) in content.Issues)
             foreach (var (column, issue) in issues) if (issue == ChangeErrorCode.Formula && column < written[row - 1].Count) ((string[])written[row - 1])[column] = "";
         var header = ChangeNormalizer.HeaderIndex(written) + 1;
-        var headers = rows[header - 1].Select(ChangeNormalizer.Token).ToArray();
-        var date = Array.IndexOf(headers, "月日"); var updated = Array.FindIndex(headers, ChangeNormalizer.IsUpdatedHeader);
+        var headers = rows[header - 1].Select(ChangeNormalizer.Text).ToArray();
+        var date = Array.IndexOf(headers, "月日");
         var cellIssues = content.Issues.ToDictionary(pair => pair.Key, pair => (IReadOnlyDictionary<int, ChangeErrorCode>)pair.Value);
         foreach (var (row, issues) in content.Issues.OrderBy(pair => pair.Key))
             foreach (var (column, issue) in issues.OrderBy(pair => pair.Key))

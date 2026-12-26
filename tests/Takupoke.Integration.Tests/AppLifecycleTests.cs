@@ -88,6 +88,45 @@ public sealed partial class AppLifecycleTests
         public override long TimestampFrequency => 1;
         public override long GetTimestamp() => Seconds;
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HalfYearTickUpdatesOnlyUnreachableWeeks(bool overlap)
+    {
+        await using var fixture = new Fixture(); await fixture.Preferences();
+        var clock = new HomeClockProvider(); var model = fixture.Create(clock: clock); await model.InitializeLocalAsync();
+        var timer = Assert.Single(fixture.Dispatcher.Timers); var anchor = model.NavigationAnchor;
+        var selected = overlap ? new DateOnly(2032, 10, 1).Monday() : anchor.Monday();
+        model.OpenWeek(selected); clock.Now = clock.Now.AddDays(1); timer.Fire();
+        Assert.Equal(anchor, model.NavigationAnchor); Assert.Equal(selected, model.WeekStart);
+        clock.Now = DateTimeOffset.Parse("2032-10-11T08:00:00+09:00"); timer.Fire();
+        await Observe(model, () => !model.Busy && model.Materials.Count == 4);
+        Assert.Equal(model.Today, model.NavigationAnchor);
+        Assert.Equal(overlap ? selected : model.Today.Monday(), model.WeekStart);
+        Assert.False(model.AutomaticRefreshPaused);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetentionPauseRechecksWithoutActivationAndRespectsUserStop(bool stopped)
+    {
+        await using var fixture = new Fixture(); await fixture.Preferences();
+        var clock = new HomeClockProvider(); var model = fixture.Create(clock: clock); await model.InitializeLocalAsync();
+        var timer = Assert.Single(fixture.Dispatcher.Timers);
+        var path = Path.Combine(fixture.Root, "school-data-period.json"); var marker = await File.ReadAllBytesAsync(path);
+        File.Delete(path); Directory.CreateDirectory(path); await model.RefreshAsync();
+        Assert.True(model.AutomaticRefreshPaused); Assert.False(model.RetentionRecoveryNeeded); Assert.Empty(model.Materials);
+        if (stopped) model.SuspendAutomaticRefresh();
+        var epoch = model.PrivateEpoch; timer.Fire(); Assert.Equal(epoch, model.PrivateEpoch);
+        clock.Now = clock.Now.AddMinutes(1); timer.Fire(); await Observe(model, () => !model.Busy);
+        Assert.True(model.PrivateEpoch > epoch); Assert.True(model.AutomaticRefreshPaused);
+        Directory.Delete(path); await File.WriteAllBytesAsync(path, marker); clock.Now = clock.Now.AddMinutes(1); timer.Fire();
+        await Observe(model, () => !model.Busy);
+        Assert.Equal(4, model.Materials.Count); Assert.False(model.RetentionRecoveryNeeded);
+        Assert.Equal(stopped, model.AutomaticRefreshPaused);
+    }
+
     private sealed class HomeClockProvider : TimeProvider
     {
         public DateTimeOffset Now = DateTimeOffset.Parse("2032-04-05T08:00:00+09:00");
@@ -567,6 +606,57 @@ public sealed partial class AppLifecycleTests
         await model.SetLockedAsync(false);
         Assert.NotNull(model.Data.Changes);
     }
+    [Fact]
+    public async Task UserStopSurvivesUnlockUntilTheAppReturns()
+    {
+        await using var fixture = new Fixture(); var model = await ReadyChanges(fixture, tray: true);
+        model.SuspendAutomaticRefresh();
+        var reads = fixture.Identity.Reads;
+        await model.SetLockedAsync(true);
+        await model.SetLockedAsync(false);
+        await model.RefreshAutomaticallyAsync(force: true);
+        Assert.True(model.AutomaticRefreshPaused);
+        Assert.Equal(reads, fixture.Identity.Reads);
+        Assert.NotNull(model.Data.Changes);
+        await model.ResumeAutomaticRefreshAsync();
+        Assert.False(model.AutomaticRefreshPaused); Assert.NotNull(model.Data.Changes);
+        Assert.True(fixture.Identity.Reads > reads);
+    }
+
+    [Theory]
+    [InlineData("manual")]
+    [InlineData("files")]
+    [InlineData("status")]
+    [InlineData("select")]
+    [InlineData("fetch")]
+    [InlineData("reparse")]
+    [InlineData("return")]
+    public async Task UserStopSurvivesSleepUntilAnExplicitActionResumesChecks(string action)
+    {
+        await using var fixture = new Fixture(); var model = await ReadyChanges(fixture);
+        var reads = fixture.Identity.Reads;
+        model.SuspendAutomaticRefresh();
+        model.Cancel(); // Windows suspended.
+        await model.ResumeAfterSystemPauseAsync();
+        Assert.True(model.AutomaticRefreshPaused); Assert.Equal(reads, fixture.Identity.Reads);
+        await (action switch
+        {
+            "manual" => model.RefreshAsync(),
+            "files" => model.CheckFilesAsync(),
+            "status" => model.CheckStatusAsync(),
+            "select" => model.SelectAsync(MaterialKind.Changes, Path.Combine(fixture.Root, "fictional.xlsx")),
+            "fetch" => model.CheckFileAsync(MaterialKind.Changes),
+            "reparse" => model.ReparseAsync(MaterialKind.Changes),
+            "return" => model.ResumeAutomaticRefreshAsync(refresh: false),
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        });
+        Assert.False(model.AutomaticRefreshPaused);
+        reads = fixture.Identity.Reads;
+        model.Cancel();
+        await model.ResumeAfterSystemPauseAsync();
+        Assert.False(model.AutomaticRefreshPaused); Assert.True(fixture.Identity.Reads > reads);
+    }
+
     [Fact]
     public async Task ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume()
     {

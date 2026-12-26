@@ -10,6 +10,24 @@ public sealed class ChangeRowReaderTests
 {
     private static readonly XNamespace Ns = FictionalChangeWorkbook.Namespace;
 
+    [Theory]
+    [InlineData(ChangeGroupAction.Undo)]
+    [InlineData(ChangeGroupAction.Value)]
+    public void BulkEditWaitsForCurrentCheckAndPreservesNewerCorrections(ChangeGroupAction action)
+    {
+        var draft = new ChangeEditorDraft(XlsxChangeReader.ReadEditable(FictionalChangeWorkbook.WithWeekdayTail()), 2032);
+        foreach (var row in new[] { 2, 3, 5 }) draft.SetValue(row, 0, "2");
+        var group = Assert.Single(Verify(draft).SavedGroups, item => item.SavedValue == "2");
+        draft.SetValue(3, 0, "3");
+        draft.Apply(group, action, group.Rows, "4");
+        Assert.Equal("3", draft.FieldText(3, 0)); Assert.Equal("2", draft.FieldText(2, 0));
+        Assert.Empty(draft.ActiveRows(group));
+        Verify(draft); Assert.True(draft.ActiveRows(group).SetEquals([2, 5]));
+        draft.Apply(group, action, group.Rows, "4");
+        Assert.Equal("3", draft.FieldText(3, 0));
+        Assert.Equal(action == ChangeGroupAction.Undo ? null : "4", draft.Edit(2).Values.GetValueOrDefault(0));
+    }
+
     [Fact]
     public void IdenticalWeekdayTailIsOneGroupAndEveryRowNeedsItsOwnDecision()
     {
@@ -22,7 +40,7 @@ public sealed class ChangeRowReaderTests
         Assert.Equal(Enumerable.Range(200, 101), groups[2].Rows); Assert.Equal("200〜300行目", ChangeIssueGroup.DescribeRanges(groups[2].Rows));
         Assert.Equal(103, draft.PendingRows.Count); Assert.False(draft.CanApply);
 
-        draft.SetExcluded(3, true); draft.Apply(groups[1], ChangeGroupAction.Exclude, [4]);
+        draft.SetExcluded(3, true); Verify(draft); draft.Apply(groups[1], ChangeGroupAction.Exclude, [4]); Verify(draft);
         draft.Apply(groups[2], ChangeGroupAction.Exclude, Enumerable.Range(200, 100));
         Assert.Equal([300], Verify(draft).Groups.Single().Rows); Assert.False(draft.CanApply);
         Assert.Equal(ChangeErrorCode.WeekdayOnly, Assert.Throws<ChangeParseException>(() => view.Table.Resolve(draft.Edits, 2032)).Code);
@@ -143,6 +161,28 @@ public sealed class ChangeRowReaderTests
         Assert.False(XlsxChangeReader.ReadEditable(bytes, layout).RequiresLayoutConfirmation);
         var draft = new ChangeEditorDraft(moved, 2032); Verify(draft); Assert.False(draft.CanApply);
         draft.ConfirmLayout(); Assert.False(draft.RequiresLayoutConfirmation); Assert.True(draft.Changed);
+    }
+
+    [Fact]
+    public void ConfirmedDuplicateHeadingRestoresTheChosenRowAndItsEditsOnlyForTheSameFile()
+    {
+        var bytes = FictionalChangeWorkbook.Create(sheet =>
+        {
+            var copy = new XElement(sheet.Descendants(Ns + "row").First());
+            copy.SetAttributeValue("r", 4);
+            foreach (var cell in copy.Elements(Ns + "c")) cell.SetAttributeValue("r", ((string)cell.Attribute("r")!)[0] + "4");
+            sheet.Descendants(Ns + "row").Single(row => (string?)row.Attribute("r") == "4").ReplaceWith(copy);
+        });
+        var draft = new ChangeEditorDraft(XlsxChangeReader.ReadEditable(bytes, headerRow: 4), 2032);
+        draft.ConfirmLayout(); draft.SetValue(5, 6, "架空科目B"); Verify(draft); Assert.True(draft.CanApply);
+        var saved = draft.Table.Save("架空資料", "digest", 2032, draft.Edits);
+        var personal = new PersonalChangeSettings(2032, draft.Layout, saved, [], "digest");
+        var restored = XlsxChangeReader.ReadEditable(bytes, personal.Layout, confirmedDigest: true).Restore(personal, "架空資料", "digest", 2032);
+        Assert.Equal(4, restored.Table.HeaderRow); Assert.False(restored.RequiresLayoutConfirmation);
+        Assert.Equal(draft.Edits, restored.Edits); Assert.Empty(restored.Previous);
+        var requested = XlsxChangeReader.ReadEditable(bytes, personal.Layout, headerRow: 1, confirmedDigest: true);
+        Assert.Equal(1, requested.Table.HeaderRow); Assert.True(requested.RequiresLayoutConfirmation);
+        Assert.True(XlsxChangeReader.ReadEditable(bytes, personal.Layout).RequiresLayoutConfirmation);
     }
 
     [Fact]

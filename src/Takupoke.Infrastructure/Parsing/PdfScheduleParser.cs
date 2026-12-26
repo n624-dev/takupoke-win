@@ -8,8 +8,8 @@ namespace Takupoke.Infrastructure.Parsing;
 
 public static partial class PdfScheduleParser
 {
-    public const int TimetableVersion = 13;
-    public const int SpecialVersion = 12;
+    public const int TimetableVersion = 14;
+    public const int SpecialVersion = 13;
     private const int MaximumRecords = 10000;
     private static string Joined(IEnumerable<PdfGlyph> glyphs) => string.Concat(glyphs.Select(g => g.Text));
     private static string Heading(PdfPageLayout page, double fraction) => PdfGrid.Key(string.Concat(PdfGrid.Rows(page.Glyphs.Where(g => g.Cy < page.Height * fraction)).Select(Joined)));
@@ -47,11 +47,12 @@ public static partial class PdfScheduleParser
             if (grade != "AI" && !Regex.IsMatch(grade, "^[1-9]$")) throw new PdfParseException("P15", 1);
             var name = ClassSelection.Canonical(grade + "_" + label);
             if (!classes.Add(name)) throw new PdfParseException("P16", 1);
-            row = row with { Top = Math.Max(row.Top, grid.Box(header[0].Cx, y).Top) };
+            if (classIndex == 0) row = row with { Top = FirstClassTop(page, header, first.Bottom, row.Top, y) };
             for (var column = 0; column < header.Count; column++)
                 foreach (var box in grid.Slices(row, header[column].Cx))
                 {
                     token.ThrowIfCancellationRequested();
+                    if (classIndex == 0 && box.Top < row.Top - 0.8) throw new PdfParseException("P08", 1);
                     var position = new PdfFailurePosition(classIndex + 1, column / 8 + 1, column % 8 + 1);
                     IReadOnlyList<string> lines;
                     try { lines = grid.TimetableText(box); }
@@ -75,6 +76,31 @@ public static partial class PdfScheduleParser
         if (classes.Count == 0 || output.Count == 0) throw new PdfParseException("P04", 1);
         return new(year, heading.Contains("前期") ? "前期" : "後期", output.Select(ClassAssignment.Assign).ToArray());
     }
+
+    private static double FirstClassTop(PdfPageLayout page, IReadOnlyList<PdfGlyph> periods, double headerBottom, double classTop, double labelY)
+    {
+        // A separate class cell already starts below the supplementary heading.
+        if (classTop > headerBottom + 0.8) return classTop;
+
+        // A spanning class cell needs a boundary shared by all periods. A rule
+        // inside just one or a few lesson cells must stay available to Slices.
+        var rules = page.Lines.Where(l => l.Horizontal && headerBottom + 0.8 < l.Y1 && l.Y1 < labelY - 0.5)
+            .OrderBy(l => l.Y1).ToArray();
+        var edges = new List<(double First, double Last)>();
+        foreach (var period in periods)
+        {
+            bool Crosses(PdfRule l) => l.X1 - 0.8 <= period.Cx && period.Cx <= l.X2 + 0.8;
+            if (rules.FirstOrDefault(Crosses) is not { } first) return headerBottom;
+            edges.Add((first.Y1, rules.Last(Crosses).Y1));
+        }
+        // The first boundary must agree across the table, and at least one
+        // column must establish it unambiguously before the class label.
+        var top = edges.Min(column => column.First);
+        if (edges.Any(column => column.First > top + 0.8) || edges.All(column => column.Last > top + 0.8))
+            throw new PdfParseException("P08", 1);
+        return top;
+    }
+
     public static string CollapseRoomMarks(string room)
     {
         var output = new StringBuilder(); var afterKana = false; char? repeated = null;

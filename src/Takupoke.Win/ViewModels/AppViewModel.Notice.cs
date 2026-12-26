@@ -35,8 +35,7 @@ public sealed partial class AppViewModel
         var upcoming = kind == MaterialKind.Changes
             ? Preferences.IncludesChanges ? Engine.Changes(classes, ChangeRange.Today, Today, Today.Monday())
                 .Where(change => change.RetainedFrom is null && change.DetailPeriods is not null).Select(change => change.ChangeDate) : []
-            : (Data.Specials ?? []).Where(special => special.Kind == kind).SelectMany(special => special.Lessons)
-                .Where(lesson => classes.Contains(lesson.ClassName)).Select(lesson => lesson.Date);
+            : Engine.VisibleSpecialDates(kind, Preferences.SelectedClasses);
         var target = notice.Target(Today, document, ScheduleNotice.SelectionRevision(classes, Preferences.International, MappingRevision),
             Preferences.IncludesChanges && classes.Count > 0, upcoming.Select(date => SchoolDate.TryParse(date, out var day) ? day : (DateOnly?)null).OfType<DateOnly>());
         NavigationAnchor = Today; WeekStart = Today.Monday();

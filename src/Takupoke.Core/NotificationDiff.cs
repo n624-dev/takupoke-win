@@ -23,6 +23,7 @@ public sealed record ChangeNoticeTarget(string Date, string ClassName, string Pe
 /// <summary>What the user's timetable shows now. Only changes seen there are announced.</summary>
 /// <param name="Rules">Identifies the name rules that decided which rows are for international students.</param>
 public sealed record ChangeNoticeScope(bool ShowsChanges, bool International, string Rules);
+/// <summary>Fingerprint identifies one delivery across retries. Older notices used the revision itself as the tag.</summary>
 public sealed record PendingNotice(string Fingerprint, int Count, IReadOnlyList<ChangeNoticeTarget>? ChangeTargets = null, string? Revision = null);
 public sealed record NotificationBaseline(IReadOnlyList<ChangeFingerprint>? Changes = null,
     IReadOnlyDictionary<string, string>? SpecialDigests = null, IReadOnlyDictionary<string, PendingNotice>? Pending = null,
@@ -186,7 +187,7 @@ public static class NotificationDiff
                 // Collect unsent slots across updates, counting a repeatedly changed slot once.
                 var retained = pending.GetValueOrDefault("changes")?.ChangeTargets ?? [];
                 targets = VisibleTargets(EligibleTargets(retained.Concat(targets), today, classes), changes, scope);
-                pending["changes"] = new(ChangeRevision(changes), Count(targets), targets, ChangeRevision(changes));
+                pending["changes"] = new(Guid.NewGuid().ToString("N"), Count(targets), targets, ChangeRevision(changes));
             }
             else if (pending.TryGetValue("changes", out var retained))
             {
@@ -200,8 +201,8 @@ public static class NotificationDiff
         foreach (var pair in specialDigests)
         {
             if (State(pair.Key) != NotificationSourceState.Available) continue;
-            if (notifySpecials && specials.TryGetValue(pair.Key, out var old) && old != pair.Value) pending[pair.Key] = new(pair.Value, 1);
-            else if (pending.GetValueOrDefault(pair.Key)?.Fingerprint != pair.Value) pending.Remove(pair.Key);
+            if (notifySpecials && specials.TryGetValue(pair.Key, out var old) && old != pair.Value) pending[pair.Key] = new(Guid.NewGuid().ToString("N"), 1, Revision: pair.Value);
+            else if (pending.TryGetValue(pair.Key, out var waiting) && (waiting.Revision ?? waiting.Fingerprint) != pair.Value) pending.Remove(pair.Key);
             specials[pair.Key] = pair.Value;
         }
         if (!notifyChanges) pending.Remove("changes");

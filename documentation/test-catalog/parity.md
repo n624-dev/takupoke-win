@@ -1,7 +1,7 @@
 # 固定iOS参照・独立期待値
 
 対応関係・宣言名・実行方法のSHA-256：
-`a0df55d689247ec70d77c97b0bfa2f90efda949827dbf8e935fa4a8878fabf90`
+`3ca200b36096372ea414e4dd882a5e1bb33fff892305b91f2a73df90530ed8eb`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -70,6 +70,11 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ExamMatchesIosCoveredClassesDatesTimesAndMergedLessons`
 - `ExamSeparatesSubjectTeacherAndRoom`
 - `ReturnMatchesIosSplitCellsAndDifferentTimesOnSubsequentDays`
+- `FirstReturnClassIncludesTheWholeCellBelowHeadings`
+- `FirstReturnClassExcludesTheSecondHeadingBand`
+- `FirstReturnClassWithUnboundedTextIsRefused`
+- `FirstReturnClassAllowsPeriodNumbersCenteredAboveTheRule`
+- `FirstReturnClassIgnoresNotesBeyondTheLastColumn`
 - `BlankPartOfADividedClassCellBelongsToTheSameClass`
 - `BlankClassCellWithoutACompleteBorderIsRefused`
 - `MissingSpecialTimeCannotBeReplacedByOrdinaryTime`

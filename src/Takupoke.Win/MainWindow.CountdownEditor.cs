@@ -210,7 +210,20 @@ public sealed partial class MainWindow
             saving = true;
             try
             {
-                if (!(draft.IsAutomatic ? await _model.SaveCountdownAutomaticAsync(draft.Automatic(), _countdownOrigin) : await _model.SaveCountdownAsync(draft.Registration()))) return;
+                var visit = _pageVersion;
+                var origin = _countdownOrigin;
+                var automatic = draft.IsAutomatic ? draft.Automatic() : null;
+                var registration = draft.IsAutomatic ? null : draft.Registration();
+                var saved = automatic is null ? await _model.SaveCountdownAsync(registration!)
+                    : await _model.SaveCountdownAutomaticAsync(automatic, origin);
+                if (!saved)
+                {
+                    _model.ReportWriteFailure(_model.CountdownMessage ?? Tr("カウントダウンを保存できません。前の設定を保持しています。"));
+                    if (visit == _pageVersion && _countdownDraft == draft) _formRefresh?.Invoke();
+                    return;
+                }
+                if (visit != _pageVersion || _page != "countdown.edit" || draft != _countdownDraft || !CanSaveCountdown(draft)
+                    || (automatic is null ? registration != draft.Registration() : automatic != draft.Automatic() || origin != _countdownOrigin)) return;
                 if (_countdownReturn == "countdown.pick") { _countdownDraft = null; await OpenCountdownItem(draft.Id); }
                 else await Close();
             }

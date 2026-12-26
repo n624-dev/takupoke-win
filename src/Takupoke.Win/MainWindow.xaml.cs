@@ -14,7 +14,9 @@ namespace Takupoke.Win;
 public sealed partial class MainWindow : Window
 {
     private readonly AppViewModel _model;
-    private string _page = "home";
+    // A visit ends even when the user later returns to the same page and item.
+    private long _pageVersion;
+    private string _page { get; set { if (field != value) _pageVersion++; field = value; } } = "home";
     private string? _renderedPage;
     private object? _dialogOwner;
     private bool _dialogOpen => _dialogOwner != null;
@@ -60,7 +62,7 @@ public sealed partial class MainWindow : Window
         };
         _model.HomeClockChanged += () => { if (_page == "home" && !_model.Busy && !_selectingMaterial) Render(); };
         _model.PropertyChanged += (_, _) => UpdateStatus();
-        _model.PrivateDataCleared += () => { ClosePrivatePopups(); if (_activeDialog is { } active) { active.Content = null; active.Hide(); } CloseBrowser(); if (_pdfImage is not null) _pdfImage.Source = null; _pdfDialog?.Hide(); Render(); };
+        _model.PrivateDataCleared += () => { ClosePrivatePopups(); if (_activeDialog is { } active) { active.Content = null; active.Hide(); } CloseBrowser(); ClearPdfPage(); _pdfDialog?.Hide(); Render(); };
         _model.CountdownActivated += OpenCountdownNotice;
         _model.NotificationActivated += () =>
         {
@@ -115,7 +117,7 @@ public sealed partial class MainWindow : Window
                 _desktop = new(WinRT.Interop.WindowNative.GetWindowHandle(this));
                 _desktop.LockedChanged += locked => _ = _model.SetLockedAsync(locked);
                 if (!DesktopIntegration.IsInputDesktopAccessible()) await _model.SetLockedAsync(true);
-                _desktop.Resumed += () => _ = _model.ResumeAutomaticRefreshAsync(force: true); _desktop.Suspended += _model.Cancel;
+                _desktop.Resumed += () => _ = _model.ResumeAfterSystemPauseAsync(); _desktop.Suspended += _model.Cancel;
                 _desktop.OpenRequested += ShowWindow; _desktop.ExitRequested += () => { _exitRequested = true; Close(); };
             }
             catch { await _model.SetLockedAsync(true); await Message(Tr("Windowsとの連携を開始できません"), Tr("ロック通知を受け取れないため学校データの利用を停止しました。通常ユーザー権限で再起動してください。")); }

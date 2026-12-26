@@ -10,30 +10,36 @@ namespace Takupoke.Win;
 public sealed partial class MainWindow
 {
     private string _linkQuery = "";
-    private StackPanel? _linkResults;
     private void BuildLinks()
     {
         TitleText(Tr("一覧"), "page-links");
         var search = new AutoSuggestBox { PlaceholderText = Tr("リンク名を検索"), Text = _linkQuery };
         AutomationProperties.SetAutomationId(search, "link-search");
         AutomationProperties.SetName(search, Tr("リンクを検索"));
-        search.TextChanged += (_, _) => { _linkQuery = search.Text; PopulateLinks(); }; Add(search);
+        var panel = new StackPanel { Spacing = 24 };
+        var epoch = _model.PrivateEpoch;
+        search.TextChanged += (_, _) =>
+        {
+            if (epoch != _model.PrivateEpoch) return;
+            _linkQuery = search.Text; PopulateLinks(panel);
+        };
+        Add(search);
         Add(IconButton(Tr("非表示のリンクを管理"), "settings", RestoreHiddenLinks));
-        _linkResults = new StackPanel { Spacing = 24 }; Add(_linkResults); PopulateLinks();
+        Add(panel); PopulateLinks(panel);
     }
-    private void PopulateLinks()
+    private void PopulateLinks(StackPanel panel)
     {
-        if (_linkResults is null || DeferRenderForPopups()) return;
-        _linkResults.Children.Clear();
+        if (DeferRenderForPopups()) return;
+        panel.Children.Clear();
         if (_model.Links is not { } links)
-        { _linkResults.Children.Add(Card(Panel(Text(_model.DamagedData.Contains(Infrastructure.Api.DataSet.Links) ? Tr("保存したリンクを読み込めません。取得し直してください。") : Tr("リンクはまだ取得していません。"), 18), IconButton(Tr("データを取得"), "download", () => OpenPage("account"))))); return; }
+        { panel.Children.Add(Card(Panel(Text(_model.DamagedData.Contains(Infrastructure.Api.DataSet.Links) ? Tr("保存したリンクを読み込めません。取得し直してください。") : Tr("リンクはまだ取得していません。"), 18), IconButton(Tr("データを取得"), "download", () => OpenPage("account"))))); return; }
         if (LinkSearch.Normalize(_linkQuery).Length > 0)
         {
             var results = links.Search(_linkQuery, _model.Preferences.HiddenIds).ToArray();
-            if (results.Length == 0) _linkResults.Children.Add(Text(Tr("該当するリンクはありません。")));
+            if (results.Length == 0) panel.Children.Add(Text(Tr("該当するリンクはありません。")));
             var group = new StackPanel { Spacing = 8 };
             foreach (var link in results) group.Children.Add(LinkButton(link, links.Categories.FirstOrDefault(category => category.Id == link.CategoryId)?.Label));
-            if (results.Length > 0) _linkResults.Children.Add(Card(group));
+            if (results.Length > 0) panel.Children.Add(Card(group));
         }
         else
             foreach (var category in links.Categories)
@@ -43,9 +49,9 @@ public sealed partial class MainWindow
                 var heading = Text(category.Label, 20); heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
                 var group = Panel(heading);
                 foreach (var link in items) group.Children.Add(LinkButton(link));
-                _linkResults.Children.Add(Card(group));
+                panel.Children.Add(Card(group));
             }
-        if (_linkResults.Children.Count == 0) _linkResults.Children.Add(Card(Text(Tr("表示するリンクがありません。非表示のリンクの設定を確認してください。"))));
+        if (panel.Children.Count == 0) panel.Children.Add(Card(Text(Tr("表示するリンクがありません。非表示のリンクの設定を確認してください。"))));
     }
     private FrameworkElement LinkButton(LinkItem link, string? subtitle = null)
     {

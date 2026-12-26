@@ -102,6 +102,7 @@ public sealed partial class AppViewModel
         {
             if (CountdownStorage != CountdownStorageState.Ready) return false;
             var next = edit(Countdown);
+            using var waiting = await WaitForOfflineWriteAsync();
             await _countdownStore.SaveAsync(next);
             Countdown = next; CountdownMessage = null;
         }
@@ -249,7 +250,7 @@ public sealed partial class AppViewModel
     private void CountdownTick(DateTimeOffset now)
     {
         if (_countdownDay != Today || now >= _countdownExpiry) RefreshCountdown();
-        if (now < _nextCountdownCheck || _automaticPaused || OfflineTest) return;
+        if (now < _nextCountdownCheck || AutomaticRefreshPaused || OfflineTest) return;
         _nextCountdownCheck = now.AddMinutes(15);
         foreach (var year in CountdownNoticeYears().ToArray()) _ = CheckEventSourceAsync(year);
     }

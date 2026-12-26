@@ -1,7 +1,7 @@
 # WinUI画面・行選択・表示領域・実操作・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`a00e85c424800b1dc22115fca42348c60d8533496f4ac8ad1f85819019f40586`
+`80fbe2bd71b70aafb43da8baf736dd7e715dddbacc605531debc2607fae9f821`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -81,6 +81,8 @@
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.cs)
 
+- `HalfYearTickUpdatesOnlyUnreachableWeeks`
+- `RetentionPauseRechecksWithoutActivationAndRespectsUserStop`
 - `HomeBoundaryNotificationsDoNotReplaceTheTimetablePeriodicClock`
 - `ProjectionOwnersReuseAcceptedInputsAndDiscardPrivateReferencesOnLock`
 - `LinkNavigationCoalescesAndCachedChecksAvoidBusyAndRedrawWithoutHidingErrorsOrRetention`
@@ -97,6 +99,8 @@
 - `FailedYearSaveKeepsItsDraftAndSuccessfulUnchangedSaveClearsIt`
 - `UnlockDuringUnfinishedReadReloadsAfterCancellationWithEitherTraySetting`
 - `FinishingBeforeUnlockAndRemainingLockedNeverApplyTheCancelledSnapshot`
+- `UserStopSurvivesUnlockUntilTheAppReturns`
+- `UserStopSurvivesSleepUntilAnExplicitActionResumesChecks`
 - `ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume`
 - `QueuedUnlockUsesTheNewRetentionLeaseAndKeepsTheOriginalFile`
 - `SamePeriodStartupReconcilesPendingWithoutClearingAcceptedOsHistory`
@@ -110,6 +114,7 @@
 
 ## [tests/Takupoke.Win.UITests/Program.RetentionRecovery.cs](../../tests/Takupoke.Win.UITests/Program.RetentionRecovery.cs)
 
+- `CheckPrivateLinkSearch`
 - `CheckRetentionRecovery`
 
 ## [tests/Takupoke.Integration.Tests/ProbeFileTests.cs](../../tests/Takupoke.Integration.Tests/ProbeFileTests.cs)
@@ -143,10 +148,13 @@
 - `CheckNewScreens`
 - `CheckDisplayOrder`
 - `CheckCountdown`
+- `CheckNavigationDuringWrites`
 - `CheckPersonalCalendar`
 - `CheckSyllabusAndDataSelection`
 - `CheckStatusDetails`
 - `CheckWeekEvents`
+- `CheckPersonalEventColumns`
 - `CheckScrollingAcrossRedraws`
 - `CheckEnglish`
 - `CheckPdfRecovery`
+- `CheckSavedPdf`

@@ -235,6 +235,28 @@ public sealed class XlsxChangeReaderTests
         }
     }
     [Fact]
+    public void OnlyTheExactDateHeadingUsesThe1904Epoch()
+    {
+        var bytes = Workbook(mutate: entries =>
+        {
+            XNamespace ns = Ns;
+            var sheet = XDocument.Parse(entries["xl/worksheets/sheet1.xml"]);
+            XElement Cell(string id) => sheet.Descendants(ns + "c").Single(c => (string?)c.Attribute("r") == id);
+            Cell("C1").Descendants(ns + "t").Single().Value = "月 日";
+            Cell("C2").Remove();
+            Cell("E1").Descendants(ns + "t").Single().Value = "月日";
+            Cell("E2").ReplaceWith(new XElement(ns + "c", new XAttribute("r", "E2"), new XElement(ns + "v", "45386")));
+            Cell("G2").Remove();
+            entries["xl/worksheets/sheet1.xml"] = sheet.ToString();
+            entries["xl/workbook.xml"] = entries["xl/workbook.xml"].Replace("<sheets>", "<workbookPr date1904=\"1\"/><sheets>");
+        });
+        var table = XlsxChangeReader.ReadEditable(bytes).Table;
+        Assert.Equal("2028-04-05", Assert.Single(table.Resolve(new Dictionary<int, ChangeRowEdit>(), 2032).Records).ChangeDate);
+        Assert.Equal("2028-04-05", Assert.Single(XlsxChangeReader.Parse(bytes, 2032)).ChangeDate);
+        Assert.False(ChangeRowEdit.None.WithValue(2, "架空メモ", "月 日").DeriveWeekday);
+    }
+
+    [Fact]
     public void CancellationStopsReading()
     {
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();

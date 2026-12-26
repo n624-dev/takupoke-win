@@ -1,7 +1,7 @@
 # 原本取得・更新・保存・監視
 
 対応関係・宣言名・実行方法のSHA-256：
-`58db8016a196503297af22fafb4337548f2795dc2f5b2de30c8abec5cca0162d`
+`0563375cab94a25da993441a2704ac48d122a95ecea30b22fb755b860967d74a`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -48,6 +48,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs](../../tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs)
 
+- `WithdrawingOrReplacingACorrectionRemovesItsOldSlotEvenWhileAnotherRowIsPending`
+- `ConfirmedBlankOptionalHeadingKeepsCorrectionsOnReanalysis`
 - `SavedCorrectionsPersistWithTheAnalysisAndSurviveRefreshReparseAndRestart`
 - `AnUpdatedFileKeepsCorrectionsOfUnchangedRowsAndNeverRevivesAReplacedOne`
 - `CorrectionsBelongToOneYearAndOnePath`
@@ -63,6 +65,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.cs)
 
+- `HalfYearTickUpdatesOnlyUnreachableWeeks`
+- `RetentionPauseRechecksWithoutActivationAndRespectsUserStop`
 - `HomeBoundaryNotificationsDoNotReplaceTheTimetablePeriodicClock`
 - `ProjectionOwnersReuseAcceptedInputsAndDiscardPrivateReferencesOnLock`
 - `LinkNavigationCoalescesAndCachedChecksAvoidBusyAndRedrawWithoutHidingErrorsOrRetention`
@@ -79,6 +83,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `FailedYearSaveKeepsItsDraftAndSuccessfulUnchangedSaveClearsIt`
 - `UnlockDuringUnfinishedReadReloadsAfterCancellationWithEitherTraySetting`
 - `FinishingBeforeUnlockAndRemainingLockedNeverApplyTheCancelledSnapshot`
+- `UserStopSurvivesUnlockUntilTheAppReturns`
+- `UserStopSurvivesSleepUntilAnExplicitActionResumesChecks`
 - `ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume`
 - `QueuedUnlockUsesTheNewRetentionLeaseAndKeepsTheOriginalFile`
 - `SamePeriodStartupReconcilesPendingWithoutClearingAcceptedOsHistory`
@@ -92,6 +98,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs)
 
+- `SpecialNoticeSkipsHiddenWeeks`
 - `ANoticeThatStartsTheAppOpensItsWeekOnceTheSavedDataIsLoaded`
 - `RemovingAnOptionalMaterialDeletesItsSavedDataAndNoticeButNotTheFile`
 - `APastSchoolYearIsCheckedOnlyOnRequest`

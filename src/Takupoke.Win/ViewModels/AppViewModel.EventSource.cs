@@ -38,6 +38,7 @@ public sealed partial class AppViewModel
 
     public Task CheckEventSourceAsync(int year, bool force = false)
     {
+        if (!force && _refreshPause == RefreshPause.User) return Task.CompletedTask;
         if (!_eventSourceChecksActive || _session.IsCancellationRequested || !EventRecords.TryGetValue(year, out var saved)) return Task.CompletedTask;
         if (!force && !ChecksEventsAutomatically(year)) return Task.CompletedTask;
         var target = EventSourceTarget.From(saved);

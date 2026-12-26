@@ -54,6 +54,20 @@ public sealed partial class AppLifecycleTests
     }
 
     [Fact]
+    public async Task DisablingCalendarsPublishesEmptyWeekBeforeDeletingFiles()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true); await f.Add(); Assert.Single(f.Titles());
+        bool? fileStillPresent = null;
+        f.Model.SnapshotChanged += () =>
+        {
+            if (!f.Model.PersonalCalendars.Enabled && f.Titles().Length == 0)
+                fileStillPresent ??= Directory.EnumerateFiles(f.Folder, "*.calendar").Any();
+        };
+        Assert.True(await f.Model.SavePersonalCalendarsAsync(s => s with { Enabled = false }));
+        Assert.True(fileStillPresent); Assert.Empty(Directory.EnumerateFiles(f.Folder, "*.calendar"));
+    }
+
+    [Fact]
     public async Task PersonalEventsStartOffAndAreStoredEncryptedAcrossRestarts()
     {
         await using var f = new PersonalFixture(); await f.Start();

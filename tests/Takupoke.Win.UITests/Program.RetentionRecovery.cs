@@ -1,4 +1,5 @@
 using System.IO;
+using System.Windows.Automation;
 using Takupoke.Core;
 using Takupoke.Infrastructure.Storage;
 
@@ -6,6 +7,23 @@ namespace Takupoke.Win.UITests;
 
 internal static partial class Program
 {
+    private static void CheckPrivateLinkSearch(string executable, string root)
+    {
+        Start(executable); Navigate("links");
+        SetSearch("かくうがくしゅう");
+        Wait(() => Find("link-fake-study")?.Current.Name.Contains("架空カテゴリ") == true, "search shows the saved link");
+        Navigate("home");
+        File.WriteAllText(Path.Combine(root, "school-data-period.json"), "{fictional-corrupt-marker");
+        Invoke("refresh-home");
+        Wait(() => Find("recover-retention")?.Current.IsEnabled == true, "the retention failure clears private views");
+        Navigate("links");
+        var search = WaitElement("link-search");
+        var edit = search.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)) ?? search;
+        Require(((ValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern)).Current.Value == "" && Find("link-fake-study") is null,
+            "the old search and its results are gone even though the page was closed when data was cleared");
+        Stop();
+    }
+
     private static void CheckRetentionRecovery(string executable, string originalRoot)
     {
         Stop();
@@ -15,6 +33,7 @@ internal static partial class Program
         {
             SeedAsync(root).GetAwaiter().GetResult();
             new PreferencesStore(root).SaveAsync(new() { SelectedClasses = ["3_IT"], MainColor = "purple" }).GetAwaiter().GetResult();
+            CheckPrivateLinkSearch(executable, root);
             var preferences = Path.Combine(root, "preferences.json"); var preferenceBytes = File.ReadAllBytes(preferences);
             var original = Path.Combine(root, "fake-available-original.pdf"); var originalBytes = File.ReadAllBytes(original);
             var publicFile = Path.Combine(root, "public-events", "fictional-retained.cache");

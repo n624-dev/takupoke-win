@@ -14,7 +14,9 @@ public sealed class PdfDialogLifecycleTests
         var dialog = window[window.IndexOf("    private async Task<ContentDialogResult> Dialog(", StringComparison.Ordinal)..window.IndexOf("    private async Task SelectMaterial(", StringComparison.Ordinal)];
         var button = window[window.IndexOf("    private Button Button(", StringComparison.Ordinal)..window.IndexOf("    private void Add(", StringComparison.Ordinal)];
         var owner = string.Join('\n', window.Split('\n').Where(line => line.TrimStart().StartsWith("private ", StringComparison.Ordinal) && (line.Contains(" _dialogOpen") || line.Contains(" _dialogOwner"))));
-        await CSharpMethodProbe.AssertRunAsync(Host.Replace("PDF_METHOD", pdf).Replace("DIALOG_METHOD", dialog).Replace("BUTTON_METHOD", button).Replace("OWNER_FIELD", owner));
+        var clearing = window.Split('\n').Single(line => line.Contains("_model.PrivateDataCleared +="));
+        await CSharpMethodProbe.AssertRunAsync(Host.Replace("PDF_METHOD", pdf).Replace("DIALOG_METHOD", dialog).Replace("BUTTON_METHOD", button)
+            .Replace("OWNER_FIELD", owner).Replace("ON_CLEAR", clearing));
     }
 
     private const string Host = """
@@ -35,7 +37,10 @@ class Program
         if(host.Model.Reads.Count>1)host.Model.Reads[1].SetResult(new byte[]{4,5,6});
         try{await second;}catch{failures.Add("Second PDF click leaked through the actual Button error handler");}
         Check(host.OwnsPdf && host.DialogOpen && ContentDialog.Active!=null,"Second completion must not erase the first PDF owner");
+        var page=host.Page!;
+        Check(page.Name=="このページから文字を読み取れませんでした。","A page without readable text must say so to screen readers");
         ContentDialog.Active?.Hide();await first;Check(!host.OwnsPdf&&!host.DialogOpen,"Manual close releases the PDF owner");
+        Check(page.Name==""&&page.Source==null,"The detached page must retain neither its accessible text nor its bitmap");
         if(failures.Count>0)throw new InvalidOperationException(string.Join("\n",failures));
 
         Reset();host=new();var pending=host.Pdf();var other=host.OtherDialog();
@@ -43,6 +48,18 @@ class Program
         // The old implementation incorrectly opens the other dialog; close it to finish the failed control.
         ContentDialog.Active?.Hide();await other;host.Model.Reads[0].SetResult(new byte[]{1});
         await ContentDialog.Started.Task;ContentDialog.Active?.Hide();await pending;
+
+        // Keep each extraction in progress until navigation or private-data cleanup cancels it.
+        Reset();host=new();PdfDocument.Pages=2;PdfPigLayoutReader.Hold=true;
+        pending=host.Pdf();host.Model.Reads[0].SetResult(new byte[]{1});
+        await ContentDialog.Started.Task;page=host.Page!;
+        var read=await PdfPigLayoutReader.Started[0].Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await host.NextPage.ClickAsync();
+        var next=await PdfPigLayoutReader.Started[1].Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Check(read.IsCancellationRequested&&!next.IsCancellationRequested,"Navigation must cancel only the old page");
+        host.Model.Lock();await pending;
+        Check(next.IsCancellationRequested&&page.Name==""&&page.Source==null,"Lock must stop the current extraction and clear the page");
+        PdfPigLayoutReader.Hold=false;
 
         foreach(var reason in new[]{"epoch","lock"})
         {
@@ -71,11 +88,16 @@ class Program
     }
     static void Reset(){ContentDialog.Reset();PdfDocument.FailAt="";PdfDocument.Pages=1;}
 }
-class Model {public bool Locked;public int PrivateEpoch;public List<TaskCompletionSource<byte[]>> Reads=new();public Task<byte[]> ReadPdfAsync(MaterialKind k,bool accepted){var t=new TaskCompletionSource<byte[]>();Reads.Add(t);return t.Task;} }
+class Model
+{
+    public bool Locked;public int PrivateEpoch;public event Action? PrivateDataCleared;
+    public void Lock(){Locked=true;PrivateEpoch++;PrivateDataCleared?.Invoke();}
+    public List<TaskCompletionSource<byte[]>> Reads=new();public Task<byte[]> ReadPdfAsync(MaterialKind k,bool accepted){var t=new TaskCompletionSource<byte[]>();Reads.Add(t);return t.Task;}
+}
 enum MaterialKind {Normal}
 class UIElement {}
 class Control:UIElement {}
-class Image:UIElement {public object? Source;}
+class Image:UIElement {public object? Source;public string Name="";}
 class TextBlock:UIElement {public string Text="";}
 class Button:Control {public object? Content;public HorizontalAlignment HorizontalAlignment;public Thickness? Padding;public int MinHeight;public CornerRadius? CornerRadius;public event Func<object?,EventArgs,Task>? Click;public Task ClickAsync()=>Click?.Invoke(this,EventArgs.Empty)??Task.CompletedTask;}
 enum HorizontalAlignment {Left}
@@ -91,17 +113,35 @@ class Border:UIElement {public UIElement? Child;public Thickness? Padding;}
 class Root {public object XamlRoot=new();}
 class ContentDialog
 {
+    public event EventHandler? Closing;
     public object? XamlRoot,Content;public string Title="",CloseButtonText="",PrimaryButtonText="";public ContentDialogButton DefaultButton;
     public static ContentDialog? Active;public static TaskCompletionSource Started=new();public static int ShowCalls;public static bool AutoClose;
     private TaskCompletionSource<ContentDialogResult> done=new();
     public Task<ContentDialogResult> ShowAsync(){ShowCalls++;if(Active!=null)throw new InvalidOperationException("One modal per window");Active=this;Started.TrySetResult();if(AutoClose)Hide();return done.Task;}
-    public void Hide(){if(ReferenceEquals(Active,this))Active=null;done.TrySetResult(ContentDialogResult.None);}
+    public void Hide(){Closing?.Invoke(this,EventArgs.Empty);if(ReferenceEquals(Active,this))Active=null;done.TrySetResult(ContentDialogResult.None);}
     public static void Reset(){if(Active!=null)throw new Exception("Leaked dialog");Started=new();ShowCalls=0;AutoClose=false;}
 }
 enum ContentDialogButton {Primary}
 enum ContentDialogResult {None,Primary}
-static class AutomationProperties {public static void SetName(object o,string v){}public static void SetAutomationId(object o,string v){} }
-class InMemoryRandomAccessStream:IDisposable {public void Seek(int n){}public void Dispose(){} }
+static class AutomationProperties {public static void SetName(object o,string v){if(o is Image image)image.Name=v;}public static void SetAutomationId(object o,string v){} }
+class InMemoryRandomAccessStream:IDisposable
+{
+    public void Seek(int n){}public void Dispose(){}
+    public InMemoryRandomAccessStream CloneStream()=>PdfPigLayoutReader.Hold?new():throw new IOException("fictional stream cannot be cloned");
+    public Stream AsStreamForRead()=>Stream.Null;
+}
+static class PdfPigLayoutReader
+{
+    public static bool Hold;
+    public static TaskCompletionSource<CancellationToken>[] Started=[new(TaskCreationOptions.RunContinuationsAsynchronously),new(TaskCreationOptions.RunContinuationsAsynchronously)];
+    public static string? PageText(Stream input,int page,CancellationToken token)
+    {
+        var cancelled=Task.Delay(Timeout.Infinite,token);
+        Started[page-1].SetResult(token);
+        cancelled.Wait(TimeSpan.FromSeconds(15));
+        throw new IOException("fictional unreadable stream");
+    }
+}
 class DataWriter:IDisposable {public DataWriter(object s){}public void WriteBytes(byte[] b){}public Task StoreAsync()=>Task.CompletedTask;public void DetachStream(){}public void Dispose(){} }
 class BitmapImage {public Task SetSourceAsync(object o)=>Task.CompletedTask;}
 class PdfDocument {public static string FailAt="";public static uint Pages=1;public uint PageCount=>Pages;public static Task<PdfDocument> LoadFromStreamAsync(object stream){if(FailAt=="load")throw new IOException("fictional load");return Task.FromResult(new PdfDocument());}public PdfPage GetPage(uint n)=>new();}
@@ -112,8 +152,12 @@ class MainWindow
     private Model _model=new();public Model Model=>_model;private Root RootGrid=new();private ContentDialog? _pdfDialog,_activeDialog;private Image? _pdfImage;
 OWNER_FIELD
     public bool DialogOpen=>_dialogOpen;public bool OwnsPdf=>_pdfDialog!=null&&_pdfImage!=null;
+    public Image? Page=>_pdfImage;
+    public Button NextPage=>((StackPanel)ContentDialog.Active!.Content!).Children.OfType<Button>().Single(b=>b.Content as string=="次のページ");
+    public MainWindow(){ON_CLEAR}
+    private void ClosePrivatePopups(){} private void CloseBrowser(){}
     public Task Pdf()=>ShowPdf(MaterialKind.Normal,true);public Task ClickPdf()=>Button("PDF",Pdf).ClickAsync();public Task OtherDialog()=>Dialog("Fictional",Text("fictional"));
-    private TextBlock Text(string text)=>new(){Text=text};private UIElement Panel(params UIElement[] items)=>new();private void Render(){}private void RegisterPopupTree(UIElement item){}
+    private TextBlock Text(string text)=>new(){Text=text};private UIElement Panel(params UIElement[] items)=>items[0];private void Render(){}private void RegisterPopupTree(UIElement item){}
 PDF_METHOD
 DIALOG_METHOD
 BUTTON_METHOD

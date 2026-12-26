@@ -205,12 +205,8 @@ public sealed partial class MainWindow
             ScheduleDetailRow(Tr("時刻"), time?.Display ?? Tr("未確認")), ScheduleDetailRow(Tr("教員"), ScheduleValue(names.DetailTeacher)),
             ScheduleDetailRow(Tr("教室"), ScheduleValue(names.DetailRoom)),
             new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("PDFの記載名"), Content = Text(Trf($"科目：{names.Subject}\n教員：{names.Teacher}\n教室：{names.Room}")) });
-        if (block.Content is NormalContent normal)
-        {
-            panel.Children.Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("元のセルの記載"), Content = Text(normal.Lesson.SourceText) });
-            AddSyllabus(panel, names.DetailSubject, normal.Lesson.ClassName, day);
-        }
-        if (block.Content is SpecialContent special) panel.Children.Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("元のセルの記載"), Content = Text(string.Join("\n", special.Lesson.Lines)) });
+        panel.Children.Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("元のセルの記載"), Content = Text(block.SourceText) });
+        if (block.Content is NormalContent normal) AddSyllabus(panel, names.DetailSubject, normal.Lesson.ClassName, day);
         await Dialog(Tr("授業詳細"), panel);
     }
 }

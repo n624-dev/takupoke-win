@@ -1,7 +1,7 @@
 # 時間割・授業名・時刻・日付
 
 対応関係・宣言名・実行方法のSHA-256：
-`c5437551715781cd78f3a7818bf9e80d8fa787f74db450744930b73c922435d7`
+`380c5521d8feedf8c093ab1c04efb552591b1d870afabc7b4d2418bca1fb5a3b`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -59,6 +59,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Core.Tests/TimetableEngineTests.cs](../../tests/Takupoke.Core.Tests/TimetableEngineTests.cs)
 
+- `MergedSourceNamesEachPeriodOnlyWhenItsNotesDiffer`
+- `PersonalGridUsesLocalClocksBeforeBorrowingAndKeepsNeighbouringLessons`
 - `ProjectionMemoIsScopedToItsEngineAndEvictionRetainsExactResults`
 - `ChangeAndMakeupMergesRespectBreaksAndLunch`
 - `IndependentSpecialCellsKeepTheirGapWhenVisuallyMerged`

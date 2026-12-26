@@ -35,7 +35,7 @@ public sealed partial class MainWindow
             case SyllabusDestination.Candidates choices:
                 var menu = new MenuFlyout();
                 foreach (var choice in choices.Items)
-                { var item = new MenuFlyoutItem { Text = choice.Name }; item.Click += async (_, _) => await Open(choice.Url); menu.Items.Add(item); }
+                { var item = new MenuFlyoutItem { Text = choice.Label }; AutomationProperties.SetName(item, choice.Label); item.Click += async (_, _) => await Open(choice.Url); menu.Items.Add(item); }
                 OpenButton(Tr("シラバスを開く"), () => Task.CompletedTask).Flyout = menu;
                 Note(Tr("複数の科目が当てはまります。開く科目を選んでください。"), "syllabus-choices"); break;
             case SyllabusDestination.NeedsData missing:

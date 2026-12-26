@@ -187,6 +187,70 @@ public sealed class SpecialPdfParityTests
             Assert.All(pair, l => Assert.Equal(date == "2026-04-01" ? new("10:30", "11:50") : new TimeRange("12:50", "14:20"), result.TimeFor(l)));
         }
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FirstReturnClassIncludesTheWholeCellBelowHeadings(bool divided)
+    {
+        var page = ReturnPage();
+        var b = new Builder(false, 4);
+        b.Write("架空科目F", 142, 122, 3);
+        if (divided) b.Line(110, 129, 180, 129);
+        var result = PdfScheduleParser.Special([page with { Glyphs = [.. page.Glyphs, .. b.Glyphs], Lines = [.. page.Lines, .. b.Lines] }], MaterialKind.ExamReturn);
+        var first = result.Lessons.Where(l => l.ClassName == "1_1").ToArray();
+        Assert.Equal(["架空科目F", "架空科目D", "架空科目D", "架空科目E", "架空科目E"], first.Select(l => l.Names.Subject));
+        Assert.Equal([1, 5, 6, 5, 6], first.Select(l => l.Period));
+        Assert.Equal(PdfScheduleParser.Special([page], MaterialKind.ExamReturn).Lessons.Count + 1, result.Lessons.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FirstReturnClassExcludesTheSecondHeadingBand(bool complete)
+    {
+        var page = ReturnPage(); var b = new Builder(false, 4);
+        b.Write("1コマ目", 150, 112, 3); b.Write("1コマ目", 462, 112, 3);
+        b.Line(0, 110, 1740, 110); b.Line(110, 129, 180, 129); b.Write("架空科目F", 142, 122, 3);
+        var lines = page.Lines.Select(l => l.Horizontal && l.Y1 == 120 ? l with { X1 = 140, X2 = complete ? l.X2 : 500 } : l);
+        page = page with { Glyphs = [.. page.Glyphs, .. b.Glyphs], Lines = [.. lines, .. b.Lines] };
+        if (!complete)
+        {
+            Assert.Equal("P14", Assert.Throws<PdfParseException>(() => PdfScheduleParser.Special([page], MaterialKind.ExamReturn)).Stage);
+            return;
+        }
+        var result = PdfScheduleParser.Special([page], MaterialKind.ExamReturn);
+        Assert.Equal("架空科目F", Assert.Single(result.Lessons, lesson => lesson.Period == 1).Names.Subject);
+    }
+
+    [Fact]
+    public void FirstReturnClassWithUnboundedTextIsRefused()
+    {
+        var page = ReturnPage(); var b = new Builder(false, 4);
+        b.Write("架空科目F", 142, 122, 3); b.Line(110, 129, 180, 129);
+        var lines = page.Lines.Select(l => l.Horizontal && l.Y1 == 120 ? l with { X2 = 456 } : l).Append(new(464, 120, 1740, 120));
+        Assert.Equal("P14", Assert.Throws<PdfParseException>(() => PdfScheduleParser.Special(
+            [page with { Glyphs = [.. page.Glyphs, .. b.Glyphs], Lines = [.. lines, .. b.Lines] }], MaterialKind.ExamReturn)).Stage);
+    }
+
+    [Fact]
+    public void FirstReturnClassAllowsPeriodNumbersCenteredAboveTheRule()
+    {
+        var page = ReturnPage();
+        var glyphs = page.Glyphs.Select(g => g.Y == 100 ? g with { Y = 117 } : g).ToArray();
+        var result = PdfScheduleParser.Special([page with { Glyphs = glyphs }], MaterialKind.ExamReturn);
+        Assert.Equivalent(PdfScheduleParser.Special([page], MaterialKind.ExamReturn), result, strict: true);
+    }
+
+    [Fact]
+    public void FirstReturnClassIgnoresNotesBeyondTheLastColumn()
+    {
+        var page = ReturnPage(); var b = new Builder(false, 4);
+        b.Write("備考", 1750, 112, 3);
+        var lines = page.Lines.Select(l => l.Horizontal && l.Y1 == 120 ? l with { X2 = 456 } : l).Append(new(464, 120, 1740, 120));
+        var result = PdfScheduleParser.Special([page with { Glyphs = [.. page.Glyphs, .. b.Glyphs], Lines = [.. lines] }], MaterialKind.ExamReturn);
+        Assert.Equivalent(PdfScheduleParser.Special([page], MaterialKind.ExamReturn), result, strict: true);
+    }
+
     /// <summary>Divides the class cell of 5_ES and its first period. The label stays in the upper or the lower part.</summary>
     private static PdfPageLayout DividedClassCell(bool labelBelow, bool complete = true)
     {

@@ -79,13 +79,27 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public bool RetentionRecoveryNeeded { get; private set; }
     private bool _notificationsInitialized;
     private bool _protocolRegistered;
-    private bool _automaticPaused;
-    public bool AutomaticRefreshPaused => _automaticPaused;
+    private enum RefreshPause { None, Temporary, Retention, User }
+    private RefreshPause _refreshPause;
+    public bool AutomaticRefreshPaused => _refreshPause != RefreshPause.None;
     public bool Locked { get; private set; }
     public long PrivateEpoch { get; private set; }
     public string Status { get => _status; private set { _statusUntil = _clock.GetUtcNow().AddSeconds(5); SetProperty(ref _status, value); } }
     public string OperationStatus { get => _operationStatus; private set => SetProperty(ref _operationStatus, value); }
     public void DismissStatus() => Status = "";
+    internal void ReportWriteFailure(string message) => Status = message;
+
+    // Windows automation can hold the real write inside its edit lock while it operates the window.
+    private async Task<IDisposable?> WaitForOfflineWriteAsync()
+    {
+        if (!OfflineTest) return null;
+        var path = Path.Combine(Root, "hold-write");
+        if (!File.Exists(path)) return null;
+        var waiting = new FileStream(path + ".waiting", FileMode.Create, FileAccess.Write, FileShare.Read, 1, FileOptions.DeleteOnClose);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (File.Exists(path) && elapsed.Elapsed < TimeSpan.FromSeconds(60)) await Task.Delay(50);
+        return waiting;
+    }
     public bool Busy { get => _busy; private set => SetProperty(ref _busy, value); }
     public bool OfflineTest { get; } = Environment.GetEnvironmentVariable("TAKUPOKE_OFFLINE_TEST_MODE") == "1";
     public string Root { get; }
@@ -171,12 +185,20 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _watcher.Changed += () =>
         {
             var generation = System.Threading.Volatile.Read(ref _operationGeneration);
-            _dispatcher.TryEnqueue(() => { if (!_automaticPaused && generation == _operationGeneration) { if (Busy) _pendingRefresh = true; else _ = RefreshAutomaticallyAsync(force: true); } });
+            _dispatcher.TryEnqueue(() => { if (!AutomaticRefreshPaused && generation == _operationGeneration) { if (Busy) _pendingRefresh = true; else _ = RefreshAutomaticallyAsync(force: true); } });
         };
         _timer = dispatcher.CreateTimer(); _timer.Interval = TimeSpan.FromSeconds(1); _timer.Tick += TimerTick;
         Program.ProtocolCallback = uri => _dispatcher.TryEnqueue(() => { if (!OpenCountdownLink(uri)) _authentication.HandleCallback(uri); }); Program.DrainCallbacks();
     }
     private DateTimeOffset _nextCheck;
+    private DateTimeOffset? _retentionRetry;
+    private void UpdateNavigationPeriod()
+    {
+        if (SchoolDataPeriod.FromInstant(NavigationAnchor.AtJapanTime()) == SchoolDataPeriod.FromInstant(_clock.GetUtcNow())) return;
+        NavigationAnchor = Today;
+        var bounds = Engine.ReachableWeeks(NavigationAnchor, Preferences.SelectedClasses);
+        if (WeekStart < bounds.Lower || WeekStart > bounds.Upper) WeekStart = Today.Monday();
+    }
     private DateOnly? _lastDay;
     private DateTimeOffset _lastClock;
     private long _operationGeneration;
@@ -185,16 +207,34 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         var now = _clock.GetUtcNow();
         if (!Busy && Status.Length > 0 && now >= _statusUntil) DismissStatus();
         if (_displayPeriod is { } displayed && displayed != SchoolDataPeriod.FromInstant(now))
-        { _session.Cancel(); _authentication.Cancel(); ClearPrivateData(); _ = RefreshAsync(); return; }
-        if (!_automaticPaused && Preferences.KeepInTray && now >= _nextCheck) { _nextCheck = now.AddMinutes(15); _ = RefreshAutomaticallyAsync(force: true); }
+        {
+            ClearPrivateData();
+            UpdateNavigationPeriod();
+            _ = _refreshPause == RefreshPause.User ? ReloadWhileStoppedAsync() : RefreshAsync();
+            return;
+        }
+        UpdateNavigationPeriod();
+        if (!Locked && !Busy && now >= _retentionRetry)
+        {
+            // Reopen local data even when the user has stopped file checks. A failed read schedules the next attempt.
+            _retentionRetry = now.AddMinutes(1);
+            _ = ReloadWhileStoppedAsync();
+            return;
+        }
+        if (!AutomaticRefreshPaused && Preferences.KeepInTray && now >= _nextCheck) { _nextCheck = now.AddMinutes(15); _ = RefreshAutomaticallyAsync(force: true); }
         CountdownTick(now);
-        if (_eventSourceChecksActive && !_automaticPaused) RefreshPersonalEvents(force: false);
+        if (_eventSourceChecksActive && !AutomaticRefreshPaused) RefreshPersonalEvents(force: false);
         if (_homeClock.Tick(now)) HomeClockChanged?.Invoke();
         if (_lastDay != Today || now - _lastClock >= TimeSpan.FromSeconds(15)) { _lastDay = Today; _lastClock = now; ClockChanged?.Invoke(); }
     }
-    private void ClearPrivateData()
+    private void ClearPrivateData(bool retention = true)
     {
-        if (_displayPeriod is not null) Cancel();
+        if (retention)
+        {
+            _retentionRetry = _clock.GetUtcNow().AddMinutes(1);
+            if (_refreshPause == RefreshPause.None) _refreshPause = RefreshPause.Retention;
+            if (_displayPeriod is not null) Cancel();
+        }
         PrivateEpoch++;
         _homeClock.Clear(); _projectionData = null; _projectionMappings = null; _presentation = null; _engines.Clear();
         Data = Data with { Timetable = null, Changes = null, PendingChanges = null, PersonalChanges = null, Specials = null, Times = null };
@@ -242,27 +282,32 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public Task RefreshAsync() => RefreshAsync(automatic: false);
     public Task RefreshAutomaticallyAsync(bool force = false)
     {
-        if (!Locked && !_automaticPaused) RefreshPersonalEvents(force: false);
-        if (Locked || _automaticPaused || !force && DateTimeOffset.UtcNow - _lastAutomaticCheck < TimeSpan.FromMinutes(1)) return Task.CompletedTask;
+        if (!Locked && !AutomaticRefreshPaused) RefreshPersonalEvents(force: false);
+        if (Locked || AutomaticRefreshPaused || !force && DateTimeOffset.UtcNow - _lastAutomaticCheck < TimeSpan.FromMinutes(1)) return Task.CompletedTask;
         if (Busy) { _pendingRefresh = true; return Task.CompletedTask; }
         _lastAutomaticCheck = DateTimeOffset.UtcNow;
         return RefreshAsync(automatic: true);
     }
     public Task ResumeAutomaticRefreshAsync(bool force = false, bool refresh = true)
     {
+        if (Locked) return Task.CompletedTask;
+        force |= _refreshPause == RefreshPause.User;
         ResumeFileMonitoring();
         SnapshotChanged?.Invoke();
         return refresh ? RefreshAutomaticallyAsync(force) : Task.CompletedTask;
     }
+    public Task ResumeAfterSystemPauseAsync() => _refreshPause == RefreshPause.User
+        ? Task.CompletedTask : ResumeAutomaticRefreshAsync(force: true);
+    private Task ReloadWhileStoppedAsync() => RunAsync(token => ReloadAsync(token), automatic: true);
     private void ResumeFileMonitoring()
     {
-        _automaticPaused = false;
+        _refreshPause = RefreshPause.None;
         if (!Locked) _watcher.Replace(Materials.Values.Select(s => s.Source?.Path).OfType<string>());
     }
     private Task RefreshAsync(bool automatic)
     {
         if (Locked) return Task.CompletedTask;
-        if (!automatic) { _automaticPaused = false; RefreshPersonalEvents(force: true); }
+        if (!automatic) { _refreshPause = RefreshPause.None; RefreshPersonalEvents(force: true); }
         if (Busy) { _pendingRefresh = true; return Task.CompletedTask; }
         return RunAsync(async token =>
     {
@@ -495,6 +540,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         var saved = false; string? failure = null;
         await RunAsync(async token =>
         {
+            using var waiting = await WaitForOfflineWriteAsync();
             try { await _materials.SaveChangeEditsAsync(session, view, edits, ParserYear, token); saved = true; }
             catch (Exception error) when (error is ChangeParseException || error is InvalidDataException && !_school.Damaged) { failure = Tr(error.Message); }
             // The check before saving may have taken over a newer file.
@@ -563,9 +609,12 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             new[] { snapshots[MaterialKind.Exam].Analysis?.Special, snapshots[MaterialKind.ExamReturn].Analysis?.Special }.OfType<SpecialAnalysis>().ToArray(), events, times,
             snapshots[MaterialKind.Changes].Analysis?.UnresolvedChanges, snapshots[MaterialKind.Changes].Analysis?.PersonalNotice);
         _displayPeriod = lease.Period;
+        UpdateNavigationPeriod();
+        _retentionRetry = null;
+        if (_refreshPause == RefreshPause.Retention) _refreshPause = RefreshPause.None;
         try { await _school.CollectOriginalsAsync(lease, token); }
         catch (Exception error) when (error is not OperationCanceledException) { /* Unused originals can be removed at the next start. */ }
-        if (!_automaticPaused && !_session.IsCancellationRequested) _watcher.Replace(snapshots.Values.Select(s => s.Source?.Path).OfType<string>());
+        if (!AutomaticRefreshPaused && !_session.IsCancellationRequested) _watcher.Replace(snapshots.Values.Select(s => s.Source?.Path).OfType<string>());
         RefreshCountdown();
         ShowRequestedNotice();
         try { await CheckNotificationsAsync(token); }
@@ -652,23 +701,38 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         RetentionRecoveryNeeded = false;
         // Retention invalidates the old session while resetting the store.
         // Load through a new operation rather than applying its cancelled lease.
-        _automaticPaused = false; _pendingRefresh = true;
+        ResumeAfterReset();
         Status = Tr("学校データを初期化しました。資料を選び直し、学校アカウントのデータを再取得してください。");
     });
 
-    public void Cancel() { StopFileRetry(); _shared.InvalidateLinksCheck(); CancelEventSourceChecks(); _sourceBudgets.Clear(); _automaticPaused = true; _operationGeneration++; _pendingRefresh = false; _watcher.Replace([]); _session.Cancel(); _authentication.Cancel(); }
+    private void ResumeAfterReset()
+    {
+        if (_refreshPause == RefreshPause.User) _dispatcher.TryEnqueue(() => _ = ReloadWhileStoppedAsync());
+        else { _refreshPause = RefreshPause.None; _pendingRefresh = true; }
+    }
+
+    public void Cancel()
+    {
+        if (_refreshPause == RefreshPause.None) _refreshPause = RefreshPause.Temporary;
+        StopFileRetry(); _shared.InvalidateLinksCheck(); CancelEventSourceChecks(); _sourceBudgets.Clear();
+        _operationGeneration++; _pendingRefresh = false; _watcher.Replace([]); _session.Cancel(); _authentication.Cancel();
+    }
     public void SuspendAutomaticRefresh()
     {
+        _refreshPause = RefreshPause.User;
         Cancel();
         Status = Busy ? Tr("中止を要求しました。処理の終了を待っています。") : Tr("自動確認を中止しました。");
         SnapshotChanged?.Invoke();
     }
     public async Task SetLockedAsync(bool locked)
     {
-        Locked = locked; Cancel(); if (locked) ClearPersonalEvents(); ClearPrivateData();
+        Locked = locked; Cancel(); if (locked) ClearPersonalEvents(); ClearPrivateData(retention: false);
         await _school.SetProtectedDataAvailableAsync(!locked);
-        if (!locked) await LoadPersonalEventsAsync(CancellationToken.None);
-        if (!locked) await ResumeAutomaticRefreshAsync(force: true);
+        if (locked || Locked) return;
+        await LoadPersonalEventsAsync(CancellationToken.None);
+        // Restore the local snapshot for viewing and manual checks without polling the selected paths.
+        if (_refreshPause == RefreshPause.User) await ReloadWhileStoppedAsync();
+        else await ResumeAfterSystemPauseAsync();
     }
     public static string MaterialLabel(MaterialKind kind) => kind switch { MaterialKind.Timetable => Tr("通常時間割PDF"), MaterialKind.Changes => Tr("時間割変更XLSX"), MaterialKind.Exam => Tr("試験時間割PDF"), _ => Tr("試験返却時間割PDF") };
     public async ValueTask DisposeAsync()

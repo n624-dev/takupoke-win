@@ -31,6 +31,16 @@ public sealed class SyllabusTests
     }
 
     [Fact]
+    public void DuplicateSyllabusChoicesAddOnlyTheNecessaryDistinctions()
+    {
+        SyllabusSubject Item(string code, int grade, int year) => new(code, "subject_code", "架空科目A", "架空区分", "架空条件", [grade], [], year);
+        var data = new SyllabusData(1, 1, [new("49", 2032, [Item("A", 1, 2032), Item("B", 2, 2031), Item("C", 2, 2032), Item("D", 2, 2032)])]);
+        var choices = Assert.IsType<SyllabusDestination.Candidates>(SyllabusLookup.Destination("架空科目A", "3_IT", "49", 2032, data));
+        Assert.Equal(["架空科目A（1年）", "架空科目A（2年、2031年度）", "架空科目A（2年、2032年度、C）", "架空科目A（2年、2032年度、D）"],
+            choices.Items.Select(choice => choice.Label));
+    }
+
+    [Fact]
     public void LessonsLeadToTheSamePagesAsSwift()
     {
         var data = Decode(Reference["data"]!);
