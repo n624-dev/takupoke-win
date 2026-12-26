@@ -94,6 +94,164 @@ public sealed partial class AppLifecycleTests
     }
 
     [Fact]
+    public async Task SharedAddressIsHiddenBeforeShorteningAndOnLegacyReload()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true);
+        const string address = "https://c.example.invalid/a@b?key=fictional";
+        const string echo = "WEBCAL://C.example.invalid:443/a%40b?key=fiction%61l";
+        const string other = "https://c.example.invalid/a@b?key=fictional-more";
+        f.Server.Body = Feed($"会議（{echo}） {other}").Replace("架空の予定表", "架空の予定表の名前 " + echo)
+            .Replace("DURATION:", $"LOCATION:架空室 {address}。\r\nDURATION:");
+        var calendar = await f.Add(address);
+        Assert.Equal("架空の予定表の名前 …", calendar.Name);
+        Assert.Equal("このカレンダーは登録済みです。", await f.Model.AddPersonalAddressAsync(echo, ""));
+        Assert.Single(f.Server.Requests);
+        void Check()
+        {
+            var item = Assert.Single(f.Model.PersonalItems(new(2032, 4, 6))).Event;
+            Assert.Equal("会議（…） " + other, item.Title); Assert.Equal("架空室 …。", item.Location);
+            Assert.DoesNotContain("fiction", item.CalendarTitle);
+        }
+        Check();
+        var store = new PersonalCalendarStore(f.App.Root, f.App.Protector);
+        await store.SaveAsync(f.Model.PersonalCalendars with { Calendars = [calendar with { Name = echo }] });
+        f.Server.Offline = true; await f.Start(); Check(); await f.Refresh();
+        Assert.Equal("…", Assert.Single(f.Model.PersonalFailures).Name);
+        var error = f.Model.PersonalStatus(calendar.Id).Failure;
+        Assert.Contains("接続できません", error); Assert.DoesNotContain("fiction", error);
+        Assert.True(await f.Model.EditPersonalCalendarAsync(calendar.Id, item => item with { Name = "確認 " + address }));
+        Assert.Equal("確認 …", Assert.Single((await store.LoadAsync()).Calendars).Name);
+    }
+
+    [Theory]
+    [InlineData("SUMMARY:開始なし")]
+    [InlineData("DTSTART:20320406T090000\nRRULE:FREQ=broken\nRDATE:20320407T090000")]
+    public async Task UnreadableUpdatesKeepTheSavedEventsAndValidators(string lines)
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true);
+        var calendar = await f.Add(); var previous = f.Model.PersonalStatus(calendar.Id);
+        var file = Assert.Single(Directory.GetFiles(f.Folder, "*.calendar")); var bytes = await File.ReadAllBytesAsync(file);
+        f.Clock.Now += TimeSpan.FromMinutes(20);
+        f.Server.Tag = "\"fictional-2\""; f.Server.Body = $"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\n{lines}\nEND:VEVENT\nEND:VCALENDAR";
+        await f.Refresh();
+        Assert.Equal(calendar.Id, Assert.Single(f.Model.PersonalFailures).Id);
+        Assert.Contains("1件も", f.Model.PersonalStatus(calendar.Id).Failure);
+        Assert.Equal(previous.UpdatedAt, f.Model.PersonalStatus(calendar.Id).UpdatedAt);
+        Assert.Equal(["架空の面談 09:00～10:00"], f.Titles()); Assert.Equal(bytes, await File.ReadAllBytesAsync(file));
+        Assert.NotNull(await f.Model.AddPersonalAddressAsync("https://b.example.invalid/no.ics", ""));
+        Assert.Single(f.Model.PersonalCalendars.Calendars);
+        await f.Start(); Assert.Equal(["架空の面談 09:00～10:00"], f.Titles());
+        f.Server.Tag = "\"fictional-1\""; await f.Refresh();
+        Assert.Equal(f.Server.Tag, f.Server.Requests[^1].Tag); Assert.Empty(f.Model.PersonalFailures);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("BEGIN:VEVENT\nUID:a\nSTATUS:CANCELLED\nEND:VEVENT\n")]
+    [InlineData("METHOD:CANCEL\nBEGIN:VEVENT\nUID:a\nDTSTART:20320406\nEND:VEVENT\n")]
+    public async Task EmptyAndCancelledCalendarsReplaceTheSavedEvents(string body)
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true); var calendar = await f.Add();
+        Assert.Single(f.Titles()); f.Server.Tag = null;
+        f.Server.Body = $"BEGIN:VCALENDAR\nVERSION:2.0\n{body}END:VCALENDAR"; await f.Refresh();
+        Assert.Empty(f.Model.PersonalFailures); Assert.Empty(f.Titles());
+        var status = f.Model.PersonalStatus(calendar.Id);
+        Assert.Equal((0, 0), (status.Events, status.Unreadable)); Assert.NotNull(status.UpdatedAt);
+        await f.Start(); Assert.Empty(f.Titles()); Assert.NotNull(f.Model.PersonalStatus(calendar.Id).UpdatedAt);
+    }
+
+    [Fact]
+    public async Task AValidLocalEventSurvivesUnsupportedRepetitionAndFutureCancellation()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true);
+        var path = Path.Combine(f.App.Root, "架空の予定.ics");
+        await File.WriteAllTextAsync(path, Feed(more: "BEGIN:VEVENT\r\nUID:b\r\nDTSTART:20320406T110000\r\nRRULE:FREQ=DAILY\r\nEXRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n"
+            + "BEGIN:VEVENT\r\nUID:a\r\nRECURRENCE-ID;RANGE=THISANDFUTURE:20320413T000000Z\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n"));
+        Assert.Null(await f.Model.AddPersonalFileAsync(path)); var calendar = Assert.Single(f.Model.PersonalCalendars.Calendars);
+        var status = f.Model.PersonalStatus(calendar.Id);
+        Assert.Equal((1, 1), (status.Events, status.Unreadable)); Assert.Equal(["架空の面談 09:00～10:00"], f.Titles());
+        Assert.Empty(f.Titles("2032-04-20"));
+        await File.WriteAllTextAsync(path, "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nEND:VEVENT\nEND:VCALENDAR");
+        await f.Refresh(); Assert.Single(f.Model.PersonalFailures); await f.Start(); Assert.Single(f.Titles());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedSecondWriteDoesNotRegisterOrLeaveContent(bool cancel)
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true);
+        var path = Path.Combine(f.Folder, "settings.bin"); var before = await File.ReadAllBytesAsync(path);
+        using var stop = new CancellationTokenSource(); var calls = 0;
+        f.App.Protector.BeforeUnprotect = () =>
+        {
+            if (++calls != 2) return;
+            if (cancel) stop.Cancel(); else throw new IOException("Fictional write failure");
+        };
+        try
+        {
+            var reason = await f.Model.AddPersonalAddressAsync(FictionalFeed, "", stop.Token);
+            Assert.Contains(cancel ? "中止" : "保存できません", reason);
+        }
+        finally { f.App.Protector.BeforeUnprotect = null; }
+        Assert.Equal(2, calls); Assert.Equal(before, await File.ReadAllBytesAsync(path));
+        Assert.Empty(Directory.GetFiles(f.Folder, "*.calendar*")); Assert.Empty(f.Model.PersonalCalendars.Calendars);
+        f.Clock.Now = DateTimeOffset.Parse("2033-04-02T08:00:00+09:00"); await f.Start();
+        Assert.Empty(f.Model.PersonalCalendars.Calendars); Assert.Empty(f.Titles()); await f.Add();
+    }
+
+    [Fact]
+    public async Task LockedContentIsRetriedAfterRemovalAndPeriodChange()
+    {
+        if (!OperatingSystem.IsWindows()) return; // Windows enforces FileShare.Delete on removal.
+        await using var f = new PersonalFixture(); await f.Start(enable: true); var calendar = await f.Add();
+        var content = Assert.Single(Directory.GetFiles(f.Folder, "*.calendar"));
+        using (File.Open(content, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.True(await f.Model.RemovePersonalCalendarAsync(calendar.Id));
+            Assert.True(File.Exists(content)); Assert.Empty(f.Titles());
+            Assert.Empty(f.Model.PersonalCalendars.Calendars); Assert.Contains("削除できません", f.Model.PersonalMessage);
+        }
+        f.Clock.Now = DateTimeOffset.Parse("2032-10-02T08:00:00+09:00"); await f.Start();
+        Assert.Empty(f.Model.PersonalCalendars.Calendars); Assert.False(File.Exists(content));
+    }
+
+    [Fact]
+    public async Task RestartRetriesDeletionOnlyAfterSettingsAreReadable()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true);
+        var first = await f.Add(); var second = await f.Add("https://b.example.invalid/other.ics");
+        var firstPath = Path.Combine(f.Folder, first.Id.ToString("N") + ".calendar");
+        var secondPath = Path.Combine(f.Folder, second.Id.ToString("N") + ".calendar");
+        Assert.True(File.Exists(firstPath)); Assert.True(File.Exists(secondPath));
+        // Stop after the registration was removed, before deleting its content.
+        var store = new PersonalCalendarStore(f.App.Root, f.App.Protector);
+        await store.SaveAsync(f.Model.PersonalCalendars with { Calendars = [second] });
+        var settings = Path.Combine(f.Folder, "settings.bin"); var saved = await File.ReadAllBytesAsync(settings);
+        await File.WriteAllBytesAsync(settings, new byte[40]); await f.Start();
+        Assert.Equal(PersonalCalendarStorage.Unavailable, f.Model.PersonalStorage); Assert.True(File.Exists(firstPath)); Assert.True(File.Exists(secondPath));
+        await File.WriteAllBytesAsync(settings, saved); await f.Start();
+        Assert.False(File.Exists(firstPath)); Assert.True(File.Exists(secondPath));
+        Assert.Equal(second.Id, Assert.Single(f.Model.PersonalCalendars.Calendars).Id); Assert.Single(f.Titles());
+    }
+
+    [Fact]
+    public async Task FailedResetStillDeletesContentAndRetriesSettingsOnStartup()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true); await f.Add();
+        var settings = Path.Combine(f.Folder, "settings.bin"); var key = Path.Combine(f.Folder, "key.bin");
+        var saved = await File.ReadAllBytesAsync(settings); File.Delete(settings); Directory.CreateDirectory(settings);
+        await f.Start(); Assert.Equal(PersonalCalendarStorage.Unavailable, f.Model.PersonalStorage);
+        Assert.Single(Directory.GetFiles(f.Folder, "*.calendar")); Assert.True(File.Exists(key));
+        await f.Model.ResetPersonalEventsAsync();
+        Assert.Equal(PersonalCalendarStorage.Unavailable, f.Model.PersonalStorage);
+        Assert.Empty(Directory.GetFiles(f.Folder, "*.calendar")); Assert.False(File.Exists(key));
+        Directory.Delete(settings); await File.WriteAllBytesAsync(settings, saved); await f.Start();
+        Assert.Equal(PersonalCalendarStorage.Ready, f.Model.PersonalStorage); Assert.Empty(f.Model.PersonalCalendars.Calendars);
+        Assert.Empty(Directory.GetFiles(f.Folder));
+    }
+
+    [Fact]
     public async Task UpdatesAreConditionalAndNotRepeatedTooSoon()
     {
         await using var f = new PersonalFixture(); await f.Start(enable: true); var calendar = await f.Add();

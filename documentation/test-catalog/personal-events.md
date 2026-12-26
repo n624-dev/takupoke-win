@@ -1,7 +1,7 @@
 # 個人予定・カレンダーの読み取り・重ね表示
 
 対応関係・宣言名・実行方法のSHA-256：
-`11f7657d2962f4e071252ebd1ea9da141685519976b034b09ab355917ad6262e`
+`d650c5c840fcb2051119126f386285c5796ad554eeede3e7541fa8fecb23399a`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -31,12 +31,23 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `TextIsUnfoldedUnescapedAndCleaned`
 - `DatesAndLengths`
 - `AnUnreadableEventIsCountedAndTheOthersStay`
-- `AnUnreadableRepetitionKeepsOnlyTheCertainStart`
+- `AnUnreadableRepetitionOmitsTheStartAndExtraDates`
 - `TheStartBelongsToTheEventAndDaysCanNameAnExceptionOfATimedEvent`
 - `TheNewestVersionAndMovedEventsReplaceOlderOnes`
+- `OnlyUrlsForTheSameDestinationAreHidden`
+- `AllDayExceptionsAndUntilUseTheParentZone`
+- `CancellationsNeedOnlyTheUidAndOccurrence`
+- `CancellingASeriesSuppressesOnlyOlderOrEqualMoves`
+- `CancelMethodIsScopedToItsCalendarAndMatchesAcrossCalendars`
+- `FutureCancellationCoversRulesExtrasAndMovedOccurrences`
+- `AnUnsupportedRangeEditDoesNotRecreateTheOriginalDates`
+- `RestoringTheFirstCancelledOccurrenceDoesNotRestoreTheSeries`
+- `ExtraPeriodUsesItsOwnEndWhenItOverlapsALaterWeek`
 - `AnEventThatStartedBeforeTheShownDaysStays`
 - `OtherOrCutOffContentIsRejected`
 - `OtherEncodingsAndLargeFilesAreRejected`
+- `LiveLimitAndListedSubsetIgnoreOrderAndCalendarBoundaries`
+- `ListingLimitIsStableForReversedEvents`
 - `TooManyOrEndlessEventsAreReportedAsIncomplete`
 
 ## [tests/Takupoke.Core.Tests/PersonalEventsTests.cs](../../tests/Takupoke.Core.Tests/PersonalEventsTests.cs)
@@ -49,6 +60,14 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 - `DisablingCalendarsPublishesEmptyWeekBeforeDeletingFiles`
 - `PersonalEventsStartOffAndAreStoredEncryptedAcrossRestarts`
+- `SharedAddressIsHiddenBeforeShorteningAndOnLegacyReload`
+- `UnreadableUpdatesKeepTheSavedEventsAndValidators`
+- `EmptyAndCancelledCalendarsReplaceTheSavedEvents`
+- `AValidLocalEventSurvivesUnsupportedRepetitionAndFutureCancellation`
+- `InterruptedSecondWriteDoesNotRegisterOrLeaveContent`
+- `LockedContentIsRetriedAfterRemovalAndPeriodChange`
+- `RestartRetriesDeletionOnlyAfterSettingsAreReadable`
+- `FailedResetStillDeletesContentAndRetriesSettingsOnStartup`
 - `UpdatesAreConditionalAndNotRepeatedTooSoon`
 - `ACalendarThatCannotBeReadIsNotRegistered`
 - `RedirectsStayOnHttpsAndEnd`

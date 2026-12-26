@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Takupoke.Core;
 
@@ -48,6 +49,47 @@ public sealed record PersonalCalendarSettings
 public static class CalendarAddress
 {
     public const int MaximumLength = 4096;
+    // Read whole URLs, including unrelated ones, so a path, a word or another URL's query is never searched for a token.
+    private static readonly Regex Links = new("""[a-z][a-z0-9+.\-]*://[^\s<>"\u300c-\u3011\uff08\uff09\u3002\u3001\uff0c\uff01\uff1f]+""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    private static string Canonical(string path, char separator) =>
+        string.Join(separator.ToString(), path.Split(separator).Select(part => Uri.EscapeDataString(Uri.UnescapeDataString(part))));
+    private static string Target(Uri uri)
+    {
+        // Decode within components only. An escaped slash or ampersand does not start a new path segment or parameter.
+        var path = Canonical(uri.AbsolutePath, '/');
+        if (uri.Query.Length == 0) return path;
+        return path + "?" + string.Join("&", uri.Query[1..].Split('&').Select(part => Canonical(part, '=')));
+    }
+
+    private static bool SameHost(Uri left, Uri right) => left.Port == right.Port &&
+        left.IdnHost.Equals(right.IdnHost, StringComparison.OrdinalIgnoreCase);
+
+    public static bool SameDestination(string? left, string? right) =>
+        TryRead(left, out var source, out _) && TryRead(right, out var other, out _) &&
+        SameHost(source, other) && Target(source) == Target(other);
+
+    public static string Hide(string text, string? address, bool savedName = false)
+    {
+        if (address is null || !text.Contains("://", StringComparison.Ordinal) || !TryRead(address, out var source, out _)) return text;
+        var target = Target(source);
+        return Links.Replace(text, match =>
+        {
+            var link = match.Value;
+            var trimmed = link.TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '…');
+            foreach (var candidate in new[] { trimmed, link })
+            {
+                if (!TryRead(candidate, out var uri, out _) || !SameHost(source, uri)) continue;
+                var value = Target(uri);
+                // Older automatic names could have been shortened before the address was hidden.
+                if (value == target) return "…" + link[candidate.Length..];
+                if (savedName && text.Length == PersonalCalendar.MaximumName && link.EndsWith('…') && candidate == trimmed && target.StartsWith(value, StringComparison.Ordinal)) return "…";
+            }
+            return link;
+        });
+    }
+
     /// <summary>Reads an address as services show it. A webcal address is the same address over HTTPS.</summary>
     public static bool TryRead(string? text, out Uri address, out string error)
     {

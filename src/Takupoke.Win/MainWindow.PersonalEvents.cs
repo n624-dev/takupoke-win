@@ -383,7 +383,7 @@ public sealed partial class MainWindow
             var rows = new List<UIElement> { DataField(current.Address is not null ? Tr("取得元のサービス") : Tr("ファイル名"), current.Source),
                 DataField(Tr("最終更新"), status.UpdatedAt is { } at ? DisplayDateTime(at) : Tr("未取得")) };
             if (status.UpdatedAt is not null) rows.Add(DataField(Tr("予定の件数"), Trf($"{status.Events}件（繰り返しは1件と数えます）")));
-            if (status.Unreadable > 0) rows.Add(CountdownWarning(Trf($"{status.Unreadable}件は、日時または繰り返しの形式を読み取れませんでした。繰り返しだけを読み取れない予定は、初回だけを表示します。")));
+            if (status.Unreadable > 0) rows.Add(CountdownWarning(Trf($"{status.Unreadable}件は、日時または繰り返しの形式を読み取れないため、表示していません。")));
             if (status.Updating) rows.Add(SettingsDescription(Tr("更新中です。"))); else if (current.Shown && status.Failure is { } failure) rows.Add(CountdownWarning(failure));
             Refill(state, rows);
         };

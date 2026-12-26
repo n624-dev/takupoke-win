@@ -22,7 +22,12 @@ public sealed partial class AppLifecycleTests
     {
         private readonly EnvelopeCipher _cipher = new(RandomNumberGenerator.GetBytes(32));
         public byte[] Protect(byte[] key) => _cipher.Encrypt(key, "fictional-platform-key");
-        public byte[] Unprotect(byte[] bytes) => _cipher.Decrypt(bytes, "fictional-platform-key");
+        public Action? BeforeUnprotect;
+        public byte[] Unprotect(byte[] bytes)
+        {
+            BeforeUnprotect?.Invoke();
+            return _cipher.Decrypt(bytes, "fictional-platform-key");
+        }
         public void Dispose() => _cipher.Dispose();
     }
     private sealed class FakeIdentity : IFileIdentityProvider

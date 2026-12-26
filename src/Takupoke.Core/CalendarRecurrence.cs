@@ -25,7 +25,7 @@ public sealed class CalendarRecurrence
     public static CalendarRecurrence Parse(string value, DateTime start)
     {
         var rule = new CalendarRecurrence(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var frequency = false;
-        foreach (var part in value.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var part in value.Split(';'))
         {
             var split = part.IndexOf('=');
             if (split <= 0 || !seen.Add(part[..split])) throw new FormatException("Broken recurrence rule.");
