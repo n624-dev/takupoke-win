@@ -30,9 +30,9 @@ internal static partial class Program
         SeedAsync(root).GetAwaiter().GetResult();
         new PreferencesStore(root).SaveAsync(personal).GetAwaiter().GetResult();
         var today = SchoolDate.InJapan(DateTimeOffset.UtcNow);
-        var day = today.DisplayWeekStart();
+        var day = LessonWeekStart(today);
         PrepareCancellationClockAsync(root, day).GetAwaiter().GetResult();
-        Start(executable); Navigate("timetable");
+        Start(executable); OpenLessonWeek(day);
         var prefix = $"lesson-week-{day.Iso()}-3_IT-1-1-cancelled-";
         AutomationElement? card = null;
         Wait(() => (card = _window!.FindAll(TreeScope.Descendants,
@@ -68,7 +68,7 @@ internal static partial class Program
     {
         var preferences = new PreferencesStore(root);
         await preferences.SaveAsync((await preferences.LoadAsync()) with {
-            SelectedClasses = ["3_IT"], IncludesChanges = true, DefaultSchoolYear = day.SchoolYear().ToString() });
+            SelectedClasses = ["3_IT"], IncludesChanges = true, ChangeRange = ChangeRange.Week, DefaultSchoolYear = day.SchoolYear().ToString() });
         var bytes = Takupoke.Testing.FictionalChangeWorkbook.Create(sheet => {
             System.Xml.Linq.XNamespace ns = Takupoke.Testing.FictionalChangeWorkbook.Namespace;
             var rows = sheet.Descendants(ns + "sheetData").Single();

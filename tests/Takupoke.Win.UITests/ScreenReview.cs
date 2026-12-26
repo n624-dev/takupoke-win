@@ -53,12 +53,12 @@ internal static partial class Program
         try
         {
         SetTextScale(accessibility, 100);
+        var monday = EventWeekStart(SchoolDate.InJapan(DateTimeOffset.UtcNow));
         foreach (var theme in new[] { "Light", "Dark" })
         {
             Environment.SetEnvironmentVariable("TAKUPOKE_TEST_THEME", theme);
             SeedAsync(root).GetAwaiter().GetResult();
-            SeedReviewDetails(root).GetAwaiter().GetResult();
-            new PreferencesStore(root).SaveAsync(new UserPreferences { SelectedClasses = ["3_IT"], MainColor = "default", SetupCompleted = true }).GetAwaiter().GetResult();
+            SeedReviewDetails(root, monday).GetAwaiter().GetResult();
             Start(executable);
             try
             {
@@ -67,7 +67,7 @@ internal static partial class Program
                 Invoke(WaitElement("link-menu-fake-study")); Capture(theme + "-link-menu");
                 // Invoke an action that safely closes the menu without visiting a URL.
                 Invoke(ByName("お気に入りに追加", ControlType.MenuItem));
-                Navigate("timetable"); Capture(theme + "-timetable");
+                OpenLessonWeek(monday); Capture(theme + "-timetable");
                 Invoke(WaitElement("timetable-classes")); Capture(theme + "-class-picker"); Invoke(ByName("キャンセル"));
                 Navigate("settings"); Capture(theme + "-settings");
                 foreach (var child in new[] { "materials", "account", "events", "notifications", "about", "help", "setup" })
@@ -92,7 +92,7 @@ internal static partial class Program
             Start(executable);
             try
             {
-                Navigate("timetable");
+                OpenLessonWeek(monday);
                 Wait(() =>
                 {
                     var match = System.Text.RegularExpressions.Regex.Match(WaitElement("timetable-grid-scroller").Current.Name, @"; textScale=([^;]+);");
@@ -154,7 +154,7 @@ internal static partial class Program
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern nint SendMessageTimeout(nint window, uint message, nuint parameter, string value, uint flags, uint timeout, out nuint result);
 
-    private static async Task SeedReviewDetails(string root)
+    private static async Task SeedReviewDetails(string root, DateOnly monday)
     {
         await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
         var lease = await store.BeginAsync(); var now = DateTimeOffset.UtcNow;
@@ -169,8 +169,11 @@ internal static partial class Program
         await store.WriteAsync(lease, "acquisition.Changes", new MaterialAttempt(now, null, false, source.Digest));
         await store.WriteAsync(lease, "attempt.Changes", new MaterialAttempt(now, null, true, source.Digest, lease.Period.SchoolYear, ParserVersion: XlsxChangeReader.Version));
         await store.SaveOriginalAsync(lease, source, bytes);
-        await store.SaveAnalysisAsync(lease, new(source.Id, source.Kind, XlsxChangeReader.Version, source.Digest, source.OriginalName, now, lease.Period.SchoolYear, Changes: [new(SchoolDate.InJapan(now).DisplayWeekStart().ToString("yyyy-MM-dd"), "3_IT", "1~2", "", "架空の実習科目（長い名称の折り返し確認）", "架空の担当教員", "架空の実習室", "補講", "完全に架空の授業変更", "架空の授業変更")]));
-        await new PublicEventsStore(root).SaveAsync(new(now, new("v1", lease.Period.SchoolYear, new string('a', 64), null, [new($"{lease.Period.SchoolYear + 1}-03-10", $"{lease.Period.SchoolYear + 1}-03-10", "架空の行事メモ", "行事メモ")]), "\"fake-api-etag\""));
+        var today = SchoolDate.InJapan(now);
+        await store.SaveAnalysisAsync(lease, new(source.Id, source.Kind, XlsxChangeReader.Version, source.Digest, source.OriginalName, now, lease.Period.SchoolYear, Changes: [new(monday.Iso(), "3_IT", "1~2", "", "架空の実習科目（長い名称の折り返し確認）", "架空の担当教員", "架空の実習室", "補講", "完全に架空の授業変更", "架空の授業変更")]));
+        var events = SchoolEvents(today, lease.Period.SchoolYear, [new(monday.Iso(), monday.Iso(), "架空の行事メモ", "行事メモ")]);
+        await new PublicEventsStore(root).SaveAsync(new(now, events, "\"fake-api-etag\""));
+        await new PreferencesStore(root).SaveAsync(new() { SelectedClasses = ["3_IT"], ChangeRange = ChangeRange.Week, MainColor = "default", SetupCompleted = true });
     }
 
     private static int CaptureStoreListingPages(string executable, string root)
@@ -189,12 +192,12 @@ internal static partial class Program
         try
         {
             SetTextScale(accessibility, 100);
+            var monday = EventWeekStart(SchoolDate.InJapan(DateTimeOffset.UtcNow));
             foreach (var theme in new[] { "Light", "Dark" })
             {
                 Environment.SetEnvironmentVariable("TAKUPOKE_TEST_THEME", theme);
                 SeedAsync(root).GetAwaiter().GetResult();
-                SeedReviewDetails(root).GetAwaiter().GetResult();
-                new PreferencesStore(root).SaveAsync(new UserPreferences { SelectedClasses = ["3_IT"], MainColor = "default", SetupCompleted = true }).GetAwaiter().GetResult();
+                SeedReviewDetails(root, monday).GetAwaiter().GetResult();
                 Start(executable);
                 try
                 {
@@ -202,7 +205,7 @@ internal static partial class Program
                     Wait(() => _window!.Current.BoundingRectangle.Width >= 1590 && _window.Current.BoundingRectangle.Height >= 890, "The Store listing window is arranged at native size");
                     Capture("Store-" + theme + "-home", true);
                     Navigate("links"); Capture("Store-" + theme + "-links", true);
-                    Navigate("timetable"); Capture("Store-" + theme + "-timetable", true);
+                    OpenLessonWeek(monday); Capture("Store-" + theme + "-timetable", true);
                     Navigate("settings"); Capture("Store-" + theme + "-settings", true);
                     Invoke(WaitElement("settings-materials")); Capture("Store-" + theme + "-materials", true);
                 }

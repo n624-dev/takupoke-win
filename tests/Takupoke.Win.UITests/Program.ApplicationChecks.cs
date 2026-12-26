@@ -118,7 +118,7 @@ internal static partial class Program
         Require(Checked(upper) && !Checked(homeroom) && !Checked(department), "Selecting another class removes incompatible selections.");
         Invoke(ByName("保存"));
         Wait(() => SavedClass(preferences) == "3_IT", "class preference is persisted");
-        Navigate("timetable");
+        OpenLessonWeek();
         Wait(() => _window!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "クラス：3-IT")) is not null, "selected class appears on timetable");
         Wait(() => !Visible("status-bar") && !Visible("dismiss-status") && !Visible("cancel-operation"),
             "The class-save footer disappears before measuring the timetable");
@@ -187,7 +187,7 @@ internal static partial class Program
         Invoke(refresh);
         Wait(() => Find("refresh-home")?.Current.IsEnabled == true, "offline refresh completes");
         Stop();
-        Start(args[0]); Navigate("timetable");
+        Start(args[0]); OpenLessonWeek();
         Wait(() => _window!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "クラス：3-IT")) is not null, "saved class survives app restart");
         Wait(() => FindLessons("架空科目甲").Length > 0, "accepted timetable remains after source is unavailable");
         Navigate("settings");

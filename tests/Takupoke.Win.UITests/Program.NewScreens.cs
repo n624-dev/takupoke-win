@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows.Automation;
 using Takupoke.Core;
+using Takupoke.Infrastructure.Api;
 using Takupoke.Infrastructure.Materials;
 using Takupoke.Infrastructure.Storage;
 using Takupoke.Integration.Tests;
@@ -19,6 +20,9 @@ internal static partial class Program
         {
             Environment.SetEnvironmentVariable("TAKUPOKE_DATA_ROOT", root);
             SeedAsync(root).GetAwaiter().GetResult();
+            var today = SchoolDate.InJapan(DateTimeOffset.UtcNow);
+            if (today.SchoolWeekday() > 5)
+                new PublicEventsStore(root).SaveAsync(new(DateTimeOffset.UtcNow, SchoolEvents(today, today.SchoolYear(), []), "\"fake-events\"")).GetAwaiter().GetResult();
             new PreferencesStore(root).SaveAsync(new() { SelectedClasses = ["3_IT"], SetupCompleted = true }).GetAwaiter().GetResult();
             Start(executable);
             CheckDisplayOrder();
@@ -27,8 +31,9 @@ internal static partial class Program
             CheckPersonalCalendar(executable, root);
             CheckSyllabusAndDataSelection();
             CheckStatusDetails();
-            CheckWeekEvents(executable, root);
-            CheckEnglish(executable);
+            var monday = EventWeekStart(today);
+            CheckWeekEvents(executable, root, today, monday);
+            CheckEnglish(executable, monday);
             CheckPdfRecovery(executable, root);
             CheckSavedPdf();
         }
@@ -56,7 +61,7 @@ internal static partial class Program
     private static void CheckDisplayOrder()
     {
         Navigate("home"); RequireOrder("Home", "refresh-home", "home-timetable", "lesson-home-");
-        Navigate("timetable"); RequireOrder("Timetable", "timetable-classes", "timetable-week-picker", "timetable-display-options", "timetable-grid-scroller", "timetable-change-list");
+        OpenLessonWeek(); RequireOrder("Timetable", "timetable-classes", "timetable-week-picker", "timetable-display-options", "timetable-grid-scroller", "timetable-change-list");
         Navigate("settings"); Capture("New-settings");
         RequireOrder("Settings", "settings-status", "settings-materials", "settings-events", "settings-account", "settings-class", "settings-countdown", "settings-personal",
             "syllabus-department", "use-pdf-recovery", "settings-notifications", "main-color", "link-opening-mode", "settings-setup", "settings-help", "settings-about");
@@ -179,7 +184,8 @@ internal static partial class Program
     private static void CheckPersonalCalendar(string executable, string root)
     {
         // Every day has one event for the whole day and one exactly as long as the first period.
-        var path = Path.Combine(root, "fictional-personal.ics"); var first = SchoolDate.InJapan(DateTimeOffset.UtcNow).AddDays(-14).ToString("yyyyMMdd");
+        var path = Path.Combine(root, "fictional-personal.ics");
+        var first = SchoolDate.InJapan(DateTimeOffset.UtcNow).Monday().AddDays(-14).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
         File.WriteAllText(path, string.Join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Fictional//Test//JA", "X-WR-CALNAME:架空カレンダー",
             "BEGIN:VEVENT", "UID:fictional-day", "DTSTAMP:" + first + "T000000Z", "DTSTART;VALUE=DATE:" + first, "RRULE:FREQ=DAILY", "SUMMARY:架空の終日予定", "END:VEVENT",
             "BEGIN:VEVENT", "UID:fictional-period", "DTSTAMP:" + first + "T000000Z", "DTSTART;TZID=Asia/Tokyo:" + first + "T085000", "DTEND;TZID=Asia/Tokyo:" + first + "T093500",
@@ -198,7 +204,7 @@ internal static partial class Program
         Enter("personal-address", "http://calendar.invalid/fictional.ics"); Invoke("personal-add");
         Wait(() => Find("personal-add")?.Current.IsEnabled == true && Find("page-personal-add") is not null, "an address that is not encrypted is refused on the page");
         Capture("New-personal-address"); Invoke("back-personal");
-        Navigate("timetable");
+        OpenLessonWeek();
         Wait(() => Identified("personal-event-box-").Length > 0 && Identified("personal-events-").Length > 0, "the timetable shows timed boxes and the events of the day");
         Capture("New-timetable-personal");
         var lesson = Read(() => FindLessons("架空科目甲").FirstOrDefault()?.Current.Name, "a lesson of the week");
@@ -207,7 +213,10 @@ internal static partial class Program
         Wait(() => Shows("架空の終日予定") && Shows("架空の部屋"), "the day's list tells every personal event"); Capture("New-personal-day");
         Invoke(ByName("閉じる"));
         Stop(); Start(executable);
-        Wait(() => Shows("今日の個人予定") && Shows("架空の面談"), "Home shows today's personal events after a restart");
+        var today = SchoolDate.InJapan(DateTimeOffset.UtcNow);
+        Wait(() => Shows("今日の個人予定") && Shows("架空の面談") && Shows("架空の終日予定")
+            && Identified($"lesson-home-{today.Iso()}-3_IT-1-1-normal-").Length == 1,
+            "Home shows today's personal events and first-period lesson after a restart");
         OpenSetting("personal"); RemovePersonalCalendar(capture: true);
         Require(File.Exists(path), "Removing the calendar keeps the user's own file.");
         Navigate("home"); Require(!Shows("今日の個人予定"), "A removed calendar leaves no event behind.");
@@ -230,7 +239,7 @@ internal static partial class Program
 
     private static void CheckSyllabusAndDataSelection()
     {
-        Navigate("timetable"); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
+        OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
         Wait(() => Find("syllabus-needs-department") is not null, "the lesson's details ask for the syllabus department"); Capture("New-syllabus-department");
         Invoke("syllabus-settings"); Wait(() => Find("page-settings") is not null, "the details lead to the settings");
         Choose("syllabus-department", SyllabusLookup.DepartmentName("37"));
@@ -258,29 +267,22 @@ internal static partial class Program
     }
 
     /// <summary>School events belong to the week as on iOS: short lines between the table and the changes, and a card for a day without lessons.</summary>
-    private static void CheckWeekEvents(string executable, string root)
+    private static void CheckWeekEvents(string executable, string root, DateOnly today, DateOnly monday)
     {
         Stop();
-        var today = SchoolDate.InJapan(DateTimeOffset.UtcNow); var start = today.DisplayWeekStart();
-        // Keep all five weekdays of the mixed week inside the seeded timetable's term.
-        var term = SchoolDataPeriod.FromInstant(today.AtJapanTime());
-        var monday = start.AddDays(4).AtJapanTime() >= term.EndsAt ? start.AddDays(-7)
-            : SchoolDataPeriod.FromInstant(start.AtJapanTime()) != term ? start.AddDays(7) : start;
         var holidays = monday.AddDays(7);
         foreach (var year in Enumerable.Range(0, 14).Select(monday.AddDays).GroupBy(day => day.SchoolYear()))
         {
             var rows = year.Select(day => day >= holidays || day.SchoolWeekday() == 3
-                ? new Takupoke.Infrastructure.Api.EventRow(day.Iso(), day.Iso(), "架空休業日", "授業なし")
-                : new Takupoke.Infrastructure.Api.EventRow(day.Iso(), day.Iso(), "架空行事", "行事")).ToArray();
-            var saved = new Takupoke.Infrastructure.Api.SavedEvents(DateTimeOffset.UtcNow, new("v1", year.Key, new string('a', 64), null, rows), "\"fake-events\"", "sha256-" + new string('b', 64));
+                ? new EventRow(day.Iso(), day.Iso(), "架空休業日", "授業なし")
+                : new EventRow(day.Iso(), day.Iso(), "架空行事", "行事"));
+            var saved = new SavedEvents(DateTimeOffset.UtcNow, SchoolEvents(today, year.Key, rows), "\"fake-events\"", "sha256-" + new string('b', 64));
             new PublicEventsStore(root).SaveAsync(saved).GetAwaiter().GetResult();
             // The server no longer compares these years with a PDF.
             new PublicEventsStore(root).SaveSourceStatusAsync(new(DateTimeOffset.UtcNow, new("v1", year.Key, saved.DataVersion!, new string('a', 64), "unknown", null, null, null, null, false, true)
-                { SourceLink = EventSourceLink.None }, Takupoke.Infrastructure.Api.EventSourceTarget.From(saved))).GetAwaiter().GetResult();
+                { SourceLink = EventSourceLink.None }, EventSourceTarget.From(saved))).GetAwaiter().GetResult();
         }
-        Start(executable); Navigate("timetable");
-        if (monday != start) Invoke(monday < start ? "timetable-previous" : "timetable-next");
-        WaitElement("timetable-day-" + monday.Iso());
+        Start(executable); OpenLessonWeek(monday);
         var lines = Read(() => Identified("timetable-week-events-") is { Length: 7 } found ? found.Select(line => line.Current.Name).ToArray() : null, "every day with an event has one line");
         Require(lines.All(line => System.Text.RegularExpressions.Regex.IsMatch(line, "^[0-9]+/[0-9]+ (架空行事|架空休業日)$")) && lines.Count(line => line.EndsWith("架空休業日", StringComparison.Ordinal)) == 1,
             "The lines have the date and the events as on iOS.");
@@ -366,14 +368,14 @@ internal static partial class Program
         }
     }
 
-    private static void CheckEnglish(string executable)
+    private static void CheckEnglish(string executable, DateOnly monday)
     {
         Navigate("settings"); Choose("display-language", UserPreferences.LanguageLabel("en"));
         Wait(() => WaitElement("page-settings").Current.Name == "Settings" && WaitElement("nav-timetable").Current.Name == "Timetable", "the page and the navigation change to English at once");
         Stop(); Start(executable);
         Wait(() => WaitElement("page-home").Current.Name == "Home", "English stays after a restart"); Capture("English-home");
         Navigate("links"); Capture("English-links");
-        Navigate("timetable"); Capture("English-timetable");
+        OpenLessonWeek(monday); Capture("English-timetable");
         Navigate("settings"); Capture("English-settings");
         foreach (var page in new[] { "materials", "events", "account", "countdown", "personal", "notifications", "status", "help", "about" })
         { OpenSetting(page); Capture("English-" + page); }
