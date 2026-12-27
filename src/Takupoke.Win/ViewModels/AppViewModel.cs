@@ -774,7 +774,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private async Task CheckNotificationsAsync(CancellationToken token)
     {
         // Without the settings nobody knows which notices are wanted, so the pending ones stay as they are.
-        if (!PreferencesReady || !_notificationSink.IsRegistered) return;
+        if (!PreferencesReady) return;
         var eligible = Materials.Where(p => HasCurrentAnalysis(p.Key)).ToDictionary(p => p.Key, p => p.Value.Analysis!.SourceDigest);
         var availability = new[] { MaterialKind.Changes, MaterialKind.Exam, MaterialKind.ExamReturn }.ToDictionary(
             kind => kind == MaterialKind.Changes ? "changes" : kind == MaterialKind.Exam ? "exam" : "examReturn",
@@ -782,7 +782,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
                 : eligible.ContainsKey(kind) ? NotificationSourceState.Available : NotificationSourceState.Unavailable);
         _notificationCheckFailed = true;
         await _notifications.CheckAsync(eligible.ContainsKey(MaterialKind.Changes) ? Data : Data with { Changes = null, PendingChanges = null, PersonalChanges = null }, eligible, Preferences, Today, token, availability,
-            Mappings is { } rules ? change => TimetableEngine.IsInternationalChange(change, rules.IsInternationalChangeField) : null, MappingRevision);
+            Mappings is { } rules ? change => TimetableEngine.IsInternationalChange(change, rules.IsInternationalChangeField) : null, MappingRevision, registered: _notificationSink.IsRegistered);
         _notificationCheckFailed = false;
     }
     private async Task ClearExpiredNotificationsAsync()

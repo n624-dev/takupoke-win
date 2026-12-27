@@ -720,7 +720,7 @@ public sealed partial class AppLifecycleTests
         var checks = 0;
         sink.BeforeAllowed = _ => { checks++; return Task.CompletedTask; };
         await model.InitializeAsync();
-        if (trigger == "enable") await model.SavePreferencesAsync(p => p with { NotifySpecials = false });
+        if (trigger == "enable") await model.SavePreferencesAsync(p => p with { NotifyChanges = false });
         Assert.Equal(0, checks);
         Assert.Equal(0, sink.Shows);
         await using (var store = new SchoolDataStore(fixture.Root, fixture.Protector))
@@ -732,7 +732,7 @@ public sealed partial class AppLifecycleTests
         model.StatusChanged += () => refreshed |= sink.IsRegistered;
         if (trigger == "timer") fixture.Dispatcher.Timers.Single().Fire();
         else if (trigger == "settings") model.TryRegisterNotifications(userRequested: true);
-        else await model.SavePreferencesAsync(p => p with { NotifySpecials = true });
+        else await model.SavePreferencesAsync(p => p with { NotifyChanges = true });
         await model.NotificationRecovery.WaitAsync(TimeSpan.FromSeconds(10));
         if (trigger != "enable") Assert.True(refreshed);
         Assert.Equal(trigger != "timer", sink.UserRequested);
@@ -741,6 +741,55 @@ public sealed partial class AppLifecycleTests
         await model.SavePreferencesAsync(p => p);
         Assert.Equal(2, checks);
         Assert.Equal(1, sink.Shows);
+    }
+    [Fact]
+    public async Task EnablingExamNotificationsRecoversRegistrationWithoutReplayingDisabledUpdates()
+    {
+        await using var fixture = new Fixture(); await fixture.SeedExam(accepted: false, updated: true);
+        var model = fixture.Create(); var sink = WindowsNotifications.Latest!;
+        sink.FailRegistration();
+        var checks = 0;
+        sink.BeforeAllowed = _ => { checks++; return Task.CompletedTask; };
+        await model.InitializeAsync();
+        await model.SavePreferencesAsync(p => p with { NotifySpecials = false });
+        Assert.False(sink.IsRegistered);
+        Assert.Equal(0, checks);
+        Assert.Equal(0, sink.Shows);
+        await using (var store = new SchoolDataStore(fixture.Root, fixture.Protector))
+        {
+            var baseline = await store.ReadAsync<NotificationBaseline>(await store.BeginAsync(), "notifications");
+            Assert.Equal(model.Materials[MaterialKind.Exam].Analysis!.SourceDigest, baseline!.SpecialDigests!["exam"]);
+        }
+        await model.SavePreferencesAsync(p => p with { NotifySpecials = true });
+        await model.NotificationRecovery.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(sink.IsRegistered);
+        Assert.True(sink.UserRequested);
+        Assert.Equal(1, checks);
+        Assert.Equal(0, sink.Shows);
+        await model.SavePreferencesAsync(p => p);
+        Assert.Equal(2, checks);
+        Assert.Equal(0, sink.Shows);
+    }
+    [Fact]
+    public async Task RemovingExamDuringRegistrationFailureDropsBaselineAndPendingNotice()
+    {
+        await using var fixture = new Fixture(); await fixture.SeedExam(accepted: false);
+        var model = fixture.Create(); var sink = WindowsNotifications.Latest!;
+        sink.FailRegistration();
+        await model.InitializeAsync();
+        await using var store = new SchoolDataStore(fixture.Root, fixture.Protector);
+        var lease = await store.BeginAsync();
+        var before = await store.ReadAsync<NotificationBaseline>(lease, "notifications");
+        Assert.True(before!.SpecialDigests!.ContainsKey("exam"));
+        Assert.True(before.Pending!.ContainsKey("exam"));
+
+        await model.RemoveMaterialAsync(MaterialKind.Exam);
+        Assert.True(sink.RegistrationPending);
+        Assert.Null(model.Materials[MaterialKind.Exam].Source);
+        var after = await store.ReadAsync<NotificationBaseline>(lease, "notifications");
+        Assert.False(after!.SpecialDigests!.ContainsKey("exam"));
+        Assert.False(after.Pending!.ContainsKey("exam"));
+        Assert.Equal(0, sink.Shows);
     }
     [Fact]
     public async Task ClosingWithRegistrationPendingStopsRetries()

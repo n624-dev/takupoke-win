@@ -1,7 +1,7 @@
 # WinUIの表示と操作・リンクの列とTab順・設定とステータス・使い方とアプリ情報・ファイルとPDFの復旧・時間割の右ペインと変更のプレビュー・行選択・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`a09891cd0bc7ea57d28c03a28548cf5fabba466b779b5f2c65ebcb6d0952d878`
+`53273af45527dc772191c72751dda25d7555a7623188c641bccf8bf189c815df`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -113,6 +113,8 @@
 - `QueuedUnlockUsesTheNewRetentionLeaseAndKeepsTheOriginalFile`
 - `SamePeriodStartupReconcilesPendingWithoutClearingAcceptedOsHistory`
 - `RegistrationFailureKeepsExamBaselineAndRecoveryNotifiesOnce`
+- `EnablingExamNotificationsRecoversRegistrationWithoutReplayingDisabledUpdates`
+- `RemovingExamDuringRegistrationFailureDropsBaselineAndPendingNotice`
 - `ClosingWithRegistrationPendingStopsRetries`
 - `AcceptedNoticeWithFailedPendingSaveIsAcknowledgedOnRestartWithoutResending`
 - `ActualRetentionChangeClearsOsHistoryAndOldPending`

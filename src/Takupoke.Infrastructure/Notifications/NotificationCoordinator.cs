@@ -23,7 +23,7 @@ public sealed class NotificationCoordinator(SchoolDataStore store, INotification
     /// <param name="international">Whether a row is only for international students; its own marking decides when this is null.</param>
     /// <param name="mappingRevision">Identifies the name rules behind <paramref name="international"/>.</param>
     public async Task CheckAsync(ScheduleData data, IReadOnlyDictionary<MaterialKind, string> acceptedDigests, UserPreferences preferences, DateOnly today, CancellationToken token = default, IReadOnlyDictionary<string, NotificationSourceState>? availability = null,
-        Func<ScheduleChange, bool>? international = null, string mappingRevision = "no-mapping")
+        Func<ScheduleChange, bool>? international = null, string mappingRevision = "no-mapping", bool registered = true)
     {
         NotificationSourceState State(string kind) => availability?.GetValueOrDefault(kind) ?? (kind == "changes"
             ? data.Changes is null ? NotificationSourceState.Unavailable : NotificationSourceState.Available
@@ -40,18 +40,33 @@ public sealed class NotificationCoordinator(SchoolDataStore store, INotification
             // Without a readable baseline the accepted materials become the new one, as on the first import, and nothing is sent.
             try { saved = await store.ReadAsync<NotificationBaseline>(lease, "notifications", token) ?? new(); }
             catch (SchoolDataStore.InvalidPayloadException) { saved = new(); damaged = true; }
-            var specialDigests = acceptedDigests.Where(p => p.Key is MaterialKind.Exam or MaterialKind.ExamReturn)
+            // While registration is down, only advance the kinds the user muted.
+            // Leaving enabled inputs out of Reconcile preserves their last comparison.
+            var compareChanges = registered || !preferences.NotifyChanges;
+            var compareSpecials = registered || !preferences.NotifySpecials;
+            if (!compareChanges && !compareSpecials && State("changes") != NotificationSourceState.Absent
+                && State("exam") != NotificationSourceState.Absent && State("examReturn") != NotificationSourceState.Absent) return;
+            var specialDigests = acceptedDigests.Where(p => compareSpecials && (p.Key is MaterialKind.Exam or MaterialKind.ExamReturn))
                 .ToDictionary(p => p.Key == MaterialKind.Exam ? "exam" : "examReturn", p => p.Value);
-            var allowed = await sink.IsAllowedAsync(token);
+            var allowed = registered && await sink.IsAllowedAsync(token);
             var notifyChanges = allowed && preferences.NotifyChanges;
             var notifySpecials = allowed && preferences.NotifySpecials;
-            var next = NotificationDiff.Reconcile(saved, data.Changes is null ? null : NotificationDiff.Fingerprints(data.Changes, international), specialDigests,
+            var next = NotificationDiff.Reconcile(saved, !compareChanges || data.Changes is null ? null : NotificationDiff.Fingerprints(data.Changes, international), specialDigests,
                 today, preferences.SelectedClasses.ToHashSet(), notifyChanges, notifySpecials, availability,
                 data.PendingChanges is { Count: > 0 } unresolved ? new PendingChangeCoverage(unresolved) : null,
                 acceptedDigests.TryGetValue(MaterialKind.Changes, out var changeDigest) ? new(changeDigest, Parsing.XlsxChangeReader.Version) : null,
                 new(preferences.IncludesChanges, preferences.International, mappingRevision), data.PersonalChanges);
+            if (!registered)
+            {
+                // Reconcile drops unsendable notices. Keep the original tags for enabled kinds.
+                var pending = saved.Pending?.Where(pair => State(pair.Key) != NotificationSourceState.Absent
+                    && (pair.Key == "changes" ? preferences.NotifyChanges : preferences.NotifySpecials))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value);
+                next = next with { Pending = pending };
+            }
             if (damaged) await store.KeepDamagedAsync(lease, "notifications", token);
             await store.WriteAsync(lease, "notifications", next, token);
+            if (!registered) return;
             // Windows can fail for one kind of notice; the other kinds are still handled, and the failure is reported at the end.
             Exception? failure = null;
             async Task Clear(string kind)
