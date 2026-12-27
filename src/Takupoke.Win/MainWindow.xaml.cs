@@ -46,6 +46,7 @@ public sealed partial class MainWindow : Window
         // Poll only the display setting; native ThemeResources still follow Windows.
         _lastHighContrast = _accessibility.HighContrast;
         KeepPageScroll();
+        PageColumns.SizeChanged += (_, _) => ResizeWeekPane();
         _themeTimer = DispatcherQueue.CreateTimer(); _themeTimer.Interval = TimeSpan.FromSeconds(15);
         _themeTimer.Tick += (_, _) => { var current = _accessibility.HighContrast; if (current != _lastHighContrast) { _lastHighContrast = current; ApplyWindowChrome(); if (_ready) RebuildForm(); } };
         _themeTimer.Start();
@@ -62,10 +63,12 @@ public sealed partial class MainWindow : Window
         };
         _model.HomeClockChanged += () => { if (_page == "home" && !_selectingMaterial) Render(); };
         _model.PropertyChanged += (_, _) => UpdateStatus();
-        _model.PrivateDataCleared += () => { ClosePrivatePopups(); if (_activeDialog is { } active) { active.Content = null; active.Hide(); } CloseBrowser(); ClearPdfPage(); _pdfDialog?.Hide(); Render(); };
+        _model.PrivateDataCleared += () => { _selectedDetail = _reboundDetail = null; WeekPane.Content = null; ClosePrivatePopups(); if (_activeDialog is { } active) { active.Content = null; active.Hide(); } CloseBrowser(); ClearPdfPage(); _pdfDialog?.Hide(); Render(); };
         _model.CountdownActivated += OpenCountdownNotice;
         _model.NotificationActivated += () =>
         {
+            _selectedDetail = null;
+            _weekDialog?.Hide();
             if (ReferenceEquals(Navigation.SelectedItem, Navigation.MenuItems[2])) { _page = "timetable"; Render(); }
             else Navigation.SelectedItem = Navigation.MenuItems[2];
             ShowWindow();
@@ -166,7 +169,7 @@ public sealed partial class MainWindow : Window
         StatusBar.Visibility = _model.Busy || _model.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         DismissStatusButton.Visibility = !_model.Busy && _model.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Activity.Visibility = CancelButton.Visibility = _model.Busy ? Visibility.Visible : Visibility.Collapsed;
-        PageHost.IsEnabled = !_model.Locked;
+        PageHost.IsEnabled = WeekPane.IsEnabled = !_model.Locked;
         foreach (var control in _operationControls) control.IsEnabled = !_model.Busy && _model.PreferencesReady && !_model.Locked;
         foreach (var control in _preferenceControls) control.IsEnabled = _model.PreferencesReady && !_model.Locked;
     }
@@ -206,6 +209,7 @@ public sealed partial class MainWindow : Window
         }
         foreach (var theme in new[] { "Light", "Dark" })
             ((SolidColorBrush)((ResourceDictionary)Navigation.Resources.ThemeDictionaries[theme])["NavigationViewSelectionIndicatorForeground"]).Color = MainAccentColor();
+        ResetWeekPane(pageChanged);
         PageContent.Children.Clear(); _operationControls.Clear(); _preferenceControls.Clear();
         UpdatePageLayout();
         PageContent.Spacing = 24;
@@ -251,6 +255,7 @@ public sealed partial class MainWindow : Window
             var page = _page;
             DispatcherQueue.TryEnqueue(() => { if (_page == page) PageScroller.ChangeView(0, 0, null, true); });
         }
+        if (_weekFocus is { } requestedFocus) { focusId = requestedFocus; _weekFocus = null; }
         if (focusId.Length > 0)
         {
             var focusPage = _page;
@@ -259,7 +264,7 @@ public sealed partial class MainWindow : Window
                 if (_page != focusPage || _dialogOpen || _activePopups.Count > 0 || _model.Locked) return;
                 // New controls need to enter the visual tree before accepting focus.
                 PageContent.UpdateLayout();
-                FindById(PageContent, focusId)?.Focus(FocusState.Programmatic);
+                (FindById(PageContent, focusId) ?? FindById(WeekPane, focusId))?.Focus(FocusState.Programmatic);
             });
         }
         UpdateStatusVisibility();

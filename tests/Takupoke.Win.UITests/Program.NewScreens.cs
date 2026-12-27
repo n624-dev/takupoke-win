@@ -62,7 +62,8 @@ internal static partial class Program
     private static void CheckDisplayOrder()
     {
         Navigate("home"); RequireOrder("Home", "refresh-home", "home-timetable", "lesson-home-");
-        OpenLessonWeek(); RequireOrder("Timetable", "timetable-classes", "timetable-week-picker", "timetable-display-options", "timetable-grid-scroller", "timetable-change-list");
+        Require(WaitElement("page-home").Current.Name == "たくポケ" && Shows("架空科目甲（正式名称）"), "Home shows the app title and full subject");
+        OpenLessonWeek(); RequireOrder("Timetable", "timetable-classes", "timetable-week-range", "timetable-week-picker", "timetable-layer-changes", "timetable-display-options", "timetable-grid-scroller", "timetable-change-list");
         Navigate("settings"); Capture("New-settings");
         RequireOrder("Settings", "settings-status", "settings-materials", "settings-events", "settings-account", "settings-class", "settings-countdown", "settings-personal",
             "syllabus-department", "use-pdf-recovery", "settings-notifications", "main-color", "link-opening-mode", "settings-setup", "settings-help", "settings-about");
@@ -224,6 +225,7 @@ internal static partial class Program
         OpenLessonWeek();
         Wait(() => Identified("personal-event-box-").Length > 0 && Identified("personal-events-").Length > 0, "the timetable shows timed boxes and the events of the day");
         Require(!Shows("架空の部屋"), "The timetable omits the location.");
+        Require(WaitElement("timetable-layer-personal").Current.Name.Contains("オン"), "The personal layer is visibly enabled.");
         Capture("New-timetable-personal");
         var lesson = Read(() => FindLessons("架空科目甲").FirstOrDefault()?.Current.Name, "a lesson of the week");
         Require(lesson.Contains("重なる個人予定、架空の面談", StringComparison.Ordinal), "A lesson names the personal event over it.");
@@ -417,7 +419,7 @@ internal static partial class Program
         Navigate("settings"); Choose("display-language", UserPreferences.LanguageLabel("en"));
         Wait(() => WaitElement("page-settings").Current.Name == "Settings" && WaitElement("nav-timetable").Current.Name == "Timetable", "the page and the navigation change to English at once");
         Stop(); Start(executable);
-        Wait(() => WaitElement("page-home").Current.Name == "Home", "English stays after a restart"); Capture("English-home");
+        Wait(() => WaitElement("page-home").Current.Name == "Takupoke" && WaitElement("nav-home").Current.Name == "Home", "English stays after a restart"); Capture("English-home");
         Navigate("links"); Capture("English-links");
         OpenLessonWeek(monday); Capture("English-timetable");
         Navigate("settings"); Capture("English-settings");

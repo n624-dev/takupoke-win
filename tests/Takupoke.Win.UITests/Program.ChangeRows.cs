@@ -15,6 +15,9 @@ internal static partial class Program
         Stop();
         var workbook = PrepareChangeRowsAsync(root).GetAwaiter().GetResult();
         Start(executable);
+        Wait(() => Find("home-material-warning-Changes")?.Current.Name.Contains("前回結果を表示") == true,
+            "The retained result is stated without expanding file warnings");
+        Capture("New-home-retained-changes");
         OpenChangeDetails();
         OpenChangeEditor();
         Require(!ByName("反映する").Current.IsEnabled, "Rows with an open question keep the corrections from being applied.");
@@ -38,13 +41,20 @@ internal static partial class Program
         Require(Checked(WaitElement("change-select-row-200")), "Selecting all marks the listed rows.");
         InvokeVisible("change-group-exclude");
         Wait(() => Find("change-pending-row-count") is null && ByName("反映する").Current.IsEnabled, "every row is settled");
+        InvokeVisible("change-preview");
+        Wait(() => Find("change-preview-class") is not null && Shows("変更後") && Shows("架空科目A") && Shows("架空科目C"),
+            "the preview shows both corrected subjects under the after label");
+        Capture("New-change-preview");
+        Invoke("change-editor-back");
+        Wait(() => Find("change-preview-class") is null, "the preview closes");
         Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(), "Entering corrections alone does not save an analysis.");
         Invoke(ByName("反映する"));
+        Wait(() => Shows("個人修正を反映しますか？"), "the Apply confirmation opens");
         Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(), "The last question appears before anything is saved.");
-        DuringWrite(root, () => Invoke(ByName("この内容で反映する")), () =>
+        DuringWrite(root, () => Invoke(ByName("反映する")), () =>
         {
             Wait(() => Shows("修正を保存しています。"), "the correction page reports the write in progress");
-            Require(Find("change-editor-back") is null && !ByName("この内容で反映する").Current.IsEnabled,
+            Require(Find("change-editor-back") is null && !ByName("反映する").Current.IsEnabled,
                 "the user cannot return to editing or submit again during the write");
             Require(!ReadChangeStateAsync(root).GetAwaiter().GetResult(), "the delayed write has not yet replaced the analysis");
         });
@@ -64,9 +74,10 @@ internal static partial class Program
         EnterOnce(field, "架空科目D");
         Wait(() => ByName("反映する").Current.IsEnabled, "the replacement can be applied");
         Invoke(ByName("反映する"));
+        Wait(() => Shows("個人修正を反映しますか？"), "the Apply confirmation opens");
         try
         {
-            DuringWrite(root, () => Invoke(ByName("この内容で反映する")), () => File.Move(workbook, workbook + ".away"));
+            DuringWrite(root, () => Invoke(ByName("反映する")), () => File.Move(workbook, workbook + ".away"));
             WaitElement("change-review-operation-warning");
             Require(Shows("2行目") && IsEnabled(field)
                 && ((ValuePattern)WaitElement(field).GetCurrentPattern(ValuePattern.Pattern)).Current.Value == "架空科目D",

@@ -1,7 +1,7 @@
-# WinUI画面・行選択・表示領域・実操作・再起動
+# WinUI画面・時間割の右ペイン・変更のプレビュー・行選択・表示領域・実操作・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`54f6f40738acaf37e91df6605262de6045f046c390d0d00fd9ae5000b4c18b36`
+`3fe7a3759f1642bfb66fc9c63da563efac2754a9bedfbe087fe745b006aecc4d`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -31,6 +31,7 @@
 - [src/Takupoke.Win/MainWindow.PublicStatus.cs](../../src/Takupoke.Win/MainWindow.PublicStatus.cs)
 - [src/Takupoke.Win/MainWindow.Settings.cs](../../src/Takupoke.Win/MainWindow.Settings.cs)
 - [src/Takupoke.Win/MainWindow.Timetable.cs](../../src/Takupoke.Win/MainWindow.Timetable.cs)
+- [src/Takupoke.Win/MainWindow.WeekPane.cs](../../src/Takupoke.Win/MainWindow.WeekPane.cs)
 - [src/Takupoke.Win/MainWindow.xaml](../../src/Takupoke.Win/MainWindow.xaml)
 - [src/Takupoke.Win/MainWindow.xaml.cs](../../src/Takupoke.Win/MainWindow.xaml.cs)
 - [src/Takupoke.Win/Platform/BrowserAuthenticator.cs](../../src/Takupoke.Win/Platform/BrowserAuthenticator.cs)
@@ -55,6 +56,7 @@
 ## [tests/Takupoke.Win.UITests/ScreenReview.cs](../../tests/Takupoke.Win.UITests/ScreenReview.cs)
 
 - `CheckTimetableColumns`
+- `CheckWeekPane`
 
 ## [tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs](../../tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs)
 

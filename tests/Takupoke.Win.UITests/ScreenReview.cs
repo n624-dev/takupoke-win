@@ -76,6 +76,51 @@ internal static partial class Program
         }
     }
 
+    private static void CheckWeekPane(string theme, DateOnly monday)
+    {
+        var original = _window!.Current.BoundingRectangle;
+        void Resize(int width)
+        {
+            Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)original.Left, (int)original.Top, width, (int)original.Height, 0x0044),
+                "Resize the synthetic timetable window");
+            Wait(() => Math.Abs(_window!.Current.BoundingRectangle.Width - width) < 3, "The window is arranged");
+        }
+        // At this width the standard navigation is compact, leaving room for both columns.
+        Resize(1000);
+        Wait(() => Find("timetable-change-list") is { } list && list.Current.BoundingRectangle.Left >= VisiblePageBounds().Right - 1,
+            "The changes are beside the grid");
+        Require(WaitElement("timetable-week-range").Current.Name == DateText.Numeric(monday) + "〜" + DateText.Numeric(monday.AddDays(6)),
+            "The range covers the whole week");
+        Require(WaitElement("timetable-change-classes").Current.Name.Contains("3-IT"), "The list shows its inherited class");
+        RevealTimetable();
+        Capture(theme + "-week-pane-changes");
+        var lesson = Read(() => FindLessons("架空科目甲").FirstOrDefault()?.Current.AutomationId, "a regular lesson");
+        Invoke(lesson);
+        Wait(() => Find("timetable-side-pane-close")?.Current.HasKeyboardFocus == true && Shows("通常の授業")
+            && Find(lesson)?.Current.Name.Contains("選択中") == true, "The pane identifies the selected lesson and takes keyboard focus");
+        Capture(theme + "-week-pane-lesson");
+        Resize(680);
+        Wait(() => Find("timetable-side-pane-close") is null && Shows("授業詳細") && Shows("架空科目甲（正式名称）"),
+            "Narrowing the window transfers the selected lesson to a dialog");
+        Capture(theme + "-week-dialog-lesson");
+        Resize(1000);
+        Wait(() => Find("timetable-side-pane-close") is not null && Shows("架空科目甲（正式名称）"), "Widening restores the detail pane");
+        Invoke("timetable-side-pane-close");
+        Wait(() => Find(lesson)?.Current.HasKeyboardFocus == true && Find("timetable-change-list") is not null, "Close restores focus and the list");
+        Invoke("timetable-change-0");
+        Wait(() => Find("timetable-side-pane-close") is not null && Shows("変更内容"), "A change opens in the pane");
+        Capture(theme + "-week-pane-change-detail");
+        Invoke("timetable-side-pane-close");
+        WaitElement("timetable-change-list");
+        Invoke("timetable-layer-changes");
+        Wait(() => Find("timetable-layer-changes")?.Current.Name.Contains("オフ") == true && Find("timetable-change-0") is not null,
+            "The layer can be hidden without losing the list");
+        Capture(theme + "-week-layer-off");
+        Invoke("timetable-layer-changes");
+        Wait(() => Find("timetable-layer-changes")?.Current.Name.Contains("オン") == true, "The layer is restored");
+        Resize((int)original.Width);
+    }
+
     private static int CapturePages(string executable, string root)
     {
         if (Path.GetFullPath(root) != Path.GetFullPath(Environment.GetEnvironmentVariable("TAKUPOKE_DATA_ROOT") ?? ""))
@@ -102,6 +147,7 @@ internal static partial class Program
                 // Invoke an action that safely closes the menu without visiting a URL.
                 Invoke(ByName("お気に入りに追加", ControlType.MenuItem));
                 OpenLessonWeek(monday); Capture(theme + "-timetable");
+                CheckWeekPane(theme, monday);
                 Invoke(WaitElement("timetable-classes")); Capture(theme + "-class-picker"); Invoke(ByName("キャンセル"));
                 Navigate("settings"); Capture(theme + "-settings");
                 foreach (var child in new[] { "materials", "account", "events", "notifications", "about", "help", "setup" })

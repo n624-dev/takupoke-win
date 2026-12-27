@@ -12,6 +12,9 @@ public sealed partial class AppViewModel
     private bool _notificationCheckFailed;
     /// <summary>The last attempt to load the school data failed. The public events may still be shown.</summary>
     private bool _schoolReadFailed;
+    public bool ScheduleReadFailed => _schoolReadFailed;
+    public bool EventReadFailed(int year) => _eventDirectoryFailed || _eventReadFailures.Contains(year);
+    public Task RetryScheduleReadAsync() => RunAsync(token => ReloadAsync(token));
     private bool _publicEventsOnly;
 
     /// <summary>The database of the school data or its key is damaged.</summary>

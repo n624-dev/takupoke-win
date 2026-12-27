@@ -66,6 +66,8 @@ public sealed class LocalizationTests
     [Fact]
     public void DatesFollowTheLanguageInJapanTime()
     {
+        Assert.Equal("08:50\n〜\n09:35", DisplayText.PeriodTime(new("08:50", "09:35")));
+        InEnglish(() => Assert.Equal("08:50\n–\n09:35", DisplayText.PeriodTime(new("08:50", "09:35"))));
         var day = new DateOnly(2032, 4, 5); var instant = DateTimeOffset.Parse("2032-04-04T23:05:00Z", CultureInfo.InvariantCulture);
         string[] Shown() => [DateText.Full(day), DateText.Full("2032-04-05"), DateText.Full("4月ごろ"), DateText.FullWithWeekday(day), DateText.MonthDay(day),
             DateText.MonthDayWithWeekday(day), DateText.Numeric(day) + DateText.NumericWeekday(day), DateText.Weekday(1), DateText.Weekday(7), DateText.WeekdayName(5),

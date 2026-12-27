@@ -247,7 +247,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Data = Data with { Timetable = null, Changes = null, PendingChanges = null, PersonalChanges = null, Specials = null, Times = null };
         LinksRecord = null; MappingRecord = null; TimesRecord = null; SyllabusRecord = null; DamagedData = new HashSet<DataSet>(); Links = null; Mappings = null; Materials = new Dictionary<MaterialKind, MaterialSnapshot>(); _revisionChecks = RevisionCheckResult.Empty;
         _revisionTimes = []; SharedUpdateResults = []; SharedUpdateMessage = null; _adopted.Clear(); DismissStatus();
-        _displayPeriod = null; NoticeMessage = null; _watcher.Replace([], background: true);
+        _displayPeriod = null; NoticeDay = null; NoticeMessage = null; _watcher.Replace([], background: true);
         ClearPrivateCountdown(); ClearPdfRecovery();
         void Notify() { PrivateDataCleared?.Invoke(); SnapshotChanged?.Invoke(); }
         if (_dispatcher.HasThreadAccess) Notify(); else _dispatcher.TryEnqueue(Notify);
@@ -394,7 +394,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         foreach (var year in relevant)
             if (EventsSource(year)?.Warning is { } warning) yield return Trf($"{year}年度：{warning}");
         if (UpdateWarning(relevant.Where(_failedEventUpdateYears.Contains)) is { } update) yield return update;
-        if (StorageWarning(relevant.Where(_eventReadFailures.Contains).ToArray()) is { } storage) yield return storage;
+        if (_eventDirectoryFailed) yield return Tr("保存した学校行事を読み込めませんでした。");
+        var unread = relevant.Where(_eventReadFailures.Contains).ToArray();
+        if (unread.Length > 0) yield return Trf($"{string.Join(Tr("、"), unread)}年度の学校行事を読み込めず、時間割に反映していません。");
     }
 
     /// <summary>Downloads one saved year again if it changed. Returns false when it could not be checked; the saved year stays usable.</summary>

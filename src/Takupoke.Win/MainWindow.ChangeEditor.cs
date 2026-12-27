@@ -71,7 +71,7 @@ public sealed partial class MainWindow
         private void UpdatePrimary()
         {
             if (_dialog is null) return;
-            _dialog.PrimaryButtonText = _confirming ? Tr("この内容で反映する") : Tr("反映する");
+            _dialog.PrimaryButtonText = Tr("反映する");
             _dialog.IsPrimaryButtonEnabled = _draft.CanApply && !_saving && !window._model.Busy;
         }
 
@@ -363,13 +363,16 @@ public sealed partial class MainWindow
                 for (var index = 0; index < _draft.Table.Headers.Count; index++)
                 {
                     var column = index; var header = _draft.Table.Headers[column];
-                    fields.Children.Add(Input(header, _draft.FieldText(row, column), "change-editor-field-" + column, value =>
+                    fields.Children.Add(SettingsSectionTitle(header));
+                    fields.Children.Add(SettingsDescription(_draft.WrittenText(row, column)));
+                    var input = Input(header, _draft.FieldText(row, column), "change-editor-field-" + column, value =>
                     {
                         _draft.SetValue(row, column, value);
                         if (weekday is not null) Mark(weekday, _draft.Edit(row).DeriveWeekday);
                         Changed();
-                    }));
-                    fields.Children.Add(SettingsDescription(_draft.WrittenText(row, column)));
+                    });
+                    input.Header = null; AutomationProperties.SetName(input, header);
+                    fields.Children.Add(input);
                     if (_draft.Table.Issues(row).ContainsKey(column) && !_draft.Edit(row).Values.ContainsKey(column))
                         fields.Children.Add(Link(Tr("この値で確定"), () => { _draft.KeepWritten(row, column); Changed(render: true); }, "change-keep-value-" + column));
                 }
@@ -415,6 +418,7 @@ public sealed partial class MainWindow
                 var picker = new ComboBox { Header = Tr("クラス"), ItemsSource = classes.Select(ClassSelection.Display).Prepend(Tr("すべて")).ToArray(),
                     SelectedIndex = Array.IndexOf(classes, selected) + 1, HorizontalAlignment = HorizontalAlignment.Stretch };
                 AutomationProperties.SetAutomationId(picker, "change-preview-class");
+                var warnings = Panel(); page.Children.Add(warnings);
                 var results = Panel(); page.Children.Add(picker); page.Children.Add(results); Fill();
                 picker.SelectionChanged += (_, _) => { selected = picker.SelectedIndex > 0 ? classes[picker.SelectedIndex - 1] : ""; Fill(); };
                 _verified = () => { };
@@ -423,13 +427,33 @@ public sealed partial class MainWindow
                 {
                     results.Children.Clear();
                     var pending = resolution.Unresolved.Where(target => selected.Length == 0 || target.Scope.Includes(selected)).ToArray();
-                    if (pending.Length > 0) results.Children.Add(window.PendingWarning(pending, "change-preview-pending-targets"));
+                    warnings.Children.Clear();
+                    if (pending.Length > 0) warnings.Children.Add(window.PendingWarning(pending, "change-preview-pending-targets"));
                     results.Children.Add(Paged(ScheduleChange.SourceRowGroups(resolution.Records.Where(change => selected.Length == 0 || change.DisplayClassName == selected)).ToArray(), group =>
                     {
                         var change = group[0];
-                        return Card(Panel(Text(DisplayText.FullWidthKana(window._model.Presentation.Comparison(change).Summary), 16),
-                            SettingsDescription(FullDate(change.ChangeDate) + " · " + ClassNames(group.Select(item => item.DisplayClassName)) + " · " + change.DisplayPeriod),
-                            Fold(Tr("元の記載"), Text(change.OriginalForDisplay))));
+                        var names = window._model.Presentation.ChangeNames(change);
+                        var fields = Panel(DataField(Tr("日付"), FullDate(change.ChangeDate)),
+                            DataField(Tr("クラス"), ClassNames(group.Select(item => item.DisplayClassName))));
+                        AddTargetFields(fields, change);
+                        void Field(string label, string value)
+                        {
+                            if (!string.IsNullOrWhiteSpace(value)) fields.Children.Add(DataField(label, DisplayText.FullWidthKana(value)));
+                        }
+                        if (change.Period.Length > 0) Field(Tr("時限"), change.DisplayPeriod);
+                        Field(Tr("変更前"), names.Before.DetailSubject);
+                        Field(Tr("変更前の教員"), names.Before.DetailTeacher);
+                        Field(Tr("変更前の教室"), names.Before.DetailRoom);
+                        Field(Tr("変更後"), names.After.DetailSubject);
+                        Field(Tr("変更後の教員"), names.After.DetailTeacher);
+                        Field(Tr("変更後の教室"), names.After.DetailRoom);
+                        Field(Tr("備考"), change.Note);
+                        var original = Panel();
+                        if (change.BeforeSubject.Length > 0) original.Children.Add(DataField(Tr("変更前"), change.BeforeSubject));
+                        if (change.AfterSubject.Length > 0) original.Children.Add(DataField(Tr("変更後"), change.AfterSubject));
+                        if (change.RawText.Length > 0) original.Children.Add(Text(change.OriginalForDisplay));
+                        fields.Children.Add(Fold(Tr("元の記載"), original));
+                        return Card(fields);
                     }));
                 }
             }

@@ -444,7 +444,7 @@
     },
     {
       "id": "app-ui",
-      "title": "WinUI画面・行選択・表示領域・実操作・再起動",
+      "title": "WinUI画面・時間割の右ペイン・変更のプレビュー・行選択・表示領域・実操作・再起動",
       "environment": "Windows WinUI x64。Linuxクロスビルドは操作成功に数えない",
       "commands": [
         "./tests/Takupoke.Win.UITests/startup-smoke.ps1"
@@ -470,6 +470,7 @@
         "src/Takupoke.Win/MainWindow.PublicStatus.cs",
         "src/Takupoke.Win/MainWindow.Settings.cs",
         "src/Takupoke.Win/MainWindow.Timetable.cs",
+        "src/Takupoke.Win/MainWindow.WeekPane.cs",
         "src/Takupoke.Win/MainWindow.xaml",
         "src/Takupoke.Win/MainWindow.xaml.cs",
         "src/Takupoke.Win/Platform/BrowserAuthenticator.cs",

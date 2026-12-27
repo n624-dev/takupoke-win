@@ -49,5 +49,5 @@ public static class DateText
         ? Period(first, last) : start == end ? Full(start) : Full(start) + Range + Full(end);
     /// <summary>「08:50〜09:35」, "08:50–09:35"</summary>
     public static string Times(string start, string end) => start + Range + end;
-    private static string Range => Localization.IsEnglish ? "–" : "〜";
+    public static string Range => Localization.IsEnglish ? "–" : "〜";
 }

@@ -238,10 +238,21 @@ public sealed partial class TimetableEngine(ScheduleData data, bool includesChan
     private bool HasPendingTargets(DateOnly day, IReadOnlyCollection<string> classes) => includesChanges && data.PendingChanges is { Count: > 0 }
         && PendingTargets(classes, day).Count > 0;
 
+    /// <summary>Keep late unconfirmed periods visible even when they have no lesson card yet.</summary>
+    public int WeekPeriodCount(DateOnly start, IReadOnlyList<string> classes, IEnumerable<DayLayout> layouts)
+    {
+        var ends = layouts.SelectMany(layout => layout.Placements).Select(place => place.Card.Block.EndPeriod);
+        if (includesChanges)
+            ends = ends.Concat(PendingTargets(classes, start, start.AddDays(7))
+                .SelectMany(target => ScheduleChange.ParsePeriods(target.Period) ?? []));
+        return TimetablePeriods.Shown(ends);
+    }
+
     public string? FullDayEventTitle(DateOnly day, IReadOnlyList<string> classes)
     {
         var plan = Plan(day);
-        if ((!plan.IsNoClass && plan.FullDayLabels.Count == 0) || classes.Any(c => Blocks(day, c, classes).Count > 0)) return null;
+        if ((!plan.IsNoClass && plan.FullDayLabels.Count == 0) || HasPendingTargets(day, classes)
+            || classes.Any(c => MissingDocuments(day, c).Count > 0 || Blocks(day, c, classes).Count > 0)) return null;
         return plan.FullDayLabels.Count == 0 ? Tr("授業なし") : string.Join(Tr("・"), plan.FullDayLabels);
     }
 

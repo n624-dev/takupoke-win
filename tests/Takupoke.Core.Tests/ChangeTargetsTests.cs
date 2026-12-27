@@ -71,6 +71,12 @@ public sealed class ChangeTargetsTests
     {
         var saturday = new DateOnly(2027, 10, 9); var target = Pending("1", "2") with { Date = saturday.Iso() };
         var data = new ScheduleData(Changes: [], PendingChanges: [target]);
+        var holiday = data with { Events = [new(saturday.Iso(), "架空休業日", "授業なし", Classification: EventClassification.NoClass)] };
+        var late = holiday with { PendingChanges = [target with { Period = "9" }] };
+        Assert.Equal(9, new TimetableEngine(late).WeekPeriodCount(saturday.Monday(), ["2_CN"], []));
+        Assert.Equal(8, new TimetableEngine(late, false).WeekPeriodCount(saturday.Monday(), ["2_CN"], []));
+        Assert.Null(new TimetableEngine(holiday).FullDayEventTitle(saturday, ["2_CN"]));
+        Assert.Equal("架空休業日", new TimetableEngine(holiday, false).FullDayEventTitle(saturday, ["2_CN"]));
         var engine = new TimetableEngine(data);
         Assert.Contains(saturday, engine.DisplayedDays(saturday.Monday(), ["2_CN"]));
         Assert.DoesNotContain(saturday, engine.DisplayedDays(saturday.Monday(), ["3_CN"]));

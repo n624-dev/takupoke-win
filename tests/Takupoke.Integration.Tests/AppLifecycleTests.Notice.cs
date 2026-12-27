@@ -31,12 +31,14 @@ public sealed partial class AppLifecycleTests
         await model.InitializeLocalAsync(); await f.Settle();
         Assert.Equal(new DateOnly(2032, 4, 19), model.WeekStart); Assert.Contains("現在保存している", model.NoticeMessage);
         // The request is used once: a later reload leaves the week the user chose.
-        model.OpenWeek(new(2032, 4, 12)); Assert.Null(model.NoticeMessage);
+        model.OpenWeek(new(2032, 4, 12)); Assert.Null(model.NoticeMessage); Assert.Null(model.NoticeDay);
         await model.RetryPreferencesAsync(); Assert.Equal(new DateOnly(2032, 4, 12), model.WeekStart);
 
         var digest = model.Materials[MaterialKind.Exam].Analysis!.SourceDigest;
         model.OpenNotice(ScheduleNotice.Create("exam", digest, null)); Assert.Equal(new DateOnly(2032, 4, 19), model.WeekStart); Assert.Null(model.NoticeMessage);
+        Assert.Equal(model.WeekStart, model.NoticeDay?.Monday());
         model.OpenNotice(ScheduleNotice.Create("examReturn", digest, null)); Assert.Equal(new DateOnly(2032, 4, 5), model.WeekStart); Assert.Contains("確認できません", model.NoticeMessage);
+        Assert.Null(model.NoticeDay);
         model.OpenNotice(null); Assert.Equal(new DateOnly(2032, 4, 5), model.WeekStart); Assert.Null(model.NoticeMessage);
         // Moving away before the data is ready ends the request.
         await model.SetLockedAsync(true); model.OpenNotice(ScheduleNotice.Create("exam", digest, null)); model.OpenWeek(new(2032, 4, 12));
