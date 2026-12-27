@@ -129,6 +129,7 @@ public sealed partial class MainWindow
         var displayLabel = Text(Tr("表示設定"), 15); displayLabel.IsTextSelectionEnabled = false;
         var displayOptions = new DropDownButton { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { FluentIcon("settings"), displayLabel } }, Flyout = displayMenu, MinHeight = 44, Padding = new Thickness(16, 10, 16, 10) };
         AutomationProperties.SetAutomationId(displayOptions, "timetable-display-options"); AutomationProperties.SetName(displayOptions, Tr("時間割の表示設定"));
+        if (_model.OfflineTest) ObserveWeekHover(displayOptions);
         displayOptions.HorizontalAlignment = HorizontalAlignment.Left;
         var changesLabel = Localization.IsEnglish ? Tr("変更（時間割の切替）") : Tr("変更");
         FrameworkElement layers = LayerButton(changesLabel, _model.Preferences.IncludesChanges, "timetable-layer-changes",
@@ -184,18 +185,38 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(changeList, "timetable-change-list");
         changeList.Expanding += (_, _) => _changesExpanded = true; changeList.Collapsed += (_, _) => _changesExpanded = false; ShowWeekPane(changeList);
     }
+    private static void ObserveWeekHover(UIElement button)
+    {
+        button.PointerEntered += (_, _) => AutomationProperties.SetItemStatus(button, "pointer-over");
+        button.PointerExited += (_, _) => AutomationProperties.SetItemStatus(button, "");
+    }
+
+    // Offline only. Distinguish missing input from a move routed to another XAML element.
+    private void ObserveWeekInput()
+    {
+        int moves = 0;
+        RootGrid.AddHandler(UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, args) =>
+        {
+            if (_page != "timetable") return;
+            var point = args.GetCurrentPoint(RootGrid).Position;
+            var route = new List<string>();
+            for (var node = args.OriginalSource as UIElement; node is not null && route.Count < 16;
+                 node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node) as UIElement)
+            {
+                route.Add(node.GetType().Name);
+                if (node is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) break;
+            }
+            AutomationProperties.SetItemStatus(PageScroller, $"move={++moves}@{point.X},{point.Y} via {string.Join("/", route)}");
+        }), true);
+    }
+
     private Button LayerButton(string label, bool enabled, string id, Func<bool, Task> save)
     {
         var caption = Text((enabled ? "✓ " : "") + label);
         caption.IsTextSelectionEnabled = false;
         var button = PreferenceControl(Button(label, () => save(!enabled), id));
         button.Content = caption;
-        if (_model.OfflineTest && id == "timetable-layer-changes")
-        {
-            // UI Automation can stop at the native host pane. Observe WinUI's own hit test.
-            button.PointerEntered += (_, _) => AutomationProperties.SetItemStatus(button, "pointer-over");
-            button.PointerExited += (_, _) => AutomationProperties.SetItemStatus(button, "");
-        }
+        if (_model.OfflineTest && id == "timetable-layer-changes") ObserveWeekHover(button);
         AutomationProperties.SetName(button, label + Tr("、") + (enabled ? Tr("オン") : Tr("オフ")));
         button.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         button.BorderBrush = ActionBrush;

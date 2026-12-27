@@ -47,6 +47,7 @@ public sealed partial class MainWindow : Window
         // Poll only the display setting; native ThemeResources still follow Windows.
         _lastHighContrast = _accessibility.HighContrast;
         KeepPageScroll();
+        if (_model.OfflineTest) ObserveWeekInput();
         PageColumns.SizeChanged += (_, _) => ResizeWeekPane();
         _themeTimer = DispatcherQueue.CreateTimer(); _themeTimer.Interval = TimeSpan.FromSeconds(15);
         _themeTimer.Tick += (_, _) => { var current = _accessibility.HighContrast; if (current != _lastHighContrast) { _lastHighContrast = current; ApplyWindowChrome(); if (_ready) RebuildForm(); } };

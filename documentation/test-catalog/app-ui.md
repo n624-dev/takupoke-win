@@ -1,7 +1,7 @@
 # WinUIの表示と操作・リンクの列とTab順・設定とステータス・使い方とアプリ情報・ファイルとPDFの復旧・時間割の右ペインと変更のプレビュー・行選択・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`ef44be6df7c94b7be867cbba38654e4b92f5f299debfb9056550ad34977da193`
+`cc0010b98765f06ad96953f6240fc451f9f570d7ca95256820ecb3b92f62af96`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -48,6 +48,7 @@
 - [tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs](../../tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs)
 - [tests/Takupoke.Win.UITests/Program.Controls.cs](../../tests/Takupoke.Win.UITests/Program.Controls.cs)
 - [tests/Takupoke.Win.UITests/Program.Fixture.cs](../../tests/Takupoke.Win.UITests/Program.Fixture.cs)
+- [tests/Takupoke.Win.UITests/Program.WeekPointer.cs](../../tests/Takupoke.Win.UITests/Program.WeekPointer.cs)
 - [tests/Takupoke.Win.UITests/Program.cs](../../tests/Takupoke.Win.UITests/Program.cs)
 - [tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj](../../tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj)
 - [tests/Takupoke.Win.UITests/startup-smoke.ps1](../../tests/Takupoke.Win.UITests/startup-smoke.ps1)

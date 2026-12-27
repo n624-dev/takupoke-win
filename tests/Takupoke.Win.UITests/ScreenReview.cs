@@ -174,6 +174,8 @@ internal static partial class Program
             "The week fits beside the selected lesson");
         CheckTimetableColumns();
         Capture(theme + "-week-pane-lesson");
+        const string layerId = "timetable-layer-changes";
+        ProbeWeekPointer("before resize", layerId);
         Resize(1000);
         Wait(() => Find("timetable-side-pane-close") is null && Shows("授業詳細") && Shows("架空科目甲（正式名称）"),
             "A 1000 pixel window keeps the lesson in a dialog");
@@ -189,11 +191,15 @@ internal static partial class Program
         Invoke("timetable-change-0");
         Wait(() => Find("timetable-side-pane-close") is not null && Shows("変更内容"), "A change opens in the pane");
         Capture(theme + "-week-pane-change-detail");
+        ProbeWeekPointer("before close", layerId);
         Invoke("timetable-side-pane-close");
         WaitElement("timetable-change-list");
+        ProbeWeekPointer("after close", layerId);
         RevealTimetable();
         // The display menu and the first period can be visible before the layer button settles.
-        const string layerId = "timetable-layer-changes";
+        var center = Point.Empty;
+        var entered = false;
+        var loggedMiss = false;
         var lastBounds = System.Windows.Rect.Empty;
         double lastScroll = double.NaN;
         var stableSamples = 0;
@@ -223,6 +229,7 @@ internal static partial class Program
             }
             if (bounds != lastBounds || scroll != lastScroll)
             {
+                entered = false;
                 lastBounds = bounds;
                 lastScroll = scroll;
                 stableSamples = 0;
@@ -246,13 +253,41 @@ internal static partial class Program
             var x = (int)(bounds.Left + bounds.Width / 2);
             var y = (int)(bounds.Top + bounds.Height / 2);
             var point = new System.Windows.Point(x, y);
-            var moved = SetCursorPos(x, y);
+            center = new Point(x, y);
+            if (!WeekWindowAt(center))
+            {
+                if (stableSamples == 3) LogWeekWindows("before activation", center, true);
+                if (GetForegroundWindow() != _process!.MainWindowHandle)
+                    observation += $";activated={SetForegroundWindow(_process.MainWindowHandle)}";
+                entered = false;
+                return false;
+            }
+            if (!entered || System.Windows.Forms.Cursor.Position != center || button.Current.ItemStatus != "pointer-over")
+            {
+                var outside = new Point((int)bounds.Left - 8, y);
+                MoveWeekPointer(outside);
+                Thread.Sleep(80);
+                entered = false;
+                var outsideCursor = System.Windows.Forms.Cursor.Position;
+                var outsideStatus = button.Current.ItemStatus;
+                observation += $";outside={outside};cursor={outsideCursor};status={outsideStatus};root={page.Current.ItemStatus}";
+                if (outsideCursor != outside || outsideStatus == "pointer-over") return false;
+                MoveWeekPointer(center);
+                Thread.Sleep(100);
+                entered = true;
+            }
             var cursor = System.Windows.Forms.Cursor.Position;
-            observation += $";point={point};moved={moved};cursor={cursor};target={string.Join(',', button.GetRuntimeId())}";
-            if (!viewport.Contains(point) || !moved || cursor != new System.Drawing.Point(x, y)) return false;
+            observation += $";point={point};cursor={cursor};target={string.Join(',', button.GetRuntimeId())};root={page.Current.ItemStatus}";
+            if (!viewport.Contains(point) || cursor != center || !WeekWindowAt(center)) return false;
             var hit = AutomationElement.FromPoint(point);
             var over = button.Current.ItemStatus == "pointer-over";
             observation += $";winuiOver={over};hit=";
+            if (!over && !loggedMiss)
+            {
+                loggedMiss = true;
+                LogWeekWindows("first missed hover", center);
+                Console.WriteLine($"Synthetic week first miss: {observation}{hit?.Current.ControlType.ProgrammaticName}");
+            }
             // Only accept the native host when WinUI routed the pointer to this exact button.
             var hostPane = hit is not null && hit.Current.ControlType == ControlType.Pane
                 && hit.Current.ProcessId == button.Current.ProcessId && hit.Current.BoundingRectangle.Contains(point);
@@ -273,19 +308,25 @@ internal static partial class Program
             Capture(theme + "-week-layer-hover");
             Wait(PointAtLayer, "The pointer still hits the change layer before pressing");
             Console.WriteLine("Synthetic layer press: " + observation);
+            Require(WeekWindowAt(center) && System.Windows.Forms.Cursor.Position == center,
+                "The foreground timetable owns the mouse point at press");
+            SendWeekMouse(0x0002);
+            try { Capture(theme + "-week-layer-pressed"); }
+            finally { SendWeekMouse(0x0004); }
+            Wait(() => Find(layerId)?.Current.Name.Contains("オフ") == true && Find("timetable-change-0") is not null,
+                "The layer can be hidden without losing the list");
         }
-        catch (TimeoutException)
+        catch (Exception error) when (error is TimeoutException or InvalidOperationException)
         {
             Console.Error.WriteLine("Synthetic layer unresolved: " + observation);
+            LogWeekWindows("failure", center, true);
             try { Capture(theme + "-week-layer-unresolved"); }
-            catch (InvalidOperationException error) { Console.Error.WriteLine("Synthetic layer capture: " + error.Message); }
+            catch (InvalidOperationException captureError) { Console.Error.WriteLine("Synthetic layer capture: " + captureError.Message); }
+            ProbeWeekPointer("other button", "timetable-display-options");
+            Thread.Sleep(1000);
+            ProbeWeekPointer("delayed", layerId);
             throw;
         }
-        MouseEvent(0x0002, 0, 0, 0, 0);
-        try { Capture(theme + "-week-layer-pressed"); }
-        finally { MouseEvent(0x0004, 0, 0, 0, 0); }
-        Wait(() => Find("timetable-layer-changes")?.Current.Name.Contains("オフ") == true && Find("timetable-change-0") is not null,
-            "The layer can be hidden without losing the list");
         Capture(theme + "-week-layer-off");
         Invoke("timetable-layer-changes");
         Wait(() => Find("timetable-layer-changes")?.Current.Name.Contains("オン") == true, "The layer is restored");

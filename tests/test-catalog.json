@@ -487,6 +487,7 @@
         "tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs",
         "tests/Takupoke.Win.UITests/Program.Controls.cs",
         "tests/Takupoke.Win.UITests/Program.Fixture.cs",
+        "tests/Takupoke.Win.UITests/Program.WeekPointer.cs",
         "tests/Takupoke.Win.UITests/Program.cs",
         "tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj",
         "tests/Takupoke.Win.UITests/startup-smoke.ps1",
