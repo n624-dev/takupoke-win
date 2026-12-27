@@ -17,11 +17,11 @@ public sealed partial class MaterialCoordinator(SchoolDataStore store, FileSourc
     public bool Reading(MaterialKind kind) => reader.Reading(kind);
     public event Action<MaterialKind>? ReadStateChanged { add => reader.ReadStateChanged += value; remove => reader.ReadStateChanged -= value; }
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
-    public Task<MaterialResult> SelectAsync(MaterialKind kind, string path, int schoolYear, CancellationToken token = default) => Run(kind, path, schoolYear, true, false, null, token);
+    public Task<MaterialResult> SelectAsync(MaterialKind kind, string path, int schoolYear, CancellationToken token = default, Action<FileCheckStep>? step = null) => Run(kind, path, schoolYear, true, false, step, token);
     public Task<MaterialResult> RefreshAsync(MaterialKind kind, int schoolYear, CancellationToken token = default) => Run(kind, null, schoolYear, false, false, null, token);
     /// <param name="step">Called as the check moves on.</param>
     public Task<MaterialResult> CheckAsync(MaterialKind kind, int schoolYear, Action<FileCheckStep> step, CancellationToken token = default, string? expectedId = null) => Run(kind, null, schoolYear, false, false, step, token, expectedId);
-    public Task<MaterialResult> ReparseAsync(MaterialKind kind, int schoolYear, CancellationToken token = default) => Run(kind, null, schoolYear, false, true, null, token);
+    public Task<MaterialResult> ReparseAsync(MaterialKind kind, int schoolYear, CancellationToken token = default, Action<FileCheckStep>? step = null) => Run(kind, null, schoolYear, false, true, step, token);
     /// <summary>Forgets an optional material. It waits for a running read of the same file, which then finds no selection to update.</summary>
     public async Task RemoveAsync(MaterialKind kind, CancellationToken token = default)
     {

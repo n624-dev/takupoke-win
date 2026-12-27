@@ -33,6 +33,14 @@ public sealed class LocalizationTests
     [Fact]
     public void EnglishFillsValuesAndCounts() => InEnglish(() =>
     {
+        Assert.Equal("Monday", DateText.FullWeekday(1));
+        var run = new FileCheckRun([MaterialKind.Timetable], false, DateTimeOffset.UnixEpoch);
+        foreach (var (step, label) in new[] { (FileCheckStep.Acquiring, "downloading"), (FileCheckStep.CheckingDigest, "checking for changes"),
+            (FileCheckStep.Parsing, "reading"), (FileCheckStep.Saving, "saving") })
+        {
+            run.Report(MaterialKind.Timetable, step);
+            Assert.Equal("Regular Timetable: " + label, run.ProgressDetail);
+        }
         Assert.Equal("Settings", Tr("設定")); Assert.Equal("Settings", Tr(Key("設定")));
         Assert.Equal("1 item", Trf($"{1}件")); Assert.Equal("0 items", Trf($"{0}件")); Assert.Equal("2 items", Trf($"{2}件"));
         Assert.Equal("1,234 bytes", Trf($"{1234L:N0}バイト"));

@@ -5,7 +5,6 @@ using Takupoke.Core;
 using Takupoke.Infrastructure.Api;
 using Takupoke.Infrastructure.Authentication;
 using Takupoke.Infrastructure.Materials;
-using Takupoke.Infrastructure.Parsing;
 using Takupoke.Win.ViewModels;
 
 namespace Takupoke.Win;
@@ -23,50 +22,81 @@ public sealed partial class MainWindow
     {
         var field = Panel(SettingsDescription(label), Text(value.Length == 0 ? Tr("記載なし") : value)); field.Spacing = 4; return field;
     }
-    private static Expander TechnicalDetails(params UIElement[] content) => new()
+    private static string FileSize(long bytes) => bytes switch
     {
-        Header = Tr("データの識別情報"), HorizontalAlignment = HorizontalAlignment.Stretch, Content = Panel(content)
+        < 1_000 => Trf($"{bytes:N0}バイト"),
+        < 1_000_000 => $"{bytes / 1_000d:0.#} KB",
+        < 1_000_000_000 => $"{bytes / 1_000_000d:0.#} MB",
+        _ => $"{bytes / 1_000_000_000d:0.#} GB"
     };
+
+    private async Task OpenSavedPdf(MaterialKind kind, bool accepted)
+    {
+        var epoch = _model.PrivateEpoch;
+        try { await ShowPdf(kind, accepted); }
+        catch
+        {
+            if (!_dialogOpen && !_model.Locked && epoch == _model.PrivateEpoch)
+                await Message(Tr("保存したPDFを開けませんでした"), Trf($"{FileCheckRun.Title(kind)}を再取得するか、選び直してください。"));
+        }
+    }
+    private TextBlock? AnalysisWarning(MaterialKind kind, int version)
+    {
+        if (kind == MaterialKind.Timetable && version < MaterialCoordinator.ParserVersion(kind))
+            return ScheduleWarning(Tr("旧版の解析結果には文字順の誤りが含まれる場合があります。保存済みPDFを再解析してください。"));
+        return _model.HasCurrentAnalysis(kind) ? null : ScheduleWarning(Tr("前回の解析結果です。現在のファイルを解析してください。"));
+    }
     private void BuildMaterialDetails(MaterialKind kind)
     {
         TitleText(AppViewModel.MaterialLabel(kind), "page-material-" + kind);
         Add(IconButton(Tr("時間割ファイルに戻る"), "back", () => OpenPage("materials"), "back-materials"));
         var snapshot = _model.Materials.GetValueOrDefault(kind); var source = snapshot?.Source; var analysis = snapshot?.Analysis;
-        var attempts = Panel(SettingsSectionTitle(Tr("取得と解析の状況"))); var actions = Panel(SettingsSectionTitle(Tr("操作")));
+        if (kind == MaterialKind.Changes) AddChangeYear();
+        var separate = analysis is not null && source?.Id != analysis.OriginalId;
+        var attempts = Panel(SettingsSectionTitle(Tr("状態")));
+        var info = Panel(SettingsSectionTitle(Tr("ファイル情報")));
+        var actions = Panel(SettingsSectionTitle(Tr("操作")));
+        if (source is not null) attempts.Children.Add(DataField(Tr("ファイル名"), source.OriginalName));
+        var state = _model.MaterialState(kind);
+        attempts.Children.Add(StatusLabel(state, "material-state-" + kind));
         if (snapshot?.AcquisitionAttempt is { } acquisition)
-            attempts.Children.Add(DataField(Tr("直近の確認"), Trf($"{DisplayDateTime(acquisition.At)}・{(acquisition.Failure is { } reason ? Trf($"失敗しました。{Tr(reason)}") : Tr("確認しました"))}")));
-        if (snapshot?.ParseAttempt is { } attempt)
+            info.Children.Add(DataField(Tr("直近の確認"), Trf($"{DisplayDateTime(acquisition.At)}・{(acquisition.Failure is { } reason ? Trf($"失敗しました。{Tr(reason)}") : Tr("確認しました"))}")));
+        if (snapshot?.ParseAttempt is { Failure: { } failure } attempt)
         {
-            attempts.Children.Add(DataField(Trf($"最終解析の試行 · {DisplayDateTime(attempt.At)}"), attempt.Failure is { } failure
-                ? failure.StartsWith('P') ? Tr(new PdfParseException(failure, attempt.Page, attempt.Cell).Message) : Tr(failure) : Tr("解析済み")));
+            attempts.Children.Add(ScheduleWarning(MaterialSnapshot.ParseReason(failure)));
+            if (analysis is not null && kind != MaterialKind.Changes) attempts.Children.Add(SettingsDescription(Tr("保存済みの解析結果は保持しています。")));
+            if (kind != MaterialKind.Changes && (failure.StartsWith('P') || failure == "limit"))
+                attempts.Children.Add(Identified(DataField(Tr("エラーコード"), attempt.Page is { } page ? Trf($"{failure}（{page}ページ目）") : failure), "pdf-failure-code"));
+            info.Children.Add(DataField(Tr("最終解析の試行"), DisplayDateTime(attempt.At)));
         }
-        if (_model.ReadingFile(kind)) attempts.Children.Add(SettingsDescription(Trf($"{FileCheckRun.Title(kind)}を取得中")));
-        if (source is null) attempts.Children.Add(SettingsDescription(Tr("未選択")));
+        if (source is not null) attempts.Children.Add(MaterialButton(Tr("解析する"), () => _model.ReparseAsync(kind), "reparse-" + kind));
         Add(Card(attempts));
         if (kind != MaterialKind.Changes && source is not null) AddPdfRecoveryEntry(kind, snapshot?.ParseAttempt?.Failure);
         if (source is not null)
-            Add(Card(Panel(SettingsSectionTitle(Tr("ファイル情報")), DataField(Tr("ファイル名"), source.OriginalName), DataField(Tr("サイズ"), Trf($"{source.ByteCount:N0}バイト")),
-                DataField(Tr("最終取得"), DisplayDateTime(source.AcquiredAt)), DataField(Tr("最終確認成功"), DisplayDateTime(source.LastCheckedAt)),
-                DataField(Tr("元ファイルの更新"), source.SourceModifiedAt is { } modified ? DisplayDateTime(modified) : Tr("未確認")))));
+        {
+            info.Children.Add(DataField(Tr("サイズ"), FileSize(source.ByteCount)));
+            info.Children.Add(DataField(Tr("最終取得"), DisplayDateTime(source.AcquiredAt)));
+            info.Children.Add(DataField(Tr("最終確認成功"), DisplayDateTime(source.LastCheckedAt)));
+            if (source.SourceModifiedAt is { } modified) info.Children.Add(DataField(Tr("元ファイルの更新"), DisplayDateTime(modified)));
+        }
+        if (info.Children.Count > 1) Add(Card(info));
         if (source is not null)
         {
             actions.Children.Add(MaterialButton(Tr("このファイルの更新を確認"), () => _model.CheckFileAsync(kind), "check-file-" + kind));
             if (_model.SingleFileCheck(kind) is { } check) AddFileCheck(actions, check, "single-file-check");
             if (kind == MaterialKind.Changes) actions.Children.Add(MaterialButton(Tr("内容を確認・修正"), EditChanges, "edit-changes"));
-            actions.Children.Add(MaterialButton(Tr("保存した原本を再解析"), () => _model.ReparseAsync(kind), "reparse-" + kind));
-            if (kind != MaterialKind.Changes) actions.Children.Add(Button(Tr("保存済みのPDFを見る"), () => ShowPdf(kind, false), "view-pdf-" + kind));
+            if (kind != MaterialKind.Changes) actions.Children.Add(WrappingButton(separate ? Tr("選択中のPDFを見る") : Tr("保存済みのPDFを見る"), () => OpenSavedPdf(kind, false), "view-pdf-" + kind));
         }
-        actions.Children.Add(MaterialButton(source is null ? Tr("資料を選択") : Tr("資料を選び直す"), () => SelectMaterial(kind), "select-material-" + kind));
+        actions.Children.Add(MaterialButton(source is null ? Tr("ファイルを選ぶ") : Tr("ファイルを選び直す"), () => SelectMaterial(kind), "select-material-" + kind));
         if ((kind is MaterialKind.Exam or MaterialKind.ExamReturn) && (source is not null || snapshot?.Damaged == true))
             actions.Children.Add(MaterialButton(Tr("選択を解除"), () => RemoveMaterial(kind), "remove-material-" + kind));
         Add(Card(actions));
         var results = Panel(SettingsSectionTitle(Tr("保存済みの解析結果")));
         if (analysis is null)
         {
-            results.Children.Add(SettingsDescription(Tr("未解析"))); Add(Card(results)); return;
+            results.Children.Add(SettingsDescription(NoAnalysis(kind))); Add(Card(results)); return;
         }
-        if (!_model.HasCurrentAnalysis(kind))
-            results.Children.Add(SettingsDescription(Tr("前回の正常な解析結果を表示しています。選択中の原本と異なる場合があります。")));
+        if (AnalysisWarning(kind, analysis.ParserVersion) is { } warning) results.Children.Add(warning);
         if (_model.UsesRecoveredPdf(kind)) results.Children.Add(Text(Tr("端末内の復旧結果を確認して採用しました。")));
         var count = analysis.Timetable?.Lessons.Count ?? (analysis.Changes is { } changes ? ScheduleChange.SourceRowGroups(changes).Count : null as int?) ?? analysis.Special?.Lessons.Count ?? 0;
         results.Children.Add(DataField(analysis.IsPartial ? Tr("部分解析日時") : Tr("最終解析成功"), DisplayDateTime(analysis.ParsedAt)));
@@ -83,18 +113,17 @@ public sealed partial class MainWindow
         {
             var excluded = corrections.Entries.Where(entry => entry.Edit.Excluded).Select(entry => entry.Row).ToArray();
             void Count(string text, string id) { var label = Text(text); AutomationProperties.SetAutomationId(label, id); results.Children.Add(label); }
+            if (corrections.Entries.Any(entry => entry.Edit.DeriveWeekday && !entry.Edit.Excluded))
+                results.Children.Add(Text(Tr("曜日は日付から計算しています。")));
+            if (corrections.Entries.Any(entry => entry.Edit.DeriveWeekday || entry.Edit.Excluded))
+                results.Children.Add(SettingsDescription(Tr("更新後も元の行が同じで、対応を確認できる場合に引き継ぎます。")));
             if (excluded.Length > 0) Count(Trf($"{excluded.Length}行を除外中（{ChangeIssueGroup.DescribeRanges(excluded)}）"), "change-skipped-count");
             if (corrections.Entries.Count > excluded.Length) Count(Trf($"{corrections.Entries.Count - excluded.Length}行に個人修正を反映中"), "change-corrected-count");
         }
         if (analysis.Timetable is { } timetable) results.Children.Add(DataField(Tr("学期"), Tr(timetable.Term ?? "未確認")));
-        if (analysis.Special is { } special)
-        {
-            results.Children.Add(DataField(Tr("対象日"), string.Join(Tr("・"), special.CoveredDates)));
-            results.Children.Add(DataField(Tr("対象クラス"), string.Join(Tr("・"), special.CoveredClasses.Select(ClassSelection.Display))));
-        }
         results.Children.Add(Button(Tr("解析結果を確認"), () => ShowAnalysis(kind), "analysis-" + kind));
-        if (kind != MaterialKind.Changes && source?.Id != analysis.OriginalId) results.Children.Add(Button(Tr("正常結果に対応する保存PDFを見る"), () => ShowPdf(kind, true)));
-        results.Children.Add(TechnicalDetails(DataField(Tr("解析版"), analysis.ParserVersion.ToString())));
+        if (kind != MaterialKind.Changes && separate)
+            results.Children.Add(WrappingButton(Tr("この解析結果の元PDFを見る"), () => OpenSavedPdf(kind, true), "view-analysis-pdf-" + kind));
         Add(Card(results));
     }
     private readonly HashSet<DataSet> _selectedData = [.. Enum.GetValues<DataSet>()];
@@ -284,34 +313,60 @@ public sealed partial class MainWindow
         if (visit != _pageVersion || _page != "setup") return;
         _page = "home"; Navigation.SelectedItem = Navigation.MenuItems[0]; Render();
     }
-    private static string GettingStarted() => Tr("1. OneDriveの同期フォルダーで資料を開けることを確認します。「このデバイス上で常に保持する」でオフラインでも原本を利用できます。\n2. 設定から学校アカウントでリンク・名称・授業時刻・シラバスを取得します。\n3. 通常時間割PDFと時間割変更XLSXを選びます。試験・返却PDFは必要なときに選びます。\n4. 学校行事の年度を確認して取得します。\n5. クラスを選びます。");
+    private static string GettingStarted() => Tr("OneDriveの同期フォルダーで資料を開きます。「このデバイス上で常に保持する」でオフラインでも原本を利用できます。");
+
     private void BuildHelp()
     {
         TitleText(Tr("使い方"), "page-help"); BackToSettings();
-        var topics = new (string Title, string Body)[]
-        {
-            (Tr("はじめに"), GettingStarted()),
-            (Tr("時間割を見る"), Tr("ホームには今日の授業と行事を表示します。「時間割を見る」で今日を含む週へ移動します。ホームは常に変更込みです。\n時間割は前週・翌週・カレンダーで移動できます。授業を選ぶと詳細が開きます。連続授業はまとめ、重なる授業は並べます。\n変更一覧は今日以降・この週・全件で絞り込めます。一覧専用のクラスを選ぶこともできます。")),
-            (Tr("カウントダウン"), Trf($"設定の「カウントダウン」で、学校行事または自分で入力した予定までの日数をホームに表示できます。「試験の自動表示」では、次の試験期間または選択クラスの次の試験日を自動で選びます。\n進捗の起点日と通知の日時は予定ごとに設定できます。\n{CountdownPowerNote}\n学校行事の通知は、配信元と元PDFの一致を24時間以内に確認できている間だけ予約します。")),
-            (Tr("個人予定を重ねる"), Trf($"1. 設定の「個人予定」で「カレンダーを表示」をオンにします。\n2. GoogleカレンダーやOutlookの共有URL（iCal形式）か、このPCの.icsファイルを追加します。\n時刻のある予定は、始まりから終わりまでの位置に授業の上へ重ねます。授業の始まりと終わりにちょうど合う予定は、授業を隠さないように枠で囲みます。終日の予定は日付の下に出ます。予定を選ぶと、その日の予定をすべて確認できます。\n時間割の「表示設定」で重ね表示を切り替えられます。ホームにも出すときは「ホームの『今日の予定』」をオンにします。\n{PersonalNote}")),
-            (Tr("リンクを使う"), Tr("一覧の検索はかな・ローマ字にも対応します。\n各リンクの「…」から、お気に入り・アイコンの色・非表示・今回だけ別の開き方を選べます。右クリックやShift+F10でも同じメニューを開けます。お気に入りはホームに表示します。\n非表示のリンクを管理する画面から再表示できます。設定でアプリ内・外部ブラウザを選べます。")),
-            (Tr("シラバスを開く"), Tr("1. 設定の「シラバスの学科」で、入学年度に合う学科を選びます。\n2. 設定の「リンク・名称・授業時刻」で、学校アカウントからデータを取得します。\n3. 通常授業の詳細で「シラバスを開く」を押します。選択科目がまとめて書かれている授業では、開く科目を選びます。当てはまる科目がない場合は、学科の科目一覧を開きます。\n一覧の「高専Webシラバス」も、選んだ学科の今年のページを直接開きます。学科を選んでいない場合は元のリンクを開きます。")),
-            (Tr("更新と通知"), Tr("資料は起動・復帰・ファイル変更・手動確認で読み直し、内容が変わると解析します。保存済み年度の学校行事も確認します。\n設定の「ステータス」にある「更新状況を確認」で、ファイル・配布データ・学校行事・サービスの稼働状況をまとめて確認できます。サインインや初回の取得は始めません。\nホームの更新案内からデータの取得画面を開けます。認証は取得操作のときだけ開始します。\n通知は今日以降・選択中クラスの変更と、解析成功した試験・返却PDFの更新が対象です。初回は通知しません。\n通知領域での常駐を有効にすると、閉じた後も15分ごとに確認します。完全終了・電源断・スリープ中は確認しません。\n4月1日・10月1日の切替後は資料を選び直し、学校データを再取得してください。個人設定とOneDriveの原本は保持します。")),
-            (Tr("PDFを復旧する"), Tr("通常の解析で読み取れなかったPDFを、このPC内だけで読み直します。\n1. 設定の「PDFの復旧を使用する」をオンにします。\n2. 資料の詳細で「端末内で復旧する」を開き、復旧を始めます。\n3. 元のPDFと読み取り結果を見比べ、「この資料全体の結果を使用」を押します。\n採用するまで時間割は変わりません。画像だけのPDFには対応していません。")),
-            (Tr("困ったとき"), Tr("更新されない場合はOneDriveの同期状況を確認し、エクスプローラーで資料を開いてから再確認します。サービス側の障害かどうかは、設定の「ステータス」で確認できます。移動・削除・アクセス不能では資料を選び直してください。\n解析失敗は資料の詳細で確認します。再解析に失敗しても保存期間内の前回正常結果を保持します。\n年のない変更日には学校年度を使い、1〜3月は翌年の日付になります。年度を変えたら再解析してください。\n半期切替でファイル選択が消えた場合は再選択が必要です。設定から初期設定を再度開くこともできます。"))
-        };
-        Add(SettingsGroup(topics.Select(topic => SettingsRow(topic.Title, () => Message(topic.Title, topic.Body), topic.Title, icon: "help")).Cast<UIElement>().ToArray()));
+        Button Topic(string title, string icon, params (string Heading, string Body)[] sections) =>
+            SettingsRow(title, () =>
+            {
+                var body = Panel();
+                foreach (var (heading, text) in sections)
+                    body.Children.Add(Card(Panel(Identified(SettingsSectionTitle(heading), heading), Text(text))));
+                return Dialog(title, body);
+            }, title, icon: icon);
+
+        Add(SettingsGroup(
+            Topic(Tr("はじめに"), "numbered",
+                (Tr("1. OneDriveを準備する"), GettingStarted()),
+                (Tr("2. データを取得する"), Tr("「設定」→「リンク・名称・授業時刻」でリンク一覧・名称データ・授業時刻・シラバスを取得します。名称・授業時刻を含むときは学校アカウントで1回認証します。リンク一覧・シラバスだけなら学内では認証を省略できます。学外ではMicrosoft認証を使います。名称データは科目・教員・教室の略称を正式名称にします。")),
+                (Tr("3. 時間割ファイルを選ぶ"), Tr("通常時間割のPDFと時間割変更のExcelファイルを選びます。選択後、自動で解析します。試験・返却PDFは任意です。")),
+                (Tr("4. 学校行事を取得する"), Tr("「設定」→「学校行事」で年度を確認して取得します。")),
+                (Tr("5. クラスを選ぶ"), Tr("「設定」→「クラス」で選びます。1年生は追加クラスも選べます。時間割の表示設定で「留学生向けの授業も表示」をオンにできます。"))),
+            Topic(Tr("時間割を見る"), "calendar",
+                (Tr("今日の予定"), Tr("ホームには変更を反映した授業と行事が出ます。「時間割を見る」で今日を含む週を開きます。終了した授業も表示されます。")),
+                (Tr("週の時間割"), Tr("前週・翌週やカレンダーで移動できます。授業を選ぶと詳細が開きます。「変更」をオンにすると時間割変更を反映します。変更一覧は「今日以降」「この週」「全件」で絞り込めます。")),
+                (Tr("個人予定を重ねる"), Trf($"「設定」→「個人予定」で「カレンダーを表示」をオンにし、共有URLか.icsファイルを追加します。場所は日付を開いて確認できます。\\n{PersonalNote}")),
+                (Tr("カウントダウン"), Trf($"「設定」→「カウントダウン」で行事や予定までの日数をホームに表示できます。「試験の自動表示」で次の試験も選べます。\\n{CountdownPowerNote}"))),
+            Topic(Tr("リンクを使う"), "link",
+                (Tr("リンクの開き方"), Tr("「設定」でアプリ内か既定のブラウザを選びます。リンクの「…」から今回だけ逆の開き方も選べます。アプリ内で開けるのはHTTPSのリンクです。")),
+                (Tr("シラバスを開く"), Tr("「設定」→「シラバスの学科」で入学年度に合う学科を選び、シラバスを取得します。授業詳細から科目を、一覧から学科のページを開けます。"))),
+            Topic(Tr("更新と通知"), "bell",
+                (Tr("更新状況を確認"), Tr("「設定」→「ステータス」で資料・配信データ・学校行事・サービスをまとめて確認します。初回の取得や認証は始めません。")),
+                (Tr("通知・バックグラウンド"), Tr("今日以降の選択クラスの変更と試験・返却PDFの更新を通知します。初回は通知しません。通知領域に常駐すると閉じた後も15分ごとに確認します。完全終了・電源断・スリープ中は確認しません。")),
+                (Tr("4月・10月の切り替え"), Tr("4月1日・10月1日に、このPCの学校ファイル・解析結果・リンク一覧・名称データ・授業時刻・シラバスを削除します。ファイルを選び直し、データを再取得してください。個人設定とOneDriveの原本は残ります。"))),
+            Topic(Tr("困ったとき"), "question",
+                (Tr("ファイルが更新されない"), Tr("OneDriveの同期を確認し、エクスプローラーで資料を開きます。読み取れないときは「時間割ファイル」で選び直してください。")),
+                (Tr("解析に失敗する"), Tr("「詳細を見る」でエラーと原本を確認し、「解析する」を押します。前回の正常な結果があれば保持します。")),
+                (Tr("時間割変更の日付がおかしい"), Tr("「時間割変更」の詳細で補完年度を確認します。空欄は現在の年度、1〜3月は翌年です。変更したら年度を保存して再解析してください。")),
+                (Tr("PDFを復旧する"), Tr("「設定」で「PDFの復旧を使用する」をオンにし、資料の詳細から復旧を始めます。元のPDFと照合し、資料全体の結果を採用するまで時間割は変わりません。")))));
     }
     private void BuildLicenses()
     {
         TitleText(Tr("依存ライブラリのライセンス"), "page-licenses"); Add(IconButton(Tr("このアプリについてに戻る"), "back", () => OpenPage("about"), "back-about"));
         var directory = Path.Combine(AppContext.BaseDirectory, "Licenses");
-        if (Directory.Exists(directory))
-            foreach (var file in Directory.EnumerateFiles(directory, "*.txt", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
-                Add(Card(SettingsRow(Path.GetFileNameWithoutExtension(file), async () => await Message(Path.GetFileNameWithoutExtension(file), await File.ReadAllTextAsync(file)), Path.GetFileNameWithoutExtension(file), icon: "document")));
-        else Add(Text(Tr("配布パッケージにライブラリ別のライセンス全文を同梱します。")));
+        string[] files;
+        try { files = Directory.GetFiles(directory, "*.txt", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { files = []; }
+        if (files.Length == 0) Add(ScheduleWarning(Tr("ライセンス情報を読み取れません。")));
+        foreach (var file in files)
+        {
+            var title = Path.GetFileNameWithoutExtension(file);
+            Add(Card(SettingsRow(title, () => ShowProductDocument(title, file, license: true), title, icon: "document")));
+        }
         var iconLicense = Path.Combine(AppContext.BaseDirectory, "Assets", "FluentIcons", "LICENSE.txt");
-        if (File.Exists(iconLicense)) Add(Card(SettingsRow("Microsoft Fluent System Icons", () => ShowProductDocument("Microsoft Fluent System Icons", Path.Combine("Assets", "FluentIcons", "LICENSE.txt")), "license-fluent-icons", icon: "palette")));
-        Add(Button(Tr("同梱部品の一覧"), () => ShowProductDocument(Tr("同梱部品の一覧"), "THIRD-PARTY-NOTICES.txt")));
+        Add(Card(SettingsRow("Microsoft Fluent System Icons", () => ShowProductDocument("Microsoft Fluent System Icons", iconLicense, license: true), "license-fluent-icons", icon: "palette")));
+        Add(Button(Tr("同梱部品の一覧"), () => ShowProductDocument(Tr("同梱部品の一覧"), "THIRD-PARTY-NOTICES.txt", license: true)));
     }
 }

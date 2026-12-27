@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     /// <summary>Progress concerns only the pages that show it; the others keep their controls undisturbed.</summary>
     private void StatusChanged()
     {
-        if ((_page == "links" && _model.FetchingLinks && _model.Links is null) || ShowsStatus || _page is "settings" or "materials" or "events" || _page.StartsWith("material.", StringComparison.Ordinal)) Render();
+        if ((_page == "links" && _model.FetchingLinks && _model.Links is null) || ShowsStatus || _page is "settings" or "materials" or "events" or "setup" || _page.StartsWith("material.", StringComparison.Ordinal)) Render();
     }
 
     /// <summary>Reads the service information every three minutes while a status page is on screen.</summary>
@@ -77,20 +77,31 @@ public sealed partial class MainWindow
 
     private Brush ToneBrush(StatusTone tone) => tone switch
     {
-        StatusTone.Attention or StatusTone.Unavailable => WarningBrush,
+        StatusTone.Attention => WarningBrush,
+        StatusTone.Checking when !_accessibility.HighContrast => new SolidColorBrush(ReadableTextColor(Windows.UI.Color.FromArgb(255, 0x00, 0x70, 0xD0), RootGrid.ActualTheme == ElementTheme.Dark)),
+        StatusTone.Unavailable when !_accessibility.HighContrast => new SolidColorBrush(ReadableTextColor(Windows.UI.Color.FromArgb(255, 0xDC, 0x26, 0x26), RootGrid.ActualTheme == ElementTheme.Dark)),
         StatusTone.Good when !_accessibility.HighContrast => new SolidColorBrush(ReadableTextColor(Windows.UI.Color.FromArgb(255, 0x16, 0xA3, 0x4A), RootGrid.ActualTheme == ElementTheme.Dark)),
         _ => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
     };
     private static string ToneIcon(StatusTone tone) => tone switch
-    { StatusTone.Good => "check", StatusTone.Checking => "refresh", StatusTone.Unknown => "help", StatusTone.Unavailable => "dismiss", _ => "info" };
+    { StatusTone.Good => "good", StatusTone.Checking => "refresh", StatusTone.Unknown => "question", StatusTone.Unavailable => "unavailable", StatusTone.Attention => "warning", _ => "neutral" };
     /// <summary>A status always has its words next to the icon, so the color is never the only sign.</summary>
-    private StackPanel StatusLabel(StatusPresentation status, string? id = null, string? title = null)
+    private Grid StatusLabel(StatusPresentation status, string? id = null, string? title = null)
     {
         var icon = FluentIcon(ToneIcon(status.Tone), 16); icon.Foreground = ToneBrush(status.Tone); icon.VerticalAlignment = VerticalAlignment.Center;
         var text = Text(status.Title); text.Foreground = ToneBrush(status.Tone);
         if (id is not null) AutomationProperties.SetAutomationId(text, id);
         AutomationProperties.SetName(text, title is null ? status.Title : Trf($"{title}、{status.Title}"));
-        return new() { Orientation = Orientation.Horizontal, Spacing = 8, Children = { icon, text } };
+        return IconAndText(icon, text);
+    }
+    private static Grid IconAndText(FrameworkElement icon, TextBlock text)
+    {
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(text, 1);
+        row.Children.Add(icon); row.Children.Add(text);
+        return row;
     }
     private StackPanel StatusField(string title, StatusPresentation status, string id, string? note = null)
     {
@@ -101,34 +112,40 @@ public sealed partial class MainWindow
     }
     private Button StatusRow(string title, StatusPresentation status, string page, string id) =>
         SettingsRow(title, () => OpenPage(page), id, status.Title, icon: ToneIcon(status.Tone), tone: ToneBrush(status.Tone));
-    private void BackToStatus() => Add(IconButton(Tr("ステータスに戻る"), "back", () => OpenPage("status"), "back-status"));
+    private Button SharedStatusRow(DataSet kind, string id)
+    {
+        var status = _model.SharedStatus(kind);
+        return SettingsRow(AppViewModel.DataSetTitle(kind), () => SharedDetails(kind), id, status.Title,
+            icon: ToneIcon(status.Tone), tone: ToneBrush(status.Tone));
+    }
+    private void BackToStatus() => Add(WrappingIconButton(Tr("ステータスに戻る"), "back", () => OpenPage("status"), "back-status"));
     private HyperlinkButton StatusPageLink() => new() { Content = Tr("公開ステータスページ"), NavigateUri = PublicMonitoring.Page };
 
     private void BuildPublicStatus()
     {
         TitleText(Tr("ステータス"), "page-status"); BackToSettings();
-        var year = _model.Today.SchoolYear();
+        var events = _model.StatusYear is { } year ? _model.EventsStatus(year) : new StatusPresentation(Tr("学校年度を確認してください"), StatusTone.Attention);
         var summary = Panel(StatusField(Tr("利用中のデータの確認状況"), _model.DataSummary, "status-data-summary"));
         foreach (var service in _model.ServiceWarnings) summary.Children.Add(SettingsDescription(Trf($"{service}の稼働状況を確認してください。")));
         AddStatusCheck(summary);
         Add(Card(summary));
 
         Add(SettingsSectionTitle(Tr("配信データ")));
-        Add(SettingsGroup(StatusRow(Tr("学校行事"), _model.EventsStatus(year), "status.events", "status-events"),
-            StatusRow(Tr("リンク一覧"), _model.SharedStatus(DataSet.Links), "account", "status-links"),
-            StatusRow(Tr("名称データ"), _model.SharedStatus(DataSet.Mapping), "account", "status-mappings"),
-            StatusRow(Tr("授業時刻"), _model.SharedStatus(DataSet.Times), "account", "status-times"),
-            StatusRow(Tr("シラバス"), _model.SharedStatus(DataSet.Syllabus), "account", "status-syllabus"),
+        Add(SettingsGroup(StatusRow(Tr("学校行事"), events, "status.events", "status-events"),
+            SharedStatusRow(DataSet.Links, "status-links"),
+            SharedStatusRow(DataSet.Mapping, "status-mappings"),
+            SharedStatusRow(DataSet.Times, "status-times"),
+            SharedStatusRow(DataSet.Syllabus, "status-syllabus"),
             SettingsRow(Tr("学校アカウントで更新"), () => OpenPage("account"), "status-account", icon: "download")));
         Add(SettingsGroup(StatusRow(Tr("時間割ファイル"), _model.FileSummary, "materials", "status-files")));
 
         Add(SettingsSectionTitle(Tr("サービス稼働状況")));
         Add(SettingsGroup(AppViewModel.StatusServices.Select(entry =>
             StatusRow(entry.Title, _model.ServiceStatus(entry.Service), ServicePage + entry.Service, "status-service-" + entry.Service)).Cast<UIElement>().ToArray()));
+        Add(StatusPageLink());
         if (_model.MonitoringCheckedAt is { } at) Add(SettingsDescription(Trf($"稼働情報の取得  {DisplayDateTime(at)}")));
         if (_model.ServicesChecking) Add(SettingsDescription(Tr("稼働状況を確認中⋯")));
-        if (_model.MonitoringFailed) Add(SettingsDescription(Tr("稼働情報を取得できませんでした。サービスの停止を示すものではありません。")));
-        Add(StatusPageLink());
+        if (_model.MonitoringFailed) Add(ScheduleWarning(Tr("稼働情報を取得できませんでした。サービスの停止を示すものではありません。")));
 
         Add(SettingsSectionTitle(Tr("このPC")));
         var network = StatusPresentation.Network(WindowsNetwork.Current()); var storage = _model.StorageStatus;
@@ -140,14 +157,14 @@ public sealed partial class MainWindow
         device.Add(SettingsRow(Tr("診断"), () => { _diagnosticsCopied = false; return OpenPage("status.diagnostics"); }, "status-diagnostics", icon: "info"));
         Add(SettingsGroup(device.ToArray()));
     }
-    private StatusPresentation BackgroundStatus() => _model.AutomaticRefreshPaused ? new(Tr("自動確認を中止中"), StatusTone.Neutral)
+    private StatusPresentation BackgroundStatus() => _model.AutomaticRefreshPaused ? new(Tr("自動確認を一時停止中"), StatusTone.Neutral)
         : !_model.Preferences.KeepInTray ? new(Tr("アプリを開いている間だけ確認"), StatusTone.Neutral)
         : _desktop?.TrayAvailable == true ? new(Tr("ウィンドウを閉じた後も確認"), StatusTone.Good) : new(Tr("通知領域に常駐できません"), StatusTone.Attention);
 
     /// <summary>「更新状況を確認」 with its progress or latest result. Both stay after leaving the page.</summary>
     private void AddStatusCheck(StackPanel panel)
     {
-        var check = IconButton(Tr("更新状況を確認"), "refresh", _model.CheckStatusAsync, "status-check");
+        var check = WrappingIconButton(Tr("更新状況を確認"), "refresh", _model.CheckStatusAsync, "status-check");
         check.IsEnabled = !_model.StatusChecking && !_model.Locked && _model.PreferencesReady;
         panel.Children.Add(check);
         if (_model.StatusChecking)
@@ -165,11 +182,11 @@ public sealed partial class MainWindow
             panel.Children.Add(answer);
         }
     }
-    private static StackPanel CheckProgress(string title, string id)
+    private static Grid CheckProgress(string title, string id)
     {
         var text = Text(title); AutomationProperties.SetAutomationId(text, id);
         AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        return new() { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new ProgressRing { IsActive = true, Width = 18, Height = 18 }, text } };
+        return IconAndText(new ProgressRing { IsActive = true, Width = 18, Height = 18 }, text);
     }
     /// <summary>The progress or the result of one check of timetable files.</summary>
     private void AddFileCheck(StackPanel panel, FileCheckRun run, string id, bool cancellable = true)
@@ -195,7 +212,13 @@ public sealed partial class MainWindow
     private void BuildEventsStatus()
     {
         TitleText(Tr("学校行事の確認状況"), "page-status-events"); BackToStatus();
-        var year = _model.Today.SchoolYear(); var source = _model.EventsSource(year);
+        if (_model.StatusYear is not { } year)
+        {
+            Add(ScheduleWarning(Tr("学校年度を確認してください")));
+            Add(Button(Tr("学校行事を開く"), () => OpenPage("events"), "status-open-events"));
+            return;
+        }
+        var source = _model.EventsSource(year);
         var current = Panel(StatusField(Tr("学校行事"), _model.EventsStatus(year), "status-events-detail", Trf($"{year}年度")));
         if (source is { UpdateWaiting: true } or { ComparisonEnded: true }) current.Children.Add(EventsSourceLink(source));
         Add(Card(current));
@@ -221,18 +244,18 @@ public sealed partial class MainWindow
         var (_, title, features) = AppViewModel.StatusServices.First(entry => entry.Service == service);
         TitleText(title, "page-status-service"); BackToStatus();
         var retained = _model.RetainedMonitor(service);
-        var current = Panel(StatusField(Tr("現在の状態"), _model.ServiceStatus(service), "status-monitor-current",
+        var current = Panel(StatusField(title, _model.ServiceStatus(service), "status-monitor-current",
             retained is { } latest ? Trf($"このサービスの取得・確認  {DisplayDateTime(latest.ReceivedAt)}") : null));
         if (_model.ServicesChecking) current.Children.Add(CheckProgress(Tr("稼働状況を確認中⋯"), "status-service-progress"));
-        if (_model.MonitoringFailed) current.Children.Add(SettingsDescription(Tr("情報を更新できませんでした。現在の状況は未確認です。")));
-        var refresh = IconButton(Tr("稼働状況を更新"), "refresh", _model.RefreshServicesAsync, "status-service-refresh");
+        if (_model.MonitoringFailed) current.Children.Add(ScheduleWarning(Tr("情報を更新できませんでした。現在の状況は未確認です。")));
+        var refresh = WrappingIconButton(Tr("稼働状況を更新"), "refresh", _model.RefreshServicesAsync, "status-service-refresh");
         refresh.IsEnabled = !_model.ServicesChecking && !_model.OfflineTest;
         current.Children.Add(refresh); current.Children.Add(StatusPageLink());
         Add(Card(current));
 
         Add(SettingsSectionTitle(Tr("機能別の状態")));
         Add(SettingsGroup(features.Select(feature => StatusField(feature.Title, _model.FeatureStatus(service, feature.Id), "status-functional-" + feature.Id,
-            _model.FeatureCheckedAt(service, feature.Id) is { } at ? Trf($"最終確認  {DisplayDateTime(at)}") : null)).Cast<UIElement>().ToArray()));
+            _model.FeatureCheckedAt(service, feature.Id) is { } at ? Trf($"最終確認：{DisplayDateTime(at)}") : null)).Cast<UIElement>().ToArray()));
         if (retained is not { Monitor: var monitor })
         {
             Add(Card(SettingsDescription(Tr("このサービスの監視結果はまだ確認できていません。")))); return;
@@ -270,7 +293,16 @@ public sealed partial class MainWindow
         };
         AutomationProperties.SetAutomationId(button, "status-monitor-day-" + day.Date.Iso());
         AutomationProperties.SetName(button, Trf($"{date}：{status.Title}"));
-        ToolTipService.SetToolTip(button, date + "\n" + status.Title);
+        var cell = (Border)button.Content;
+        var mark = FluentIcon(ToneIcon(status.Tone), 12);
+        mark.Foreground = (Brush)Application.Current.Resources["ShellBackgroundBrush"];
+        cell.Child = mark;
+        cell.BorderBrush = (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
+        button.Flyout.Opened += (_, _) => cell.BorderThickness = new Thickness(2);
+        button.Flyout.Closed += (_, _) => cell.BorderThickness = new Thickness(0);
+        ToolTipService.SetToolTip(button, date + "\n" + status.Title + "\n" +
+            Tr("停止時間") + " " + StatusPresentation.Duration(day.Downtime) + "\n" +
+            Tr("メンテナンス時間") + " " + StatusPresentation.Duration(day.Maintenance));
         return button;
     }
     private Expander IncidentReport(PublicService service, PublicMonitorIncident incident)
@@ -295,7 +327,7 @@ public sealed partial class MainWindow
         TitleText(Tr("診断"), "page-status-diagnostics"); BackToStatus();
         Add(SettingsGroup(StatusField(Tr("ネットワーク"), StatusPresentation.Network(WindowsNetwork.Current()), "status-diagnostics-network"),
             StatusField(Tr("ローカル保存データ"), _model.StorageStatus, "status-diagnostics-storage")));
-        var copy = Panel(IconButton(Tr("ファイル更新の記録をコピー"), "copy", () =>
+        var copy = Panel(WrappingIconButton(Tr("ファイル更新の記録をコピー"), "copy", () =>
         {
             var data = new Windows.ApplicationModel.DataTransfer.DataPackage(); data.SetText(_model.FileReport());
             // The record stays on this PC: neither the clipboard history nor other devices receive it.

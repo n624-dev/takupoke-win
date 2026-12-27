@@ -28,6 +28,7 @@ public sealed class FileCheckRun
         outcome is FileCheckOutcome.Unchanged or FileCheckOutcome.Reanalyzed or FileCheckOutcome.Updated;
     // While a retry is due the last attempt failed, but the request has no final answer yet.
     private readonly HashSet<MaterialKind> _retrying = [];
+    public bool AwaitingRetry(MaterialKind kind) => _retrying.Contains(kind);
     public void AwaitRetry(MaterialKind kind) => _retrying.Add(kind);
     public FileCheckOutcome Outcome(MaterialKind kind) => _retrying.Contains(kind) ? FileCheckOutcome.Failed : _outcomes.GetValueOrDefault(kind);
     public int CompletedCount => Kinds.Count(kind => IsFinished(_outcomes[kind]));
@@ -63,17 +64,21 @@ public sealed class FileCheckRun
     private static string List(IEnumerable<MaterialKind> kinds) => string.Join(Tr("、"), kinds.Select(Title));
     private MaterialKind[] Of(FileCheckOutcome outcome) => Kinds.Where(kind => _outcomes[kind] == outcome).ToArray();
 
+    public string StepTitle(MaterialKind kind) => _steps[kind] switch
+    {
+        FileCheckStep.Acquiring => Trf($"{Title(kind)}を取得中"),
+        FileCheckStep.CheckingDigest => Trf($"{Title(kind)}の変更を確認中"),
+        FileCheckStep.Parsing => Trf($"{Title(kind)}を読み取り中"),
+        _ => Trf($"{Title(kind)}を保存中")
+    };
+
     public string ProgressTitle => Trf($"更新を確認中 — {CompletedCount}/{Kinds.Count}ファイル完了");
     /// <summary>The files being worked on and their step, or the files that wait for an earlier operation.</summary>
     public string? ProgressDetail
     {
         get
         {
-            var lines = Of(FileCheckOutcome.Running).Select(kind => _steps[kind] switch
-            {
-                FileCheckStep.Acquiring => Trf($"{Title(kind)}を取得中"), FileCheckStep.CheckingDigest => Trf($"{Title(kind)}の変更を確認中"),
-                FileCheckStep.Parsing => Trf($"{Title(kind)}を読み取り中"), _ => Trf($"{Title(kind)}を保存中")
-            }).ToList();
+            var lines = Of(FileCheckOutcome.Running).Select(StepTitle).ToList();
             if (Of(FileCheckOutcome.WaitingForPrevious) is { Length: > 0 } waiting) lines.Add(Trf($"{List(waiting)}は前の処理の終了を待っています。"));
             return lines.Count == 0 ? null : string.Join("\n", lines);
         }

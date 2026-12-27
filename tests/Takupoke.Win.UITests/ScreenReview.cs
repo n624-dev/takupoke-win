@@ -191,6 +191,31 @@ internal static partial class Program
                 {
                     Navigate("settings"); Invoke(WaitElement("settings-" + child));
                     Wait(() => Find("page-" + child) is not null, "capture " + child); Capture(theme + "-" + child);
+                    if (child == "materials")
+                    {
+                        WaitElement("files-summary");
+                        Invoke("suspend-automatic-refresh"); WaitElement("automatic-refresh-paused");
+                        Capture(theme + "-materials-paused");
+                        Invoke("suspend-automatic-refresh"); WaitElement("files-automatic-checks");
+                        Invoke("material-details-Changes"); WaitElement("page-material-Changes");
+                        Enter("materials-school-year", "9999");
+                        Wait(() => Shows("西暦1900〜9998の学校年度を入力してください。"), "The fallback year is checked in the detail");
+                        Capture(theme + "-changes-invalid-year");
+                        Enter("materials-school-year", "");
+                    }
+                    if (child == "about")
+                    {
+                        Require(Shows("バージョン") && Shows("ビルド"), "Version and build have separate labels.");
+                        Invoke("about-privacy");
+                        Wait(() => Shows("運営者と問い合わせ先") && !Shows("## 運営者と問い合わせ先"), "Document headings are formatted");
+                        Capture(theme + "-privacy"); Confirm();
+                    }
+                    if (child == "help")
+                    {
+                        Invoke("はじめに");
+                        Wait(() => Shows("2. データを取得する") && Shows("5. クラスを選ぶ"), "Setup help has distinct sections");
+                        Capture(theme + "-help-setup"); Confirm();
+                    }
                     if (child == "setup")
                     {
                         Invoke("setup-next"); WaitElement("setup-onedrive"); Capture(theme + "-setup-files");
@@ -210,6 +235,10 @@ internal static partial class Program
                         Enter("events-school-year", "9999");
                         Wait(() => Shows("西暦1900〜9998の学校年度を入力してください。"), "Invalid years are rejected");
                         Capture(theme + "-events-invalid");
+                        Invoke("back-settings"); Invoke("settings-status");
+                        Wait(() => Find("status-events")?.Current.Name.Contains("学校年度を確認してください") == true, "Status uses the invalid event year");
+                        Capture(theme + "-status-invalid-year");
+                        Invoke("status-events"); Invoke("status-open-events");
                         Enter("events-school-year", "");
                         Invoke("events-details-" + SchoolDate.InJapan(DateTimeOffset.UtcNow).SchoolYear());
                         Wait(() => Shows("年度の期間") && Shows("行事データの更新確認"), "The selected year has a period and a check time");
@@ -219,6 +248,13 @@ internal static partial class Program
                 Navigate("settings"); Invoke(WaitElement("settings-materials")); Invoke(WaitElement("material-details-Timetable"));
                 Wait(() => Find("page-material-Timetable") is not null, "capture material details"); Capture(theme + "-material-details");
                 Invoke(WaitElement("analysis-Timetable")); Wait(() => Find("page-analysis-Timetable") is not null, "capture analysis"); Capture(theme + "-analysis");
+                var lessonRow = Read(() => Identified("架空科目甲").FirstOrDefault(element => element.Current.ControlType == ControlType.Button), "a regular analysis row");
+                Require(lessonRow.Current.Name.Contains("架空教員甲 / 架空教室甲"), "The regular analysis row separates teacher and room.");
+                Invoke(lessonRow);
+                Wait(() => Shows("授業詳細") && Shows("PDFの記載名"), "The regular lesson opens its original PDF names");
+                ((ExpandCollapsePattern)WaitElement("analysis-pdf-names").GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+                Wait(() => Shows("科目") && Shows("架空科目甲"), "The printed subject has its own label");
+                Capture(theme + "-analysis-lesson"); Confirm();
                 Navigate("settings");
                 var window = _window!.Current.BoundingRectangle;
                 Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)window.Left, (int)window.Top, 680, 680, 0x0044), "Resize the review window");
@@ -276,6 +312,10 @@ internal static partial class Program
                 var window = _window!.Current.BoundingRectangle;
                 Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)window.Left, (int)window.Top, 680, 680, 0x0044), "Resize the enlarged review window");
                 Navigate("settings"); Capture(theme + "-" + percent + "-settings-narrow");
+                OpenSetting("status"); WaitElement("status-events"); Capture(theme + "-" + percent + "-status-narrow");
+                OpenSetting("materials"); Invoke("material-details-Changes"); WaitElement("materials-school-year");
+                Capture(theme + "-" + percent + "-changes-narrow");
+                OpenSetting("about"); WaitElement("about-privacy"); Capture(theme + "-" + percent + "-about-narrow");
                 Navigate("timetable"); Capture(theme + "-" + percent + "-timetable-narrow");
             }
             finally { Stop(); }

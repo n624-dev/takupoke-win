@@ -10,7 +10,7 @@ public sealed record StatusCheckResult(string Headline, StatusTone Tone, IReadOn
 
 public sealed partial class AppViewModel
 {
-    public static readonly IReadOnlyList<(PublicService Service, string Title, (string Id, string Title)[] Features)> StatusServices =
+    public static IReadOnlyList<(PublicService Service, string Title, (string Id, string Title)[] Features)> StatusServices =>
     [
         (PublicService.Api, Tr("たくポケAPI"), [("events", Tr("行事配信")), ("links", Tr("リンク集")), ("mappings", Tr("名称データ")), ("timetable-times", Tr("授業時刻"))]),
         (PublicService.Authentication, Tr("たくにん"), [("database", Tr("認証データベース")), ("oidc", Tr("認証設定と署名"))])
@@ -213,6 +213,16 @@ public sealed partial class AppViewModel
         finally { _sharedBusy = false; }
     }
 
+    public string? EventsYearText { get; set; }
+    public int? StatusYear
+    {
+        get
+        {
+            var text = EventsYearText?.Trim() ?? "";
+            if (text.Length == 0) return Today.SchoolYear();
+            return text.Length == 4 && int.TryParse(text, out var year) && year is >= 1900 and <= 9998 ? year : null;
+        }
+    }
     private int? AnalysisYear => ChangeNormalizer.EffectiveSchoolYear(Preferences.DefaultSchoolYear, Today);
     private IEnumerable<(string Title, DataUpdateState State)> FileStates()
     {
@@ -225,7 +235,7 @@ public sealed partial class AppViewModel
     }
     public StatusPresentation FileSummary => StatusPresentation.DataSummary(FileStates().ToArray());
     /// <summary>All the data in use, in one sentence.</summary>
-    public StatusPresentation DataSummary => StatusPresentation.DataSummary([(Tr("学校行事"), EventsState(Today.SchoolYear())),
+    public StatusPresentation DataSummary => StatusPresentation.DataSummary([(Tr("学校行事"), StatusYear is { } year ? EventsState(year) : DataUpdateState.Unavailable),
         .. Enum.GetValues<DataSet>().Select(kind => (DataSetTitle(kind), _displayPeriod is null ? SchoolDataUnavailable ? DataUpdateState.Unavailable : DataUpdateState.Checking : SharedState(kind))), .. FileStates()]);
     public StatusPresentation StorageStatus => RetentionRecoveryNeeded || StorageRecoveryNeeded || PreferencesDamaged ? new(Tr("保存データを利用できません"), StatusTone.Unavailable, Tr("画面上部の案内から復旧できます。"))
         : _schoolReadFailed || PreferencesMessage is not null ? new(Tr("保存データを読み込めません"), StatusTone.Unavailable, Tr("保存先を確認して、もう一度お試しください。保存済みの内容は変更していません。"))
@@ -241,11 +251,54 @@ public sealed partial class AppViewModel
     public FileCheckRun? FileCheck { get; private set; }
     public FileCheckRun? SingleFileCheck(MaterialKind kind) => _singleFileChecks.GetValueOrDefault(kind);
 
+    private readonly Dictionary<MaterialKind, FileCheckRun> _lastFileRuns = [];
+    // Selection, automatic refresh and reanalysis report the same steps as a manual check.
+    // Only the newest request for this kind owns the row. Its result still comes from the saved snapshot.
+    private async Task<MaterialResult> TrackMaterialAsync(MaterialKind kind, Func<Action<FileCheckStep>, Task<MaterialResult>> work)
+    {
+        var run = new FileCheckRun([kind], false, _clock.GetUtcNow());
+        _lastFileRuns[kind] = run;
+        var outcome = FileCheckOutcome.Failed;
+        try
+        {
+            var result = await work(step => { run.Report(kind, step); StatusChanged?.Invoke(); });
+            outcome = result.TimedOut ? FileCheckOutcome.TimedOut : result.Error is not null ? FileCheckOutcome.Failed
+                : result.Changed ? FileCheckOutcome.Updated : result.Reanalyzed ? FileCheckOutcome.Reanalyzed : FileCheckOutcome.Unchanged;
+            return result;
+        }
+        catch (OperationCanceledException) { outcome = FileCheckOutcome.Cancelled; throw; }
+        finally
+        {
+            run.Finish(kind, outcome, _clock.GetUtcNow());
+            StatusChanged?.Invoke();
+        }
+    }
+    public StatusPresentation MaterialState(MaterialKind kind)
+    {
+        var item = Materials.GetValueOrDefault(kind);
+        if (_lastFileRuns.TryGetValue(kind, out var run))
+        {
+            switch (run.Outcome(kind))
+            {
+                case FileCheckOutcome.Pending:
+                case FileCheckOutcome.WaitingForPrevious: return new(Tr("待機中"), StatusTone.Checking);
+                case FileCheckOutcome.Running: return new(run.StepTitle(kind), StatusTone.Checking);
+                case FileCheckOutcome.Failed when run.AwaitingRetry(kind):
+                    return new(Tr("再試行待ち"), StatusTone.Attention);
+                case FileCheckOutcome.Cancelled when !ReadingFile(kind) && !(item?.AcquisitionAttempt?.At > run.FinishedAt):
+                    return new(Tr("前回の処理を中止しました"), StatusTone.Neutral);
+            }
+        }
+        if (ReadingFile(kind)) return new(Trf($"{FileCheckRun.Title(kind)}を取得中"), StatusTone.Checking);
+        if (item is null && ScheduleReadFailed) return new(Tr("保存データを読み込めません"), StatusTone.Unavailable);
+        return (item ?? new(null, null, null, null)).Presentation(kind, AnalysisYear);
+    }
     private FileCheckRun NewFileCheck(IEnumerable<MaterialKind> kinds)
     {
         var requests = kinds.Where(kind => Materials.GetValueOrDefault(kind)?.Source is not null).ToDictionary(kind => kind,
             kind => new FileRequest(Materials[kind].Source!.Id, _selections.GetValueOrDefault(kind)?.Task, AnalysisYear));
         var run = new FileCheckRun(requests.Keys, Busy, _clock.GetUtcNow());
+        foreach (var kind in run.Kinds) _lastFileRuns[kind] = run;
         if (!run.Finished) _fileChecks[run] = (new(), requests);
         return run;
     }
@@ -385,7 +438,7 @@ public sealed partial class AppViewModel
         if (_refreshPause == RefreshPause.User) ResumeFileMonitoring();
         var stop = _statusCheckStop = CancellationTokenSource.CreateLinkedTokenSource(OperationToken());
         var files = StatusFiles = NewFileCheck(Enum.GetValues<MaterialKind>());
-        var generation = _operationGeneration; var year = Today.SchoolYear();
+        var generation = _operationGeneration; var selectedYear = StatusYear; var year = selectedYear.GetValueOrDefault();
         bool completed = false, eventsChecked = false, eventsFailed = false, eventsChecking = false;
         EventSourcePresentation? eventSource = null;
         string[] updates = [], failures = [];
@@ -406,7 +459,7 @@ public sealed partial class AppViewModel
                         failures = Enum.GetValues<DataSet>().Where(SharedFailed).Select(DataSetTitle).ToArray();
                     }
                     // Only a year that is already saved; a first download stays an explicit operation.
-                    if (_statusNetwork && !linked.IsCancellationRequested && EventRecords.ContainsKey(year))
+                    if (_statusNetwork && !linked.IsCancellationRequested && selectedYear.HasValue && EventRecords.ContainsKey(year))
                     {
                         _eventsFetching = year; StatusChanged?.Invoke();
                         eventsFailed = !await UpdateEventsAsync(year, linked.Token); eventsChecked = true;

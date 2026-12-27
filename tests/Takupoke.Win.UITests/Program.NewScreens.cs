@@ -329,6 +329,15 @@ internal static partial class Program
     private static void CheckStatusDetails()
     {
         OpenSetting("status"); Capture("New-status");
+        foreach (var id in new[] { "links", "mappings", "times", "syllabus" })
+        {
+            Invoke("status-" + id); WaitElement("shared-detail-status");
+            Capture("New-status-" + id); Confirm();
+            WaitElement("page-status");
+        }
+        Invoke("status-service-Api"); WaitElement("status-monitor-current");
+        Require(Shows("たくポケAPI"), "Service details identify the service.");
+        Capture("New-status-service"); Invoke("back-status");
         Invoke("status-diagnostics"); Wait(() => Find("page-status-diagnostics") is not null, "the diagnosis opens"); Capture("New-status-diagnostics");
         Invoke("back-status"); Wait(() => Find("page-status") is not null, "the diagnosis leads back to the status");
     }
@@ -448,6 +457,9 @@ internal static partial class Program
         Navigate("settings"); Capture("English-settings");
         foreach (var page in new[] { "materials", "events", "account", "countdown", "personal", "notifications", "status", "help", "about" })
         { OpenSetting(page); Capture("English-" + page); }
+        OpenSetting("status"); Invoke("status-service-Api"); WaitElement("status-monitor-current");
+        Require(Shows("Takupoke API"), "Service names follow the current display language.");
+        Capture("English-service");
         OpenSetting("countdown"); Invoke("countdown-add-manual"); Wait(() => Find("page-countdown-edit") is not null, "the English countdown editor opens"); Capture("English-countdown-edit");
         Invoke("countdown-cancel");
         var window = _window!.Current.BoundingRectangle;
@@ -466,6 +478,7 @@ internal static partial class Program
         Start(executable);
         void Details() { Navigate("settings"); Invoke("settings-materials"); Invoke("material-details-ExamReturn"); WaitElement("page-material-ExamReturn"); }
         Details();
+        Require(Shows("エラーコード") && !Shows("保存済みの解析結果は保持しています。"), "A first PDF failure shows a code without claiming a saved result.");
         Require(!IsEnabled("recover-pdf-ExamReturn"), "Recovery stays unavailable until the user allows it.");
         Navigate("settings"); Toggle("use-pdf-recovery");
         Details();
@@ -473,10 +486,18 @@ internal static partial class Program
         Invoke("recover-pdf-ExamReturn"); Wait(() => Find("start-pdf-recovery")?.Current.IsEnabled == true, "the recovery page opens");
         Invoke("start-pdf-recovery");
         Wait(() => Find("adopt-pdf-recovery")?.Current.IsEnabled == true && Find("recovery-class") is not null, "the rules read the refused PDF"); Capture("New-recovery-preview");
+        Require(Shows("年度") && Shows("対象"), "The adoption preview identifies the year and scope.");
         Invoke("adopt-pdf-recovery"); Invoke(ByName("キャンセル"));
         Wait(() => Find("PrimaryButton") is null && Find("adopt-pdf-recovery")?.Current.IsEnabled == true, "declining keeps the preview unused");
         Invoke("adopt-pdf-recovery"); Confirm();
         Wait(() => Find("recovered-analysis") is not null, "the confirmed result is adopted");
+        Capture("New-recovery-adopted");
+        Invoke("recovered-analysis"); WaitElement("page-analysis-ExamReturn");
+        var lesson = Read(() => Identified("").FirstOrDefault(element => element.Current.ControlType == ControlType.Button &&
+            element.Current.Name.Contains('\n') && element.Current.Name.Contains(" · ")), "a recovered lesson row");
+        Capture("New-recovered-lessons"); Invoke(lesson);
+        Wait(() => Shows("授業詳細") && Shows("日付") && Shows("時限") && Shows("科目"), "The special lesson has separate date, period and subject fields");
+        Capture("New-recovered-detail"); Confirm();
         Stop(); Start(executable); Details();
         Wait(() => Shows("端末内の復旧結果を確認して採用しました。"), "the adopted result is used after a restart");
     }

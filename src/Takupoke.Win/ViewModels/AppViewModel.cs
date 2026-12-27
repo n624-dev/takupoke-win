@@ -6,6 +6,7 @@ using Takupoke.Infrastructure.Authentication;
 using Takupoke.Infrastructure.Materials;
 using Takupoke.Infrastructure.Notifications;
 using Takupoke.Infrastructure.Storage;
+using Takupoke.Infrastructure.Parsing;
 using Takupoke.Win.Platform;
 
 namespace Takupoke.Win.ViewModels;
@@ -25,10 +26,16 @@ public sealed record MaterialSnapshot(SourceRecord? Source, MaterialAnalysis? An
         var partial = Analysis?.IsPartial == true;
         var previous = Analysis is null ? "" : partial && Analysis.ScheduleChanges is not { Count: > 0 } ? Tr("（前回も対象クラス確認待ち）") : Tr("（前回結果あり）");
         if (AcquisitionAttempt?.Failure is not null) return Trf($"取得失敗{previous}");
+        if (ParseAttempt?.Failure is not null && kind == MaterialKind.Changes && MaterialCoordinator.AnalysisMatches(Analysis, Source, kind, schoolYear))
+            return partial ? Tr("一部確認待ち（再解析は失敗）") : Tr("解析済み（再解析は失敗）");
         if (ParseAttempt?.Failure is not null) return Trf($"解析失敗{previous}");
         return MaterialCoordinator.AnalysisMatches(Analysis, Source, kind, schoolYear)
             ? partial ? Tr("一部確認待ち") : Tr("解析済み") : Trf($"未解析{previous}");
     }
+    public static string ParseReason(string failure) => failure.StartsWith('P') || failure == "limit"
+        ? Trf($"PDFの{Tr(PdfParseException.StageLabel(failure))}を確認できませんでした。")
+        : failure == Key("資料を解析できませんでした。正常な解析結果は保持しています。") ? Tr("資料を解析できませんでした。") : Tr(failure);
+
     /// <summary>The analysis status with its tone and what it means for the data in use.</summary>
     public StatusPresentation Presentation(MaterialKind kind, int? schoolYear)
     {
@@ -40,7 +47,7 @@ public sealed record MaterialSnapshot(SourceRecord? Source, MaterialAnalysis? An
         var title = AnalysisStatus(kind, schoolYear); var current = MaterialCoordinator.AnalysisMatches(Analysis, Source, kind, schoolYear);
         var saved = Analysis is not null && !(Analysis.IsPartial && Analysis.ScheduleChanges is not { Count: > 0 });
         if (AcquisitionAttempt?.Failure is not null || ParseAttempt?.Failure is not null || !current)
-            return new(title, StatusTone.Attention, AcquisitionAttempt?.Failure is { } failed ? Tr(failed) : null, saved ? DataUpdateState.Failed : DataUpdateState.Unavailable);
+            return new(title, StatusTone.Attention, AcquisitionAttempt?.Failure is { } failed ? Tr(failed) : ParseAttempt?.Failure is { } reason ? ParseReason(reason) : null, saved ? DataUpdateState.Failed : DataUpdateState.Unavailable);
         return Analysis!.IsPartial ? new(title, StatusTone.Attention, saved ? Tr("確定済みの時間割変更を使用できます。") : Tr("現在の資料の対象クラスを確認中です。"), DataUpdateState.Unconfirmed)
             : new(title, StatusTone.Good, null, DataUpdateState.Confirmed);
     }
@@ -68,6 +75,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private readonly NotificationCoordinator _notifications;
     private readonly DispatcherQueueTimer _timer;
     private SchoolDataPeriod? _displayPeriod;
+    private SchoolDataPeriod? _lastLoadedPeriod;
+    public bool PeriodChangedNotice { get; private set; }
+    public void DismissPeriodNotice() => PeriodChangedNotice = false;
+    public bool RetentionReadFailed { get; private set; }
     private string _status = "";
     private string _operationStatus = Tr("読み込み中です。");
     private DateTimeOffset _statusUntil;
@@ -188,7 +199,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _countdownStore = new(Root); _countdownReservations = new(new WindowsCountdownScheduler(OfflineTest), _clock);
         _notificationSink.Activated += notice => _dispatcher.TryEnqueue(() => OpenNotice(notice));
         _school.RetentionChanged += () => { Interlocked.Increment(ref _notificationReset); ClearPrivateData(); };
-        _school.RetentionUnavailable += canRecover => { RetentionRecoveryNeeded = canRecover; ClearPrivateData(); };
+        _school.RetentionUnavailable += canRecover => { RetentionReadFailed = true; RetentionRecoveryNeeded = canRecover; ClearPrivateData(); };
         _watcher.Changed += () =>
         {
             var generation = System.Threading.Volatile.Read(ref _refreshGeneration);
@@ -243,6 +254,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             if (_displayPeriod is not null) Cancel();
         }
         PrivateEpoch++;
+        _lastFileRuns.Clear();
         _homeClock.Clear(); _projectionData = null; _projectionMappings = null; _presentation = null; _engines.Clear();
         Data = Data with { Timetable = null, Changes = null, PendingChanges = null, PersonalChanges = null, Specials = null, Times = null };
         LinksRecord = null; MappingRecord = null; TimesRecord = null; SyllabusRecord = null; DamagedData = new HashSet<DataSet>(); Links = null; Mappings = null; Materials = new Dictionary<MaterialKind, MaterialSnapshot>(); _revisionChecks = RevisionCheckResult.Empty;
@@ -419,6 +431,13 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     }
 
     public (long Epoch, SchoolDataPeriod Period) SelectionContext => (PrivateEpoch, SchoolDataPeriod.FromInstant(_clock.GetUtcNow()));
+    private string MaterialError(MaterialKind kind, string error)
+    {
+        var item = Materials.GetValueOrDefault(kind);
+        if (kind == MaterialKind.Changes || item?.ParseAttempt?.Failure is not { } code) return MaterialSnapshot.ParseReason(error);
+        return error == code || error == new PdfParseException(code, item.ParseAttempt.Page, item.ParseAttempt.Cell).Message
+            ? MaterialSnapshot.ParseReason(code) : Tr(error);
+    }
     public async Task SelectAsync(MaterialKind kind, string path, (long Epoch, SchoolDataPeriod Period)? opened = null)
     {
         var context = opened ?? SelectionContext;
@@ -431,12 +450,12 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             await RunAsync(async token =>
             {
                 await ReloadAsync(token);
-                Status = result!.Error is { } failed ? Tr(failed) : (result.Parsed ? Tr("資料の解析結果を保存しました。") : Tr("資料を保存しました。"));
+                Status = result!.Error is { } failed ? MaterialError(kind, failed) : (result.Parsed ? Tr("資料の解析結果を保存しました。") : Tr("資料を保存しました。"));
             }, prepare: async token =>
             {
                 ResumeFileMonitoring();
                 if (context != SelectionContext) throw new OperationCanceledException();
-                try { result = await _materials.SelectAsync(kind, path, ParserYearFor(kind), token); }
+                try { result = await TrackMaterialAsync(kind, step => _materials.SelectAsync(kind, path, ParserYearFor(kind), token, step)); }
                 catch (OperationCanceledException) { throw; }
                 catch
                 {
@@ -459,6 +478,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Status = Trf($"{MaterialLabel(kind)}の選択を解除しました。");
     }, prepare: token =>
     {
+        _lastFileRuns.Remove(kind);
         _singleFileChecks.Remove(kind);
         return _materials.RemoveAsync(kind, token);
     });
@@ -468,11 +488,11 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         return RunAsync(async token =>
         {
             await ReloadAsync(token);
-            Status = result!.Error is { } failed ? Tr(failed) : Tr("保存した資料を再解析しました。");
+            Status = result!.Error is { } failed ? MaterialError(kind, failed) : Tr("保存した資料を再解析しました。");
         }, prepare: async token =>
         {
             ResumeFileMonitoring();
-            result = await _materials.ReparseAsync(kind, ParserYearFor(kind), token);
+            result = await TrackMaterialAsync(kind, step => _materials.ReparseAsync(kind, ParserYearFor(kind), token, step));
         });
     }
     public bool FetchingLinks { get; private set; }
@@ -710,7 +730,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Data = new(timetable, snapshots[MaterialKind.Changes].Analysis?.ScheduleChanges,
             new[] { snapshots[MaterialKind.Exam].Analysis?.Special, snapshots[MaterialKind.ExamReturn].Analysis?.Special }.OfType<SpecialAnalysis>().ToArray(), events, times,
             snapshots[MaterialKind.Changes].Analysis?.UnresolvedChanges, snapshots[MaterialKind.Changes].Analysis?.PersonalNotice);
-        _displayPeriod = lease.Period;
+        RetentionReadFailed = false;
+        if (_lastLoadedPeriod is { } previousPeriod && previousPeriod != lease.Period) PeriodChangedNotice = true;
+        _lastLoadedPeriod = _displayPeriod = lease.Period;
         UpdateNavigationPeriod();
         _retentionRetry = null;
         if (_refreshPause == RefreshPause.Retention) _refreshPause = RefreshPause.None;
@@ -856,7 +878,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         _refreshPause = RefreshPause.User;
         Cancel();
-        Status = Busy ? Tr("中止を要求しました。処理の終了を待っています。") : Tr("自動確認を中止しました。");
+        Status = Busy ? Tr("中止を要求しました。処理の終了を待っています。") : Tr("自動確認を一時停止しました。");
         SnapshotChanged?.Invoke();
     }
     public async Task SetLockedAsync(bool locked)
@@ -870,7 +892,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         else if (Enum.GetValues<MaterialKind>().Any(ReadingFile)) _ = ResumeAfterSystemPauseAsync();
         else await ResumeAfterSystemPauseAsync();
     }
-    public static string MaterialLabel(MaterialKind kind) => kind switch { MaterialKind.Timetable => Tr("通常時間割PDF"), MaterialKind.Changes => Tr("時間割変更XLSX"), MaterialKind.Exam => Tr("試験時間割PDF"), _ => Tr("試験返却時間割PDF") };
+    public static string MaterialLabel(MaterialKind kind) => FileCheckRun.Title(kind);
     public async ValueTask DisposeAsync()
     {
         var sourceTasks = _sourceChecks.Values.Concat(_sourceFollowUps.Values).Select(v => v.Task).ToArray();

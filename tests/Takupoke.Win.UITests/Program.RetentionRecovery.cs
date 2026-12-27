@@ -43,6 +43,8 @@ internal static partial class Program
             Start(executable);
             Wait(() => Find("recover-retention")?.Current.IsEnabled == true, "corrupt retention offers explicit recovery");
             Require(Find("link-fake-study") is null, "Unavailable private links are not displayed");
+            Require(Find("retention-retry") is not null && Find("retention-events") is not null && Find("retention-countdown") is not null,
+                "Unavailable school data still offers retry, public events and countdowns.");
             Invoke("recover-retention"); Invoke(ByName("キャンセル"));
             Wait(() => Find("recover-retention")?.Current.IsEnabled == true, "cancelling keeps recovery available");
             Require(File.ReadAllText(marker) == "{fictional-corrupt-marker" && File.ReadAllBytes(database).SequenceEqual(databaseBytes),

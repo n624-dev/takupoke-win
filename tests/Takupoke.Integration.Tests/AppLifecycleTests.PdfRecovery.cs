@@ -73,11 +73,36 @@ public sealed partial class AppLifecycleTests
         Assert.Equal(!valid, reopened.Materials[kind].Damaged);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlowRecoveryCanContinueOrStopBeforeAdoption(bool stop)
+    {
+        await using var fixture = new Fixture();
+        var (model, _) = await RefusedReturn(fixture);
+        const MaterialKind kind = MaterialKind.ExamReturn;
+        await model.SavePreferencesAsync(p => p with { RecoverPdfs = true });
+        model.RecoveryWait = TimeSpan.Zero;
+        var offered = false;
+        model.SnapshotChanged += () =>
+        {
+            if (offered || model.SlowRecovery != kind) return;
+            offered = true;
+            if (stop) model.StopRecovery(kind); else model.ContinueRecovery();
+        };
+        await model.RecoverPdfAsync(kind);
+        Assert.True(offered); Assert.Null(model.SlowRecovery);
+        Assert.Equal(stop, model.PdfRecovery(kind) is null);
+        Assert.Null(model.Materials[kind].Analysis);
+    }
+
     [Fact]
     public async Task RecoveredPdfIsShownFirstAndUsedOnlyAfterItsAdoption()
     {
         await using var fixture = new Fixture(); var (model, _) = await RefusedReturn(fixture); const MaterialKind kind = MaterialKind.ExamReturn;
         Assert.True(model.CanRecoverPdf(kind)); Assert.False(model.Preferences.RecoverPdfs);
+        Assert.DoesNotContain("保持しています", model.Status);
+        Assert.DoesNotContain("保持しています", model.MaterialState(kind).Detail!);
         await model.RecoverPdfAsync(kind);
         Assert.Null(model.PdfRecovery(kind)); Assert.Equal("PDFの復旧はオフです。", model.PdfRecoveryFailure(kind));
 

@@ -123,6 +123,7 @@ public sealed partial class MainWindow
         if (id is "settings-materials" or "settings-events" or "settings-account") symbol.Foreground = ActionBrush;
         symbol.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(symbol);
         var heading = Text(label, 15); heading.FontWeight = FontWeights.SemiBold;
+        if (id is "about-takunin-terms" or "about-takunin-privacy") heading.Foreground = symbol.Foreground = ActionBrush;
         var content = Panel(heading); content.Spacing = 4;
         heading.IsTextSelectionEnabled = false;
         if (description is not null && id != "settings-status") content.Children.Add(SettingsDescription(description));
@@ -140,6 +141,11 @@ public sealed partial class MainWindow
             {
                 content.Children.Clear();
                 content.Children.Add(FieldColumns(heading, state));
+            }
+            else if (id.StartsWith("status-", StringComparison.Ordinal) && tone is not null)
+            {
+                row.Children.Remove(symbol);
+                content.Children.Add(IconAndText(symbol, state));
             }
             else content.Children.Add(state);
             if (tone is not null)
@@ -177,54 +183,62 @@ public sealed partial class MainWindow
         row.Children.Add(control);
         return row;
     }
-    private string? _eventsYearTextDraft;
     private void BuildMaterials()
     {
         TitleText(Tr("時間割ファイル"), "page-materials"); BackToSettings();
-        var stop = Button(Tr("自動確認を中止"), () => { _model.SuspendAutomaticRefresh(); Render(); return Task.CompletedTask; }, "suspend-automatic-refresh");
-        stop.IsEnabled = !_model.AutomaticRefreshPaused;
-        var updates = Panel(SettingsSectionTitle(Tr("資料の更新確認")),
+        var paused = _model.AutomaticRefreshPaused;
+        var toggle = paused
+            ? WrappingIconButton(Tr("自動確認を再開"), "play", () => _model.ResumeAutomaticRefreshAsync(force: true), "suspend-automatic-refresh")
+            : WrappingIconButton(Tr("自動確認を一時停止"), "pause", () => { _model.SuspendAutomaticRefresh(); Render(); return Task.CompletedTask; }, "suspend-automatic-refresh");
+        var states = Enum.GetValues<MaterialKind>().Select(_model.MaterialState).ToArray();
+        var count = states.Count(state => state.NeedsAttention);
+        StatusPresentation summary = count > 0 ? new(Trf($"要確認 {count}件"), StatusTone.Attention)
+            : states.Any(state => state.Tone == StatusTone.Checking) ? new(Tr("確認中"), StatusTone.Checking)
+            : paused ? new(Tr("自動確認を一時停止中"), StatusTone.Neutral)
+            : states.Any(state => state.Tone == StatusTone.Unknown) ? StatusPresentation.Unconfirmed
+            : states.Any(state => state.Tone == StatusTone.Neutral) ? new(Tr("各項目の状態を確認できます"), StatusTone.Neutral)
+            : new(Tr("確認した項目は正常です"), StatusTone.Good);
+        var updates = Panel(StatusLabel(summary, "files-summary"),
+            StatusField(Tr("ファイルの自動確認"), paused ? new(Tr("一時停止中"), StatusTone.Neutral) : new(Tr("有効"), StatusTone.Good),
+                paused ? "automatic-refresh-paused" : "files-automatic-checks"),
             MaterialButton(Tr("選択したファイルの更新を確認"), _model.CheckFilesAsync, "refresh-materials"));
         if (_model.FileCheck is { } check) AddFileCheck(updates, check, "file-check");
-        updates.Children.Add(stop);
-        if (_model.AutomaticRefreshPaused)
-        {
-            var paused = SettingsDescription(Tr("自動確認を中止中です。手動確認、資料の選択・再取得・再解析、アプリへの復帰で再開します。"));
-            AutomationProperties.SetAutomationId(paused, "automatic-refresh-paused"); updates.Children.Add(paused);
-        }
+        updates.Children.Add(toggle);
         Add(Card(updates));
         foreach (var kind in Enum.GetValues<MaterialKind>()) Add(MaterialCard(kind));
+        AddChangeYear();
+    }
+    private void AddChangeYear()
+    {
         var year = PreferenceControl(new TextBox { Header = Tr("学校年度"), Text = _schoolYearDraft ?? _model.Preferences.DefaultSchoolYear ?? "", PlaceholderText = Trf($"{_model.Today.SchoolYear()}（自動）"), MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Stretch });
         AutomationProperties.SetAutomationId(year, "materials-school-year");
-        year.TextChanged += (_, _) => SetSchoolYearDraft(year.Text);
-        var saveYear = Button(Tr("年度を保存"), async () =>
+        var warning = ScheduleWarning(Tr("西暦1900〜9998の学校年度を入力してください。"));
+        var saveYear = PreferenceControl(Button(Tr("年度を保存"), () =>
+            ChangeNormalizer.EffectiveSchoolYear(year.Text, _model.Today) is null ? Task.CompletedTask : SaveSchoolYearAsync(year.Text.Trim())));
+        void ValidateYear()
         {
-            if (ChangeNormalizer.EffectiveSchoolYear(year.Text, _model.Today) is null) { await Message(Tr("年度を確認してください"), Tr("1900〜9998の学校年度を入力してください。")); return; }
-            var selectedYear = year.Text.Trim();
-            await SaveSchoolYearAsync(selectedYear);
-        });
-        Add(Card(Panel(SettingsSectionTitle(Tr("年のない変更日を補完")), SettingsDescription(Tr("空欄は現在の年度。1〜3月は翌年扱い。変更後は再解析してください。")), SettingInput(year), saveYear)));
+            var valid = ChangeNormalizer.EffectiveSchoolYear(year.Text, _model.Today) is not null;
+            warning.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
+            saveYear.Visibility = valid ? Visibility.Visible : Visibility.Collapsed;
+        }
+        year.TextChanged += (_, _) => { SetSchoolYearDraft(year.Text); ValidateYear(); };
+        ValidateYear();
+        Add(Card(Panel(SettingsSectionTitle(Tr("年のない変更日を補完")), SettingInput(year), warning, saveYear)));
     }
     private void BuildEventsSettings()
     {
         TitleText(Tr("学校行事"), "page-events"); BackToSettings();
-        var input = OperationControl(new TextBox { Text = _eventsYearTextDraft ?? "" });
+        var input = OperationControl(new TextBox { Text = _model.EventsYearText ?? "" });
         var label = Text(Tr("学校年度（空欄なら現在の学校年度）"));
         AutomationProperties.SetName(input, label.Text);
         AutomationProperties.SetAutomationId(input, "events-school-year");
         var details = Panel();
         int? selectedYear = null;
         var fetch = OperationButton("", () => selectedYear is { } year ? _model.FetchEventsAsync(year) : Task.CompletedTask, "fetch-events");
-        int? SelectedYear()
-        {
-            var text = input.Text.Trim();
-            if (text.Length == 0) return _model.Today.SchoolYear();
-            return text.Length == 4 && int.TryParse(text, out var year) && year is >= 1900 and <= 9998 ? year : null;
-        }
         void ShowYear()
         {
             details.Children.Clear();
-            selectedYear = SelectedYear();
+            selectedYear = _model.StatusYear;
             if (selectedYear is not { } year)
             {
                 details.Children.Add(ScheduleWarning(Tr("西暦1900〜9998の学校年度を入力してください。")));
@@ -266,7 +280,7 @@ public sealed partial class MainWindow
             if (_model.EventsUpdateFor(year) is { } eventFailure)
                 details.Children.Add(ScheduleWarning(saved is null ? Tr("学校行事を取得できませんでした。") : eventFailure));
         }
-        input.TextChanged += (_, _) => { _eventsYearTextDraft = input.Text; ShowYear(); };
+        input.TextChanged += (_, _) => { _model.EventsYearText = input.Text; ShowYear(); };
         ShowYear();
         Add(Card(Panel(label, SettingInput(input), details, fetch)));
         _formPage = _page;
@@ -297,14 +311,15 @@ public sealed partial class MainWindow
         TitleText(Tr("このアプリについて"), "page-about"); BackToSettings();
         var version = System.Reflection.Assembly.GetExecutingAssembly().GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? Tr("開発版");
-        Add(Card(Panel(SettingsSectionTitle(Tr("たくポケ")), Text(Tr("香川高専詫間キャンパスの学生向けに個人が開発・運営する非公式アプリです。")),
-            SettingsDescription(Trf($"バージョン：{version}\nビルド：{System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "—"}")))));
+        Add(Card(Panel(SettingsSectionTitle(Tr("アプリ情報")), Text(Tr("香川高専詫間キャンパスの学生向けに個人が開発・運営する非公式アプリです。")),
+            FieldColumns(Text(Tr("バージョン")), Text(version)),
+            FieldColumns(Text(Tr("ビルド")), Text(System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "—")))));
         Add(SettingsSectionTitle(Tr("規約・プライバシー")));
         Add(SettingsGroup(
             SettingsRow(Tr("利用規約"), () => ShowProductDocument(Tr("利用規約"), Path.Combine("Legal", "terms.txt")), "about-terms"),
             SettingsRow(Tr("プライバシーポリシー"), () => ShowProductDocument(Tr("プライバシーポリシー"), Path.Combine("Legal", "privacy.txt")), "about-privacy"),
-            SettingsRow(Tr("たくにん利用規約"), () => OpenBrowser(new("https://takuma-gakunin.n624.jp/terms"), Tr("たくにん利用規約")), "about-takunin-terms"),
-            SettingsRow(Tr("たくにんプライバシーポリシー"), () => OpenBrowser(new("https://takuma-gakunin.n624.jp/privacy"), Tr("たくにんプライバシーポリシー")), "about-takunin-privacy")));
+            SettingsRow(Tr("たくにんの利用規約"), () => OpenBrowser(new("https://takuma-gakunin.n624.jp/terms"), Tr("たくにんの利用規約")), "about-takunin-terms", icon: "link"),
+            SettingsRow(Tr("たくにんのプライバシーポリシー"), () => OpenBrowser(new("https://takuma-gakunin.n624.jp/privacy"), Tr("たくにんのプライバシーポリシー")), "about-takunin-privacy", icon: "link")));
         Add(SettingsSectionTitle(Tr("ライセンス")));
         Add(SettingsGroup(SettingsRow(Tr("依存ライブラリのライセンス"), () => OpenPage("licenses"), "about-licenses")));
         Add(SettingsSectionTitle(Tr("問い合わせ・配布")));
@@ -314,21 +329,38 @@ public sealed partial class MainWindow
             SettingsRow(Tr("配布ページを開く"), () => OpenBrowser(new("https://github.com/n624-dev/takupoke-win/releases"), Tr("配布ページ")), "about-releases")));
         Add(Button(Tr("配布URLをコピー"), () => { var data = new Windows.ApplicationModel.DataTransfer.DataPackage(); data.SetText("https://github.com/n624-dev/takupoke-win/releases"); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data); return Task.CompletedTask; }));
     }
-    private async Task ShowProductDocument(string title, string relative)
+    private async Task ShowProductDocument(string title, string relative, bool license = false)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, relative);
-        await Message(title, File.Exists(path) ? await File.ReadAllTextAsync(path) : Tr("この文書を読み込めませんでした。配布版を再インストールして、もう一度お試しください。"));
+        string document;
+        try { document = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, relative)); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { document = ""; }
+        if (string.IsNullOrWhiteSpace(document))
+        {
+            await Dialog(title, ScheduleWarning(license ? Tr("ライセンス情報を読み取れません。") : Tr("文書を読み込めませんでした。")));
+            return;
+        }
+        if (license) { await Message(title, document); return; }
+        var body = Panel(); body.Spacing = 16;
+        foreach (var paragraph in document.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            body.Children.Add(paragraph.StartsWith("## ", StringComparison.Ordinal) ? SettingsSectionTitle(paragraph[3..]) : Text(paragraph));
+        await Dialog(title, body);
     }
     private Border MaterialCard(MaterialKind kind)
     {
         var snapshot = _model.Materials.GetValueOrDefault(kind); var source = snapshot?.Source;
-        var state = snapshot?.AnalysisStatus(kind, ChangeNormalizer.EffectiveSchoolYear(_model.Preferences.DefaultSchoolYear, _model.Today)) ?? Tr("未選択");
-        var summary = SettingsDescription(source is null ? state : source.OriginalName + "\n" + state);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(summary, "material-summary-" + kind);
-        if (snapshot?.AcquisitionAttempt?.Failure is not null || snapshot?.ParseAttempt?.Failure is not null) summary.Foreground = WarningBrush;
-        return Card(Panel(SettingsSectionTitle(AppViewModel.MaterialLabel(kind)), summary,
-            MaterialButton(source is null ? Tr("資料を選択") : Tr("資料を選び直す"), () => SelectMaterial(kind), "select-material-" + kind),
-            Button(Tr("詳細を見る"), () => OpenPage("material." + kind), "material-details-" + kind)));
+        var state = _model.MaterialState(kind);
+        var body = Panel(SettingsSectionTitle(AppViewModel.MaterialLabel(kind)));
+        if (source is not null) body.Children.Add(Text(source.OriginalName));
+        body.Children.Add(StatusLabel(state, "material-summary-" + kind, source?.OriginalName));
+        if (state.Detail is { } detail) body.Children.Add(SettingsDescription(detail));
+        if (kind == MaterialKind.Changes && _model.HasCurrentAnalysis(kind) && source?.PersonalChanges?.Rows is { } changes)
+        {
+            var excluded = changes.Entries.Count(entry => entry.Edit.Excluded);
+            if (excluded > 0) body.Children.Add(SettingsDescription(Trf($"{excluded}行を除外して読み込んでいます。")));
+        }
+        body.Children.Add(MaterialButton(source is null ? Tr("ファイルを選ぶ") : Tr("ファイルを選び直す"), () => SelectMaterial(kind), "select-material-" + kind));
+        body.Children.Add(Button(Tr("詳細を見る"), () => OpenPage("material." + kind), "material-details-" + kind));
+        return Card(body);
     }
     private Task ShowAnalysis(MaterialKind kind) => OpenPage("analysis." + kind);
 }

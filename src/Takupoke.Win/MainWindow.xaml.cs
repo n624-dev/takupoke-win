@@ -175,10 +175,13 @@ public sealed partial class MainWindow : Window
                 (_selectedData.Count > 0 || AutomationProperties.GetAutomationId(control) is not ("setup-account" or "update-account"));
         foreach (var control in _preferenceControls) control.IsEnabled = _model.PreferencesReady && !_model.Locked;
     }
+    private (bool, bool, bool, bool) _renderedRecovery;
     private void Render()
     {
         if (_dialogOpen || DeferRenderForPopups()) { UpdateStatus(); return; }
         _popupRenderPending = false;
+        var recoveryState = (_model.PeriodChangedNotice, _model.RetentionReadFailed, _model.RetentionRecoveryNeeded, _model.Locked);
+        if (_renderedRecovery != recoveryState) { _formPage = null; _renderedRecovery = recoveryState; }
         if (RefreshForm()) return;
         var pageChanged = _renderedPage != _page;
         if (!pageChanged && _page == "timetable" && !_restoringTimetableScroll && _timetableScroller is { } previousScroller)
@@ -238,10 +241,20 @@ public sealed partial class MainWindow : Window
         else if (_page == "countdown.pick") BuildCountdownPicker();
         else if (_page == "countdown.edit") BuildCountdownEditor();
         else switch (_page) { case "links": BuildLinks(); break; case "timetable": BuildTimetable(); break; case "settings": BuildSettings(); break; default: BuildHome(); break; }
-        if (_model.RetentionRecoveryNeeded)
+        if (_model.PeriodChangedNotice && !_model.Locked)
         {
-            var recovery = Panel(Text(Tr("保存期間の管理情報が破損しているため、学校データを利用できません。")));
-            recovery.Children.Add(Button(Tr("保存期間の管理情報を復旧"), async () =>
+            PageContent.Children.Insert(0, Card(Panel(SettingsSectionTitle(Tr("保存データを削除しました")),
+                Text(Tr("保存期間が切り替わりました。ファイルを選び直し、学校アカウントでデータを再取得してください。")),
+                PreferenceControl(Button(Tr("設定する"), () => { _model.DismissPeriodNotice(); return InitialSetup(); }, "period-setup")),
+                Button(Tr("あとで"), () => { _model.DismissPeriodNotice(); Render(); return Task.CompletedTask; }, "period-later"))));
+        }
+        if (_model.RetentionReadFailed || _model.RetentionRecoveryNeeded)
+        {
+            var recovery = Panel(ScheduleWarning(_model.RetentionRecoveryNeeded ? Tr("保存期間の管理情報が破損しているため、学校データを利用できません。") : Tr("保存期間の管理情報を読み込めません。")),
+                Button(Tr("再試行"), _model.RetryScheduleReadAsync, "retention-retry"),
+                Button(Tr("公開の学校行事"), () => OpenPage("events"), "retention-events"),
+                Button(Tr("カウントダウン"), () => OpenPage("countdown"), "retention-countdown"));
+            if (_model.RetentionRecoveryNeeded) recovery.Children.Add(Button(Tr("保存期間の管理情報を復旧"), async () =>
             {
                 if (await Dialog(Tr("学校データを初期化して復旧しますか？"),
                     Text(Tr("破損した管理情報を隔離し、保存済みの学校データを削除して保存期間を設定し直します。個人設定・公開行事・OneDriveなどの元ファイルは保持します。")),
@@ -301,9 +314,16 @@ public sealed partial class MainWindow : Window
     private void Add(UIElement element) { RegisterPopupTree(element); PageContent.Children.Add(element); }
     private T OperationControl<T>(T control) where T : Control { _operationControls.Add(control); control.IsEnabled = !_model.Busy && _model.PreferencesReady; return control; }
     private T PreferenceControl<T>(T control) where T : Control { _preferenceControls.Add(control); control.IsEnabled = _model.PreferencesReady; return control; }
-    private Button MaterialButton(string label, Func<Task> action, string id)
+    private Button WrappingButton(string label, Func<Task> action, string id)
     {
         var button = Button(label, action, id);
+        var caption = Text(label); caption.IsTextSelectionEnabled = false;
+        button.Content = caption;
+        return button;
+    }
+    private Button MaterialButton(string label, Func<Task> action, string id)
+    {
+        var button = WrappingButton(label, action, id);
         button.IsEnabled = _model.PreferencesReady && !_model.Locked;
         return button;
     }

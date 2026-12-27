@@ -105,10 +105,13 @@ public sealed partial class AppLifecycleTests
         var selected = overlap ? new DateOnly(2032, 10, 1).Monday() : anchor.Monday();
         model.OpenWeek(selected); clock.Now = clock.Now.AddDays(1); timer.Fire();
         Assert.Equal(anchor, model.NavigationAnchor); Assert.Equal(selected, model.WeekStart);
+        Assert.False(model.PeriodChangedNotice);
         clock.Now = DateTimeOffset.Parse("2032-10-11T08:00:00+09:00"); timer.Fire();
         await Observe(model, () => !model.Busy && model.Materials.Count == 4);
         Assert.Equal(model.Today, model.NavigationAnchor);
         Assert.Equal(overlap ? selected : model.Today.Monday(), model.WeekStart);
+        Assert.True(model.PeriodChangedNotice);
+        model.DismissPeriodNotice(); Assert.False(model.PeriodChangedNotice);
         Assert.False(model.AutomaticRefreshPaused);
     }
 

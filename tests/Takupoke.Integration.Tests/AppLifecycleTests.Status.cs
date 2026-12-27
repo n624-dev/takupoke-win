@@ -102,12 +102,21 @@ public sealed partial class AppLifecycleTests
     public async Task OneStatusCheckCoversFilesDistributedDataEventsAndServicesWithoutSigningIn()
     {
         await using var f = new StatusFixture(); await f.Fill();
+        f.Model.EventsYearText = "2031"; Assert.Equal(2031, f.Model.StatusYear);
+        f.Model.EventsYearText = "9999"; Assert.Null(f.Model.StatusYear);
+        f.Model.EventsYearText = ""; Assert.Equal(2032, f.Model.StatusYear);
         Assert.All(Enum.GetValues<DataSet>(), kind => Assert.Equal("取得済み", f.Model.SharedStatus(kind).Title));
-        var steps = new HashSet<string>(); f.Model.StatusChanged += () => { if (f.Model.StatusFiles?.ProgressDetail is { } detail) steps.Add(detail); };
+        var steps = new HashSet<string>(); var rowSteps = new HashSet<string>();
+        f.Model.StatusChanged += () =>
+        {
+            if (f.Model.StatusFiles?.ProgressDetail is { } detail) steps.Add(detail);
+            rowSteps.Add(f.Model.MaterialState(MaterialKind.Changes).Title);
+        };
         await f.Model.CheckStatusAsync();
         var result = Assert.IsType<StatusCheckResult>(f.Model.StatusResult);
         Assert.Equal(("確認が完了しました。", StatusTone.Good), (result.Headline, result.Tone));
         Assert.Equal(["1ファイルを確認しました。変更はありません。", "学校行事を確認しました。"], result.Details);
+        Assert.Contains("時間割変更を取得中", rowSteps); Assert.Contains("時間割変更の変更を確認中", rowSteps);
         Assert.Contains("時間割変更を取得中", steps); Assert.Contains("時間割変更の変更を確認中", steps);
         Assert.Equal(0, f.Server.Authorized); Assert.False(f.Model.StatusChecking); Assert.Null(f.Model.FileCheck);
         Assert.All(Enum.GetValues<DataSet>(), kind => Assert.Equal("更新確認済み", f.Model.SharedStatus(kind).Title));

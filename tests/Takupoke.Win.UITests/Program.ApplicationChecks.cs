@@ -58,6 +58,7 @@ internal static partial class Program
         }
         Invoke("settings-materials");
         Wait(() => Find("material-summary-Timetable")?.Current.Name.EndsWith("解析済み", StringComparison.Ordinal) == true, "A current accepted analysis displays the same completed state as iOS");
+        Require(Find("files-summary") is not null && Shows("ファイルの自動確認"), "The files summary and automatic checks are visible.");
         Invoke("back-settings");
         File.Delete(Path.Combine(args[1], "fake-available-original.pdf"));
         CheckAuthentication(args[0], args[1]);
@@ -69,6 +70,11 @@ internal static partial class Program
         Wait(() => Find("refresh-materials")?.Current.IsEnabled == true && Find("automatic-refresh-paused") is null, "Manual refresh resumes checking after authentication cancellation");
         Invoke("suspend-automatic-refresh");
         Wait(() => Find("automatic-refresh-paused") is not null, "Automatic file checking can be suspended while idle");
+        Require(WaitElement("suspend-automatic-refresh").Current.Name == "自動確認を再開", "The paused action offers resume.");
+        Invoke("suspend-automatic-refresh");
+        Wait(() => Find("automatic-refresh-paused") is null && Find("suspend-automatic-refresh")?.Current.Name == "自動確認を一時停止", "Resuming directly restores the pause action");
+        Invoke("suspend-automatic-refresh");
+        WaitElement("automatic-refresh-paused");
         Invoke("refresh-materials");
         Wait(() => Find("refresh-materials")?.Current.IsEnabled == true && Find("automatic-refresh-paused") is null, "Manual refresh resumes automatic checking");
         var schoolYearInput = WaitElement("materials-school-year");
@@ -86,7 +92,9 @@ internal static partial class Program
         Wait(() => Find("page-material-Exam") is not null, "material detail screen");
         Invoke("back-materials"); Invoke("back-settings");
         Invoke("settings-help"); Wait(() => Find("page-help") is not null, "purpose-based help");
-        Invoke(ByName("時間割を見る")); Invoke(ByName("閉じる")); Invoke("back-settings");
+        Invoke(ByName("時間割を見る"));
+        Wait(() => Shows("週の時間割") && Shows("個人予定を重ねる"), "Timetable help includes personal events");
+        Invoke(ByName("閉じる")); Invoke("back-settings");
         Invoke("settings-setup");
         Wait(() => Find("page-setup") is not null, "guided setup");
         Require(Enum.GetValues<DataSet>().All(kind => IsChecked("select-data-" + kind)), "Setup offers all four datasets");

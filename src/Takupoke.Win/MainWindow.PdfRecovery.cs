@@ -21,7 +21,7 @@ public sealed partial class MainWindow
         var toggle = PreferenceControl(Switch(Tr("PDFの復旧を使用する"), _model.Preferences.RecoverPdfs));
         AutomationProperties.SetAutomationId(toggle, "use-pdf-recovery");
         BindPreferenceToggle(toggle, current => current.RecoverPdfs, (current, enabled) => current with { RecoverPdfs = enabled });
-        return Card(Panel(toggle, SettingsDescription(Tr("通常の解析で読み取れなかったPDFを、別の方法で読み直せるようにします。結果は内容を確認して採用するまで使いません。")), SettingsDescription(PdfRecoveryNote)));
+        return Card(Panel(toggle, SettingsDescription(PdfRecoveryNote)));
     }
     /// <summary>Offered beside the failed analysis of a PDF; a file that has no readable text or table only gets the reason.</summary>
     private void AddPdfRecoveryEntry(MaterialKind kind, string? failedStage)
@@ -51,19 +51,25 @@ public sealed partial class MainWindow
         {
             Add(Card(Panel(Text(Tr("端末内の復旧結果を確認して採用しました。")), Button(Tr("解析結果を確認"), () => ShowAnalysis(kind), "recovered-analysis")))); return;
         }
-        if (!_model.CanRecoverPdf(kind)) { Add(Card(SettingsDescription(Tr("復旧が必要な資料はありません。資料の詳細で解析状況を確認してください。")))); return; }
+        if (!_model.CanRecoverPdf(kind)) { Add(Card(SettingsDescription(Tr("復旧が必要な資料はありません。")))); return; }
+        if (_model.SlowRecovery == kind)
+        {
+            Add(Card(Panel(Identified(Text(Tr("時間がかかっています。")), "recovery-taking-long"),
+                Button(Tr("このまま続ける"), () => { _model.ContinueRecovery(); Render(); return Task.CompletedTask; }, "recovery-continue"),
+                Button(Tr("中止"), () => { _model.StopRecovery(kind); return Task.CompletedTask; }, "recovery-stop"))));
+        }
         var start = OperationButton(failure is null ? Tr("端末内で復旧を開始") : Tr("復旧を最初からやり直す"), () => _model.RecoverPdfAsync(kind), "start-pdf-recovery");
         start.IsEnabled &= _model.Preferences.RecoverPdfs;
-        Add(Card(Panel(start, Button(Tr("元のPDFを確認"), () => ShowPdf(kind, false), "recovery-source"))));
+        Add(Card(Panel(start, Button(Tr("元のPDFを確認"), () => OpenSavedPdf(kind, false), "recovery-source"))));
     }
     private void AddPdfRecoveryPreview(MaterialKind kind, RecoveryPreview preview)
     {
         var (document, result) = (preview.Document, preview.Result);
-        var scope = Panel(SettingsSectionTitle(Tr("採用する資料全体")), DataField(Tr("学校年度"), Trf($"{document.SchoolYear}年度")));
+        var scope = Panel(SettingsSectionTitle(Tr("採用する資料全体")), DataField(Tr("年度"), Trf($"{document.SchoolYear}年度")));
         if (document.Term is { } term) scope.Children.Add(DataField(Tr("学期"), Tr(term)));
-        scope.Children.Add(DataField(Tr("対象"), Trf($"{document.Classes.Count}クラス・{document.Days.Count}日分")));
+        scope.Children.Add(DataField(Localization.IsEnglish ? Tr("対象範囲") : Tr("対象"), Trf($"{document.Classes.Count}クラス・{document.Days.Count}日分")));
         scope.Children.Add(SettingsDescription(Tr("選択クラスだけでなく、以下の資料全体を採用します。元のPDFと読み取り結果を確認してください。")));
-        scope.Children.Add(Button(Tr("元のPDFを確認"), () => ShowPdf(kind, false), "recovery-source"));
+        scope.Children.Add(Button(Tr("元のPDFを確認"), () => OpenSavedPdf(kind, false), "recovery-source"));
         Add(Card(scope));
 
         var selected = _recoveryClass is { } chosen && document.Classes.Contains(chosen) ? chosen : document.Classes[0];
@@ -77,25 +83,28 @@ public sealed partial class MainWindow
         Show(selected);
         Add(SettingsSectionTitle(Tr("読み取り結果"))); Add(Card(Panel(SettingInput(picker), rows)));
 
-        var adopt = OperationControl(AccentButton(Tr("この資料全体の結果を使用"), async () =>
+        var adopt = OperationControl(WrappingButton(Tr("この資料全体の結果を使用"), async () =>
         {
             if (await Dialog(Tr("この資料全体の結果を使用しますか？"), Text(Tr("採用前に元のPDFと資料全体の内容を確認してください。")), Tr("使用する"), Tr("キャンセル")) == ContentDialogResult.Primary)
                 await _model.AdoptPdfRecoveryAsync(preview);
         }, "adopt-pdf-recovery"));
+        adopt.Foreground = ActionBrush;
         Add(Card(Panel(adopt)));
     }
     private static StackPanel PdfRecoveryRow(RecoveryPreviewRow row)
     {
-        var day = int.TryParse(row.Day, out var weekday) ? DateText.WeekdayName(weekday) : DateText.Full(row.Day);
-        var heading = Text(day + " · " + (row.First == row.Last ? Trf($"{row.First}限") : Trf($"{row.First}〜{row.Last}限")), 15);
+        var day = int.TryParse(row.Day, out var weekday) ? DateText.FullWeekday(weekday) : DateText.Full(row.Day);
+        var periods = row.First == row.Last || Localization.IsEnglish ? PeriodCaption(row.First, row.Last)
+            : Trf($"{string.Join(Tr("・"), Enumerable.Range(row.First, row.Last - row.First + 1))}限");
+        var heading = Text(day + " · " + periods, 15);
         heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         var panel = Panel(heading); panel.Spacing = 4;
         if (row.Lessons.Count == 0) panel.Children.Add(SettingsDescription(Tr("空欄")));
         foreach (var lesson in row.Lessons)
         {
             panel.Children.Add(Text(lesson.Subject));
-            if (lesson.SavedClass is { } saved) panel.Children.Add(SettingsDescription(Trf($"保存先クラス：{ClassSelection.Display(saved)}")));
-            panel.Children.Add(SettingsDescription(Trf($"教員：{(lesson.Teacher.Length == 0 ? Tr("記載なし") : lesson.Teacher)} / 教室：{(lesson.Room.Length == 0 ? Tr("記載なし") : lesson.Room)}")));
+            if (lesson.SavedClass is { } saved) panel.Children.Add(DataField(Tr("保存先クラス"), ClassSelection.Display(saved)));
+            panel.Children.Add(SettingsDescription(Trf($"教員: {(lesson.Teacher.Length == 0 ? Tr("記載なし") : lesson.Teacher)} / 教室: {(lesson.Room.Length == 0 ? Tr("記載なし") : lesson.Room)}")));
         }
         if (row.Time is { } time) panel.Children.Add(SettingsDescription(time.Display));
         return panel;

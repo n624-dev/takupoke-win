@@ -30,6 +30,8 @@ public static class DateText
     public static string Weekday(int schoolWeekday) => Weekday(new DateOnly(2032, 4, 4).AddDays(schoolWeekday));
     /// <summary>「月曜」, "Mon"</summary>
     public static string WeekdayName(int schoolWeekday) => Weekday(schoolWeekday) + (Localization.IsEnglish ? "" : "曜");
+    public static string FullWeekday(int schoolWeekday) => Localization.IsEnglish
+        ? In(new DateOnly(2032, 4, 4).AddDays(schoolWeekday), "dddd") : Trf($"{Weekday(schoolWeekday)}曜日");
     /// <summary>「2032年4月5日 08:05」, "Apr 5, 2032 at 08:05"</summary>
     public static string DateTime(DateTimeOffset instant)
     {

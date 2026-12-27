@@ -23,11 +23,40 @@ public sealed partial class AppViewModel
 
     private void ClearPdfRecovery() { _pdfRecovery = null; _pdfRecoveryFailure = null; }
 
+    internal TimeSpan RecoveryWait { get; set; } = TimeSpan.FromMinutes(3);
+    public MaterialKind? SlowRecovery { get; private set; }
+    private CancellationTokenSource? _recoveryStop;
+    public void ContinueRecovery() => SlowRecovery = null;
+    public void StopRecovery(MaterialKind kind)
+    {
+        if (SlowRecovery == kind) _recoveryStop?.Cancel();
+    }
+
+    private async Task WatchRecoveryAsync(MaterialKind kind, CancellationToken token)
+    {
+        try { await Task.Delay(RecoveryWait, token); }
+        catch (OperationCanceledException) { return; }
+        if (token.IsCancellationRequested) return;
+        SlowRecovery = kind;
+        SnapshotChanged?.Invoke();
+    }
+
     public Task RecoverPdfAsync(MaterialKind kind) => RunAsync(token => RecoverStepAsync(kind, async () =>
     {
         ClearPdfRecovery();
-        var preview = await _materials.RecoverAsync(kind, () => Preferences.RecoverPdfs, token);
-        token.ThrowIfCancellationRequested(); _pdfRecovery = preview;
+        using var stop = _recoveryStop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var watch = WatchRecoveryAsync(kind, stop.Token);
+        try
+        {
+            var preview = await _materials.RecoverAsync(kind, () => Preferences.RecoverPdfs, stop.Token);
+            stop.Token.ThrowIfCancellationRequested(); _pdfRecovery = preview;
+        }
+        finally
+        {
+            stop.Cancel();
+            SlowRecovery = null; _recoveryStop = null;
+            await watch;
+        }
         Status = Tr("採用前に元のPDFと資料全体の内容を確認してください。");
     }), Tr("端末内で読み取り、原文を検証しています…"));
 

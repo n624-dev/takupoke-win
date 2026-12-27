@@ -12,12 +12,12 @@ public sealed partial class AppViewModel
     {
         var id = Materials.GetValueOrDefault(kind)?.Source?.Id;
         var year = ParserYearFor(kind);
-        var result = await _materials.RefreshAsync(kind, year, token);
+        var result = await TrackMaterialAsync(kind, step => _materials.CheckAsync(kind, year, step, token));
         for (var retry = 0; result.Transient && retry < FileRetryLimit && id is not null; retry++)
         {
             await Task.Delay(FileRetryDelay, token);
             if (_selections.ContainsKey(kind) || kind == MaterialKind.Changes && AnalysisYear != year) break;
-            result = await _materials.CheckAsync(kind, year, _ => { }, token, id);
+            result = await TrackMaterialAsync(kind, step => _materials.CheckAsync(kind, year, step, token, id));
         }
         return result;
     }
