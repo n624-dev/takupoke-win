@@ -6,7 +6,10 @@ using Takupoke.Infrastructure.Storage;
 
 namespace Takupoke.Infrastructure.Materials;
 
-public sealed record MaterialResult(MaterialKind Kind, bool Changed, bool Parsed, string? Error = null, bool Reanalyzed = false, bool Transient = false, bool TimedOut = false, bool Replaced = false);
+public sealed record MaterialResult(MaterialKind Kind, bool Changed, bool Parsed, string? Error = null, bool Reanalyzed = false, bool Transient = false, bool TimedOut = false, bool Replaced = false)
+{
+    public bool SaveFailed { get; init; }
+}
 public sealed partial class MaterialCoordinator(SchoolDataStore store, FileSourceReader reader, TimeProvider? timeProvider = null)
 {
     private readonly Dictionary<MaterialKind, SemaphoreSlim> _gates = Enum.GetValues<MaterialKind>().ToDictionary(kind => kind, _ => new SemaphoreSlim(1, 1));
@@ -183,6 +186,20 @@ public sealed partial class MaterialCoordinator(SchoolDataStore store, FileSourc
         var now = _clock.GetUtcNow();
         var candidate = changed ? source : null;
         var original = changed ? bytes : null;
+        async Task<MaterialResult> Save(MaterialAnalysis analysis, PersonalChangeSettings? personal)
+        {
+            step?.Invoke(FileCheckStep.Saving);
+            try { await store.SaveAnalysisAsync(lease, analysis, token, personal, candidate, original); }
+            catch (Exception error) when (!store.Damaged && (error is InvalidDataException || source.Kind != MaterialKind.Changes
+                && error is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException))
+            {
+                // The transaction rolled back. A failed write says nothing about
+                // the input and must not suppress the next check of this digest.
+                return new(source.Kind, false, false, ChangeParseException.MessageFor(ChangeErrorCode.Storage)) { SaveFailed = true };
+            }
+            await CollectOriginalsAsync(lease, token);
+            return new(source.Kind, changed, true, Reanalyzed: !changed);
+        }
         async Task<MaterialResult> Failed(MaterialAttempt attempt, string message)
         {
             step?.Invoke(FileCheckStep.Saving);
@@ -195,12 +212,7 @@ public sealed partial class MaterialCoordinator(SchoolDataStore store, FileSourc
         {
             var previous = await ReadCacheAsync<MaterialAnalysis>(lease, "analysis." + source.Kind, token);
             if (await RenewAsync(previous, source, token) is { } renewed)
-            {
-                step?.Invoke(FileCheckStep.Saving);
-                await store.SaveAnalysisAsync(lease, renewed, token, null, candidate, original);
-                await CollectOriginalsAsync(lease, token);
-                return new(source.Kind, changed, true, Reanalyzed: !changed);
-            }
+                return await Save(renewed, null);
             MaterialAnalysis Analyze()
             {
                 token.ThrowIfCancellationRequested();
@@ -220,11 +232,7 @@ public sealed partial class MaterialCoordinator(SchoolDataStore store, FileSourc
                 (parsed, personal) = await PrepareCorrectedAsync(source, bytes, year, now,
                     settled => source = source with { PersonalChanges = settled }, previous, token);
             else parsed = await ParseInBackground(Analyze, token);
-            step?.Invoke(FileCheckStep.Saving);
-            try { await store.SaveAnalysisAsync(lease, parsed, token, personal, candidate, original); }
-            catch (InvalidDataException error) when (!store.Damaged) { throw new UnexpectedParseException(error); }
-            await CollectOriginalsAsync(lease, token);
-            return new(source.Kind, changed, true, Reanalyzed: !changed);
+            return await Save(parsed, personal);
         }
         catch (OperationCanceledException) { throw; }
         catch (UnexpectedParseException)

@@ -20,7 +20,10 @@ public sealed record PdfPathPaint(IReadOnlyList<IReadOnlyList<(double X, double 
 public sealed class PdfPathEngine(PdfDisplayTransform display, CancellationToken token = default, Action<PdfPathPaint>? painted = null, bool rectangularClips = false)
 {
     private PdfMatrix _ctm = PdfMatrix.Identity;
-    private readonly Stack<(PdfMatrix Matrix, PdfBox? Clip, double Width, int TextMode, int Join, double Miter)> _stack = new();
+    private readonly Stack<(PdfMatrix Matrix, PdfBox? Clip, double Width, int TextMode, int Join, double Miter, bool Dashed)> _stack = new();
+    internal bool Dashed { get; set; }
+    internal bool RequireSolidStrokes { get; init; }
+    internal HashSet<PdfRule> DashedRules { get; } = new(ReferenceEqualityComparer.Instance);
     private double _lineWidth = 1;
     private int _textMode;
     private int _lineJoin;
@@ -47,8 +50,8 @@ public sealed class PdfPathEngine(PdfDisplayTransform display, CancellationToken
         if (!Counts.TryGetValue(operation, out var count) || numbers.Length != count || !numbers.All(double.IsFinite)) throw new PdfParseException("P12");
         switch (operation)
         {
-            case "q": if (_stack.Count >= 64) throw new PdfParseException("limit"); _stack.Push((_ctm,_clip,_lineWidth,_textMode,_lineJoin,_miterLimit)); break;
-            case "Q": if (!_stack.TryPop(out var saved)) throw new PdfParseException("P12"); _ctm=saved.Matrix; _clip=saved.Clip; _lineWidth=saved.Width; _textMode=saved.TextMode; _lineJoin=saved.Join; _miterLimit=saved.Miter; break;
+            case "q": if (_stack.Count >= 64) throw new PdfParseException("limit"); _stack.Push((_ctm,_clip,_lineWidth,_textMode,_lineJoin,_miterLimit,Dashed)); break;
+            case "Q": if (!_stack.TryPop(out var saved)) throw new PdfParseException("P12"); _ctm=saved.Matrix; _clip=saved.Clip; _lineWidth=saved.Width; _textMode=saved.TextMode; _lineJoin=saved.Join; _miterLimit=saved.Miter; Dashed=saved.Dashed; break;
             case "j": if (numbers[0] != Math.Truncate(numbers[0]) || numbers[0] is < 0 or > 2) throw new PdfParseException("P01"); _lineJoin=(int)numbers[0]; break;
             case "M": if (numbers[0]<1) throw new PdfParseException("P01"); _miterLimit=numbers[0]; break;
             case "w": if (numbers[0]<0) throw new PdfParseException("P01"); _lineWidth=numbers[0]; break;
@@ -125,6 +128,7 @@ public sealed class PdfPathEngine(PdfDisplayTransform display, CancellationToken
     private void Paint(bool fill, bool stroke)
     {
         token.ThrowIfCancellationRequested();
+        if (stroke && Dashed && RequireSolidStrokes) throw new PdfParseException("P01");
         var strokeRadius=stroke && _clip is not null ? ClipStrokeRadius() : 0;
         if (!double.IsFinite(strokeRadius) || _clip is { } clip && _paths.SelectMany(p=>p).Any(p=>
             p.X-strokeRadius<clip.Left-0.001 || p.X+strokeRadius>clip.Right+0.001 ||
@@ -146,7 +150,10 @@ public sealed class PdfPathEngine(PdfDisplayTransform display, CancellationToken
                 if (right - left <= 2.1 && bottom - top > 3) Line(((left + right) / 2, top), ((left + right) / 2, bottom));
                 else if (bottom - top <= 2.1 && right - left > 3) Line((left, (top + bottom) / 2), (right, (top + bottom) / 2));
             }
-            if (stroke) for (var index = 1; index < path.Count; index++) { ConsumePaintWork(); Line(path[index - 1], path[index]); }
+            if (!stroke) continue;
+            var first = _rules.Count;
+            for (var index = 1; index < path.Count; index++) { ConsumePaintWork(); Line(path[index - 1], path[index]); }
+            if (Dashed) for (var index = first; index < _rules.Count; index++) DashedRules.Add(_rules[index]);
         }
         ApplyClip();
         _paths.Clear();

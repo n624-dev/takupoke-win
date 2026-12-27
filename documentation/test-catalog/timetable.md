@@ -1,7 +1,7 @@
 # 時間割・授業名・時刻・日付
 
 対応関係・宣言名・実行方法のSHA-256：
-`ac9677aa82d8a233cef07db66eac037aca700d1b81c9c0844a951643ec70b92b`
+`f3b5bd0eb9cf7d80f2d588c5ea284c4da9d1b6bcf6452dffcc174df729249519`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -25,6 +25,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Core.Tests/ChangeTargetsTests.cs](../../tests/Takupoke.Core.Tests/ChangeTargetsTests.cs)
 
+- `ReinstatedCorrectionCanBeRetainedAgainWhileAnotherRowIsPending`
 - `OnlyThePeriodsStillWaitingForClassesKeepEarlierRows`
 - `NewerEvidenceWinsAndNothingIsKeptAfterEveryTargetIsConfirmed`
 - `ARowTheUserExcludedFromTheSameFileDoesNotComeBack`

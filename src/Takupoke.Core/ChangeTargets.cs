@@ -59,7 +59,8 @@ public sealed record ChangeWithdrawals(IReadOnlySet<int> ExcludedRows, IReadOnly
         var counts = new Dictionary<ChangeOriginalRow, int>();
         foreach (var row in table.RowIds()) { token.ThrowIfCancellationRequested(); var original = table.Original(row); counts[original] = counts.GetValueOrDefault(original) + 1; }
         bool Unique(int row) => counts.GetValueOrDefault(table.Original(row)) == 1;
-        HashSet<string> Keys(IEnumerable<int> rows) => rows.Where(Unique).Select(table.OriginalKey).OfType<string>().ToHashSet();
+        HashSet<string> Keys(IEnumerable<int> rows) => rows.Where(Unique)
+            .SelectMany(row => new[] { table.OriginalKey(row), table.OriginalKey(row, legacy: true) }).OfType<string>().ToHashSet();
         return new(excluded, undone, Keys(undone), Keys(excluded), fingerprints);
     }
 }
@@ -164,6 +165,8 @@ public static class ChangeRetention
             if (kept.Count > 0) result.Add(edition with { Records = kept });
         }
         if (result.Sum(edition => edition.Records.Count) > ChangeNormalizer.MaximumRecords) throw new ChangeParseException(ChangeErrorCode.Limit);
+        // A later correction can reinstate a withdrawn change while other rows remain pending.
+        undone.ExceptWith(currentRows.Select(row => row.Fingerprint));
         return new(result, undone.Order(StringComparer.Ordinal).ToArray());
     }
 }

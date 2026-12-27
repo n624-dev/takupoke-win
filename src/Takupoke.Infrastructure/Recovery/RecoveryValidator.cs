@@ -29,14 +29,19 @@ public static class RecoveryValidator
     public static RecoveryAcceptance Accept(RecoveryDocument document, RecoveryResult result, DateTimeOffset at) =>
         new(document.PdfHash, Fingerprint(result), Fingerprint(document), result.Metadata, at);
     /// <summary>An adoption stays valid only for the same file, unchanged saved data and the present checks.</summary>
-    public static bool CanReuse(RecoveryAdopted adopted, string hash, CancellationToken token = default)
+    public static bool CanReuse(RecoveryAdopted adopted, string hash, CancellationToken token = default) =>
+        Verified(adopted, hash, false, token);
+
+    // A previous result may still be shown during migration. It cannot become
+    // the current result without passing the version check as well.
+    internal static bool Verified(RecoveryAdopted adopted, string hash, bool previous, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var (document, result, acceptance) = adopted;
-        if (document is null || result is null || acceptance is null || result.Metadata != RecoveryMetadata.Rules
+        if (document is null || result is null || acceptance is null || !previous && result.Metadata != RecoveryMetadata.Rules
             || document.PdfHash != hash || acceptance.PdfHash != hash || acceptance.Metadata != result.Metadata
             || acceptance.ResultHash != Fingerprint(result) || acceptance.ScopeHash != Fingerprint(document)) return false;
-        try { return Validate(document, result, token).Count == 0; }
+        try { return Validate(document, result, token).All(code => previous && code == "versions"); }
         catch (RecoveryException) { return false; }
     }
 

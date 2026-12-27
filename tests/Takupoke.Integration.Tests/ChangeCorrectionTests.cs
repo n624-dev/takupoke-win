@@ -50,6 +50,15 @@ public sealed class ChangeCorrectionTests : IAsyncLifetime
         var current = Assert.Single((await Analysis())!.ScheduleChanges!);
         Assert.Equal(date ? (replacement is null ? "2032-07-12" : "2032-07-14", "1") : ("2032-07-17", replacement ?? "2"),
             (current.ChangeDate, current.Period));
+        var fingerprint = NotificationDiff.Fingerprint(old).Fingerprint;
+        Assert.Contains(fingerprint, (await Analysis())!.UndoneChanges!);
+        await _store.DisposeAsync();
+        _store = new(DataRoot, _protector);
+        _coordinator = new(_store, new(_identity));
+        await Save(await Open(), new() { [5] = ChangeRowEdit.None.WithValue(column, date ? "2032/7/17" : "1", header) });
+        var restored = (await Analysis())!;
+        Assert.Equal(fingerprint, NotificationDiff.Fingerprint(Assert.Single(restored.ScheduleChanges!)).Fingerprint);
+        Assert.DoesNotContain(fingerprint, restored.UndoneChanges ?? []);
     }
 
     [Fact]

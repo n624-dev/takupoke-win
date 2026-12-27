@@ -1,7 +1,7 @@
 # Strict PDF・文字・罫線・試験・返却
 
 対応関係・宣言名・実行方法のSHA-256：
-`e858efa0d4ecc7b1f9f202764d5407500b141c08f4e9fc5ac47b6bb3ae23e89b`
+`33a7728d126c5d343bcd8b766ee4b2836f052694e7393e20b86f3f88116d6a36`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -23,6 +23,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - [src/Takupoke.Infrastructure/Parsing/PdfTextEngine.cs](../../src/Takupoke.Infrastructure/Parsing/PdfTextEngine.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfUnicodeMap.cs](../../src/Takupoke.Infrastructure/Parsing/PdfUnicodeMap.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.cs](../../src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.cs)
+- [src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.Dots.cs](../../src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.Dots.cs)
 - [tests/shared/FictionalTimetablePdf.cs](../../tests/shared/FictionalTimetablePdf.cs)
 - [tests/Takupoke.Integration.Tests/fixtures/fictional-noto.json](../../tests/Takupoke.Integration.Tests/fixtures/fictional-noto.json)
 - [tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json](../../tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json)
@@ -75,6 +76,11 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `RecoveryBindsAMergedLowerPartToBothPeriodsOnly`
 - `TimeAndNotesAboveTheFirstReturnClassAreOutsideTheLessons`
 - `LongClassColumnDoesNotTurnTheFollowingFrameIntoLessons`
+- `RecoveryRefusesReplacementCharactersInPrintedFields`
+- `RecoveryRequiresSolidStrokesInTheActiveGraphicsState`
+- `FilledDotsDivideTwoLessonsInBothReaders`
+- `EightVerticalDotsMustShareOneFill`
+- `AdjacentDottedDividersSurviveButUnderlinesAndShadingDoNot`
 - `ShortBreakInTheSavedPdfSurvivesExtractionAndRecovery`
 - `OffsetHalvesOfABrokenSideStillCloseTheMergedBottom`
 - `RecoveryDoesNotClassifyAnEntireUpperTierAsNotes`

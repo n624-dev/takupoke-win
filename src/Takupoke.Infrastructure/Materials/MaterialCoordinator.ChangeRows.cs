@@ -143,7 +143,7 @@ public sealed partial class MaterialCoordinator
     {
         // A local migration alone cannot prove that the file open in the editor is still the selected file.
         var check = await Run(MaterialKind.Changes, null, schoolYear, false, false, null, token, migrate: false);
-        if (check.TimedOut) throw new InvalidDataException(check.Error);
+        if (check.TimedOut || check.SaveFailed) throw new InvalidDataException(check.Error);
         await _gates[MaterialKind.Changes].WaitAsync(token);
         try
         {

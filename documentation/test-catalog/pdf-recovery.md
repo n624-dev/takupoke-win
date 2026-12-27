@@ -1,7 +1,7 @@
 # PDFの復旧・原文検証・採用
 
 対応関係・宣言名・実行方法のSHA-256：
-`1a1146c5f093e1306cfc1a8a6387998482deb5b93f7d6b059f1fbc2a2308d81f`
+`34725e92c3e25bef69da55e1989e33d4a9b600990ae0a02155e9164327ae2969`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -31,6 +31,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.PdfRecovery.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.PdfRecovery.cs)
 
+- `AutomaticRefreshReportsAnUnsavedPdfAndRetriesTheSameReplacement`
+- `PreviousRecoveryMustStillProveItsPrintedClocksOnStartup`
 - `RecoveredPdfIsShownFirstAndUsedOnlyAfterItsAdoption`
 - `RecoveryPreviewEndsWithTheLockOrAnotherFile`
 - `RecoveryOfAnotherHalfYearExplainsTheMismatchInEitherLanguage`
@@ -39,6 +41,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 - `PagesDatedInTheCurrentHalfAreRecoveredAndOthersAreNot`
 - `PublishedRecoveryFingerprintsSurviveDecoding`
+- `InterruptedOrUnsavedMigrationRetriesTheLocalCopyAfterRestart`
 - `RecoveryOnlyUpgradeReadsTheLocalCopyBeforeContactingTheProvider`
 - `AdoptedResultIsUsedAndKeptWhileTheSameFileIsSelected`
 - `EarlierGridRulesRequireFreshConfirmationAfterRestart`
@@ -71,6 +74,11 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `RecoveryBindsAMergedLowerPartToBothPeriodsOnly`
 - `TimeAndNotesAboveTheFirstReturnClassAreOutsideTheLessons`
 - `LongClassColumnDoesNotTurnTheFollowingFrameIntoLessons`
+- `RecoveryRefusesReplacementCharactersInPrintedFields`
+- `RecoveryRequiresSolidStrokesInTheActiveGraphicsState`
+- `FilledDotsDivideTwoLessonsInBothReaders`
+- `EightVerticalDotsMustShareOneFill`
+- `AdjacentDottedDividersSurviveButUnderlinesAndShadingDoNot`
 - `ShortBreakInTheSavedPdfSurvivesExtractionAndRecovery`
 - `OffsetHalvesOfABrokenSideStillCloseTheMergedBottom`
 - `RecoveryDoesNotClassifyAnEntireUpperTierAsNotes`

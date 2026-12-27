@@ -342,6 +342,86 @@ public sealed class PdfBoundaryTests
     }
 
     [Fact]
+    public void RecoveryRefusesReplacementCharactersInPrintedFields()
+    {
+        var page = Page("week-plain");
+        var glyphs = page.Glyphs.Select(g => g.Text == "架" ? g with { Text = "\uFFFD" } : g).ToArray();
+        Assert.Contains(glyphs, g => g.Text == "\uFFFD");
+        var error = Assert.Throws<RecoveryException>(() => RecoveryRules.Recover([page with { Glyphs = glyphs }], RecoveryKind.Timetable, Digest));
+        Assert.Equal("P01", error.Stage);
+    }
+
+    [Theory]
+    [InlineData("[2 1] 0 d\n", false)]
+    [InlineData("q [2 1] 0 d Q\n", true)]
+    [InlineData("[2 1] 0 d [] 0 d\n", true)]
+    public void RecoveryRequiresSolidStrokesInTheActiveGraphicsState(string commands, bool solid)
+    {
+        var bytes = FictionalTimetablePdf.MakeSpecial(Path.Combine(AppContext.BaseDirectory, "fixtures"),
+            [Page("return-merged")], beforeContent: commands);
+        var digest = NotificationDiff.Digest(bytes);
+        if (solid) Assert.NotEmpty(RecoveryRules.Read(bytes, MaterialKind.ExamReturn, digest).Result.Cells);
+        else Assert.Equal("P01", Assert.Throws<PdfParseException>(() => RecoveryRules.Read(bytes, MaterialKind.ExamReturn, digest)).Stage);
+    }
+
+    private static string Dots(double left, double y, int count = 22) =>
+        string.Concat(Enumerable.Range(0, count).Select(i => FormattableString.Invariant($"{left + i * 1.8} {y - 0.3} .6 .6 re "))) + "f\n";
+
+    [Theory]
+    [InlineData(MaterialKind.ExamReturn)]
+    [InlineData(MaterialKind.Exam)]
+    public void FilledDotsDivideTwoLessonsInBothReaders(MaterialKind kind)
+    {
+        var exam = kind == MaterialKind.Exam;
+        var page = Page(exam ? "exam-plain" : "return-merged");
+        var left = exam ? 130 : 180;
+        var top = exam ? 170 : 145;
+        var half = exam ? 22.5 : 12.5;
+        var glyphs = page.Glyphs.Select(g => g with { Text = g.Text switch { "甲" => "A", "乙" => "B", "丙" => "C", _ => g.Text } }).ToList();
+        string[] rows = ["架空科目X", "架空教員X", "架空室X", "架空科目Y", "架空教員Y", "架空室Y"];
+        for (var r = 0; r < rows.Length; r++)
+            for (var c = 0; c < rows[r].Length; c++)
+                glyphs.Add(new(rows[r][c].ToString(), left + 3 + c * 3, top + r / 3 * half + 1 + r % 3 * 4, 3, 2));
+        var bytes = FictionalTimetablePdf.MakeSpecial(Path.Combine(AppContext.BaseDirectory, "fixtures"),
+            [page with { Glyphs = glyphs }], beforeContent: Dots(left + 0.5, page.Height - top - half));
+        var strict = PdfScheduleParser.Special(PdfPigLayoutReader.Read(bytes, kind), kind);
+        var (doc, result) = RecoveryRules.Read(bytes, kind, NotificationDiff.Digest(bytes));
+        foreach (var analysis in new[] { strict, RecoveryConversion.Special(doc, result) })
+            Assert.Equal(["架空科目X", "架空科目Y"], analysis.Lessons.Select(l => l.Names.Subject).Where(s => s is "架空科目X" or "架空科目Y").Order());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void EightVerticalDotsMustShareOneFill(bool split, bool dashed)
+    {
+        var commands = (dashed ? "q [2 1] 0 d " : "q ") + "50 940 m 130 940 l S 50 955 m 130 955 l S Q\n";
+        for (var i = 0; i < 8; i++)
+        {
+            if (split && i == 4) commands += "f ";
+            commands += FormattableString.Invariant($"99.7 {941 + 1.8 * i} .6 .6 re ");
+        }
+        var bytes = FictionalTimetablePdf.MakeSpecial(Path.Combine(AppContext.BaseDirectory, "fixtures"),
+            [Page("return-merged")], beforeContent: commands + "f\n");
+        var page = Assert.Single(PdfPigLayoutReader.Read(bytes, MaterialKind.ExamReturn));
+        Assert.Equal(!split && !dashed, page.Lines.Any(l => l.Vertical && Math.Abs(l.X1 - 100) < 0.01 && l.Y1 > 45 && l.Y2 < 60));
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void AdjacentDottedDividersSurviveButUnderlinesAndShadingDoNot(int stripes)
+    {
+        var content = Dots(180.5, 840) + Dots(220.5, 842) + Dots(270, 840, 10)
+            + string.Concat(Enumerable.Range(0, stripes).Select(i => Dots(300.5, 840 + i * 2)));
+        var bytes = FictionalTimetablePdf.MakeSpecial(Path.Combine(AppContext.BaseDirectory, "fixtures"),
+            [Page("return-merged")], beforeContent: content);
+        var page = Assert.Single(PdfPigLayoutReader.Read(bytes, MaterialKind.ExamReturn));
+        Assert.Equal([180.5, 220.5], page.Lines.Where(l => l.Horizontal && l.Y1 is > 155 and < 162).Select(l => l.X1).Order());
+    }
+
+    [Fact]
     public void ShortBreakInTheSavedPdfSurvivesExtractionAndRecovery()
     {
         var page = Page("return-merged");

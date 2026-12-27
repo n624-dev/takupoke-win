@@ -139,7 +139,7 @@ public sealed record RecoveryMetadata(string Provider, string ModelId, string Mo
     int SchemaVersion, int ValidatorVersion, string RecoveryVersion)
 {
     /// <summary>Only the written rules read the table on Windows; no language model or character recognition takes part.</summary>
-    public static RecoveryMetadata Rules { get; } = new("rule", "rules", "4", "4", "1", RecoveryValidator.SchemaVersion, RecoveryValidator.Version, "4");
+    public static RecoveryMetadata Rules { get; } = new("rule", "rules", "4", "4", "1", RecoveryValidator.SchemaVersion, RecoveryValidator.Version, "5");
 }
 public sealed record RecoveryResult(string PdfHash, RecoveryKind Kind, int SchoolYear, string? Term, IReadOnlyList<RecoveredCell> Cells, RecoveryMetadata Metadata);
 /// <summary>What the user confirmed: the hashes of the original file, the result and the table it was read from.</summary>

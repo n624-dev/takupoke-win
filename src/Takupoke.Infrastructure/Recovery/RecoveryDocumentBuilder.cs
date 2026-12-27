@@ -151,6 +151,7 @@ public sealed partial class RecoveryDocumentBuilder
     private static void RequireVisible(PdfPageLayout page)
     {
         bool Inside(double x, double y) => double.IsFinite(x) && double.IsFinite(y) && x >= 0 && y >= 0 && x <= page.Width && y <= page.Height;
+        if (page.Glyphs.Any(g => string.IsNullOrEmpty(g.Text) || g.Text.Contains('\uFFFD'))) throw Unsupported("P01");
         if (page.Glyphs.Any(g => !(g.Width >= 0 && g.Height >= 0) || !Inside(g.X, g.Y) || !Inside(g.X + g.Width, g.Y + g.Height))
             || page.Lines.Any(l => !Inside(l.X1, l.Y1) || !Inside(l.X2, l.Y2))) throw Unsupported("P24");
     }

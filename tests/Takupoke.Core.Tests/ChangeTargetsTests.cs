@@ -16,6 +16,18 @@ public sealed class ChangeTargetsTests
         ChangeRetention.Retain(current, digest, "fictional-source", false, previous, older, ChangeWithdrawals.None with { ExcludedRows = excluded.ToHashSet() }).Editions;
 
     [Fact]
+    public void ReinstatedCorrectionCanBeRetainedAgainWhileAnotherRowIsPending()
+    {
+        var row = Change("2_CN", "1") with { PersonallyEdited = true };
+        var withdrawn = ChangeWithdrawals.None with { Fingerprints = [NotificationDiff.Fingerprint(row).Fingerprint] };
+        var restored = ChangeRetention.Retain(new([row], [Pending("1", "2")]), "same", "file", true, Edition("same"), null, withdrawn);
+        Assert.Empty(restored.Undone);
+        var later = ChangeRetention.Retain(new([], [Pending("1", "2")]), "same", "file", true, Edition("same", row), null,
+            withdrawn with { Fingerprints = restored.Undone });
+        Assert.Equal(row, Assert.Single(Assert.Single(later.Editions).Records));
+    }
+
+    [Fact]
     public void OnlyThePeriodsStillWaitingForClassesKeepEarlierRows()
     {
         var current = new ChangeResolution([Change("2_ES", "1")], [Pending("1,2", "2")]);
@@ -112,5 +124,6 @@ public sealed class ChangeTargetsTests
         }
         Assert.Single(Apply(other).Editions);
         Assert.Empty(Apply(old).Editions);
+        Assert.Empty(Apply(new("架空", [.. headings, "備考"], [[.. headings, "備考"], ["2", "ZZ", Day.Iso(), "1", "a | Y:b", "", ""]], 1)).Editions);
     }
 }

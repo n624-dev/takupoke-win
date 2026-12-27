@@ -327,6 +327,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         if (!automatic) { _refreshPause = RefreshPause.None; RefreshPersonalEvents(force: true); }
         if (Busy) { _pendingRefresh = true; return Task.CompletedTask; }
         var incomplete = false;
+        var saveFailed = false;
         var epoch = PrivateEpoch;
         async Task ReadFiles(CancellationToken token)
         {
@@ -344,6 +345,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
                 foreach (var result in results)
                 {
                     if (result.Error is not null) incomplete = true;
+                    saveFailed |= result.SaveFailed;
                 }
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested && epoch != PrivateEpoch)
@@ -368,7 +370,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
                 await CheckCountdownSourcesAsync(token);
             }
             await ReloadAsync(token);
-            if (!automatic) Status = incomplete
+            if (saveFailed) Status = Tr("解析結果を保存できません。");
+            else if (!automatic) Status = incomplete
                 ? Tr("一部の資料や更新情報を確認できませんでした。各項目の状態を確認してください。保存済みの正常なデータは保持しています。")
                 : Tr("資料と更新情報を確認しました。");
         }, Tr("資料と更新情報を確認しています。"), automatic, prepare: ReadFiles);

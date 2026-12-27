@@ -30,8 +30,8 @@ public static class PdfPigLayoutReader
         return text.Length == 0 ? null : text;
     }
 
-    /// <param name="keepSpaces">Keeps the drawn spaces of a timetable, which only the recovery uses.</param>
-    public static IReadOnlyList<PdfPageLayout> Read(byte[] bytes, MaterialKind kind, CancellationToken token = default, bool keepSpaces = false)
+    /// <param name="recovery">Keeps drawn spaces in timetables and requires solid strokes for recovery.</param>
+    public static IReadOnlyList<PdfPageLayout> Read(byte[] bytes, MaterialKind kind, CancellationToken token = default, bool recovery = false)
     {
         if (bytes.Length is < 1 or > 50 * 1024 * 1024 || !bytes.AsSpan(0, Math.Min(bytes.Length, 5)).SequenceEqual("%PDF-"u8) || kind == MaterialKind.Changes) throw new PdfParseException("P04");
         try
@@ -50,8 +50,8 @@ public static class PdfPigLayoutReader
                     if (page.Operations.Count > 1_000_000 || page.Letters.Count is < 1 or > 100000 || page.Text.Length > 100000) throw new PdfParseException("limit", number);
                     var transform = new PdfDisplayTransform(media.Left, media.Bottom, media.Width, media.Height, page.Rotation.Value);
                     var paint = new PdfPaintVisibility(token,partialBackgrounds:kind != MaterialKind.Timetable);
-                    var paths = new PdfPathEngine(transform, token, paint.Paths, rectangularClips:kind != MaterialKind.Timetable);
-                    var text = kind == MaterialKind.Timetable ? new PdfTextEngine(token, glyph => paint.Glyph(transform.Glyph(glyph)), keepSpaces) : null;
+                    var paths = new PdfPathEngine(transform, token, paint.Paths, rectangularClips:kind != MaterialKind.Timetable) { RequireSolidStrokes = recovery };
+                    var text = kind == MaterialKind.Timetable ? new PdfTextEngine(token, glyph => paint.Glyph(transform.Glyph(glyph)), recovery) : null;
                     var special = text is null ? SpecialGlyphs(page, transform, token) : null;
                     var specialGroups = special?.GroupBy(g => g.SourceLine ?? throw new PdfParseException("P01", number)).ToDictionary(g => g.Key,g => g.ToArray());
                     if (specialGroups?.Keys.Any(sequence => sequence <= 0) == true) throw new PdfParseException("P01", number);
@@ -65,6 +65,15 @@ public static class PdfPigLayoutReader
                     {
                         token.ThrowIfCancellationRequested();
                         var name = operation.Operator;
+                        // Recovery must prove continuous borders. A dash setting affects
+                        // strokes only, and an empty array restores a solid stroke.
+                        if (name == "d" && (recovery || kind != MaterialKind.Timetable))
+                        {
+                            using var pattern = new MemoryStream();
+                            operation.Write(pattern);
+                            var array = Encoding.ASCII.GetString(pattern.GetBuffer(), 0, (int)Math.Min(1024, pattern.Length)).TrimStart();
+                            paths.Dashed = !array.StartsWith('[') || !array[1..].TrimStart().StartsWith(']');
+                        }
                         if (name == "Do") throw new PdfParseException("P12", number);
                         if (name is "cs" or "CS")
                         {
@@ -131,8 +140,9 @@ public static class PdfPigLayoutReader
                     }
                     IReadOnlyList<PdfGlyph> glyphs = text is not null ? text.Finish(page.Text).Select(transform.Glyph).ToArray() : special!;
                     if (specialGroups?.Count > 0) throw new PdfParseException("P01", number);
-                    paint.Validate();
                     var rules = paths.Finish();
+                    if (kind is MaterialKind.Exam or MaterialKind.ExamReturn) rules = paint.SpecialRules(rules, paths.DashedRules);
+                    paint.Validate();
                     ValidatePageVisibility(document, page, transform, glyphs, rules);
                     var layout = new PdfPageLayout(transform.Width, transform.Height, glyphs, rules); layout.Validate(number); output.Add(layout);
                 }
@@ -185,6 +195,7 @@ public static class PdfPigLayoutReader
         foreach (var letter in page.Letters)
         {
             token.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(letter.Value)) throw new PdfParseException("P01", page.Number);
             if (string.IsNullOrWhiteSpace(letter.Value)) { order++; continue; }
             if ((int)letter.RenderingMode is < 0 or > 2 || letter.Value.Contains('\uFFFD') || letter.Value.Any(char.IsControl)) throw new PdfParseException("P01", page.Number);
             var rect = tight ? letter.BoundingBox : letter.GlyphRectangleLoose;

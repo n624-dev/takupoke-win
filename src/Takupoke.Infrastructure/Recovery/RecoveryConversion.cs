@@ -27,6 +27,13 @@ public static class RecoveryConversion
         var current = Analysis(source, adopted);
         return saved.ParsedAt == current.ParsedAt && saved.SchoolYear == current.SchoolYear && Same(saved.Timetable, current.Timetable) && Same(saved.Special, current.Special) ? current : null;
     }
+    public static bool VerifiedSpecial(MaterialAnalysis saved, CancellationToken token)
+    {
+        if (saved.Recovery is not { } adopted || saved.Special is null) return true;
+        return adopted.Document.Kind == RecoveryRules.KindOf(saved.Kind)
+            && RecoveryValidator.Verified(adopted, saved.SourceDigest, true, token)
+            && Same(saved.Special, Special(adopted.Document, adopted.Result));
+    }
     private static bool Same<T>(T first, T second) => DataCodec.Encode(first).AsSpan().SequenceEqual(DataCodec.Encode(second));
 
     private static IEnumerable<(RecoveryCell Cell, RecoverySlot Slot, string[] Lines)> Lessons(RecoveryDocument document, RecoveryResult result)

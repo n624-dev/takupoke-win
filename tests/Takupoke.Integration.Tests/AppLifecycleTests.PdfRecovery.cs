@@ -1,5 +1,7 @@
+using Microsoft.Data.Sqlite;
 using Takupoke.Core;
 using Takupoke.Infrastructure.Recovery;
+using Takupoke.Infrastructure.Storage;
 using Takupoke.Win.ViewModels;
 using Xunit;
 
@@ -14,6 +16,61 @@ public sealed partial class AppLifecycleTests
         await model.InitializeLocalAsync();
         var file = Path.Combine(fixture.Root, "fictional.pdf"); await File.WriteAllBytesAsync(file, RecoveryAdoptionTests.RefusedPdf());
         await model.SelectAsync(MaterialKind.ExamReturn, file); return (model, clock);
+    }
+
+    [Fact]
+    public async Task AutomaticRefreshReportsAnUnsavedPdfAndRetriesTheSameReplacement()
+    {
+        await using var fixture = new Fixture();
+        var (model, _) = await RefusedReturn(fixture);
+        const MaterialKind kind = MaterialKind.ExamReturn;
+        await model.SavePreferencesAsync(p => p with { RecoverPdfs = true });
+        await model.RecoverPdfAsync(kind);
+        Assert.True(await model.AdoptPdfRecoveryAsync(model.PdfRecovery(kind)!));
+        var previous = model.Materials[kind].Analysis!.SourceDigest;
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "fixtures");
+        var bytes = FictionalTimetablePdf.MakeSpecial(fixtures, FictionalPdfPages.Load(fixtures, "return-merged"));
+        await File.WriteAllBytesAsync(Path.Combine(fixture.Root, "fictional.pdf"), bytes);
+        void Sql(string sql)
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = Path.Combine(fixture.Root, "school", "school.sqlite"), Pooling = false }.ToString());
+            db.Open(); using var command = db.CreateCommand(); command.CommandText = sql; command.ExecuteNonQuery();
+        }
+        Sql("CREATE TRIGGER reject_analysis BEFORE INSERT ON entry WHEN NEW.key='analysis.ExamReturn' BEGIN SELECT RAISE(ABORT,'fictional'); END;");
+        await model.RefreshAutomaticallyAsync(force: true);
+        Assert.Equal("解析結果を保存できません。", model.Status);
+        Assert.Equal(previous, model.Materials[kind].Analysis!.SourceDigest);
+        Assert.Null(model.Materials[kind].AcquisitionAttempt?.Failure);
+        Sql("DROP TRIGGER reject_analysis");
+        await model.RefreshAutomaticallyAsync(force: true);
+        Assert.Equal(NotificationDiff.Digest(bytes), model.Materials[kind].Analysis!.SourceDigest);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PreviousRecoveryMustStillProveItsPrintedClocksOnStartup(bool valid)
+    {
+        await using var fixture = new Fixture();
+        var (model, clock) = await RefusedReturn(fixture);
+        const MaterialKind kind = MaterialKind.ExamReturn;
+        await model.SavePreferencesAsync(p => p with { RecoverPdfs = true });
+        await model.RecoverPdfAsync(kind);
+        var preview = model.PdfRecovery(kind)!;
+        var source = model.Materials[kind].Source!;
+        await fixture.Close(model);
+        var result = preview.Result with { Metadata = preview.Result.Metadata with { ValidatorVersion = 11 } };
+        if (!valid) preview.Document.Times["2026-04-01:1"] = "07:05〜07:40";
+        var previous = RecoveryConversion.Analysis(source, new(preview.Document, result,
+            RecoveryValidator.Accept(preview.Document, result, clock.Now)));
+        await using (var store = new SchoolDataStore(fixture.Root, fixture.Protector, clock))
+            await store.SaveAnalysisAsync(await store.BeginAsync(), previous);
+        var reopened = fixture.Create(clock: clock);
+        await reopened.InitializeLocalAsync();
+        Assert.Equal(valid, reopened.Data.Specials?.Any(s => s.Kind == kind) == true);
+        Assert.False(reopened.UsesRecoveredPdf(kind));
+        Assert.Equal(!valid, reopened.Materials[kind].Damaged);
     }
 
     [Fact]

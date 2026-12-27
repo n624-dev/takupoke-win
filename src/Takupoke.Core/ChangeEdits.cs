@@ -160,13 +160,17 @@ public sealed partial record ChangeEditTable(string Sheet, IReadOnlyList<string>
     }
 
     /// <summary>Stable across row moves. Never use the printable row as an identifier.</summary>
-    internal string? OriginalKey(int row)
+    internal string? OriginalKey(int row, bool legacy = false)
     {
         var original = Original(row);
         if (original.HasUnresolvedFormula) return null;
+        // Appending columns with no cells in this row does not change its identity.
+        var width = legacy ? int.MaxValue : Math.Max(original.Values.Count,
+            original.Issues.Keys.Concat(original.Sources.Keys).DefaultIfEmpty(-1).Max() + 1);
         return NotificationDiff.Digest(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Sheet, Headers = OriginalHeaders ?? Headers, HeaderSources = (HeaderSources ?? NoSources).OrderBy(pair => pair.Key),
+            Sheet, Headers = (OriginalHeaders ?? Headers).Take(width),
+            HeaderSources = (HeaderSources ?? NoSources).Where(pair => pair.Key < width).OrderBy(pair => pair.Key),
             original.Values, original.Date1904, Issues = original.Issues.OrderBy(pair => pair.Key), Sources = original.Sources.OrderBy(pair => pair.Key)
         }));
     }
