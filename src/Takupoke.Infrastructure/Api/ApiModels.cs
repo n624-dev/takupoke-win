@@ -82,7 +82,9 @@ public sealed record EventsPayload(string Version, int SchoolYear, string Source
             "補講日" => EventClassification.Supplementary, "行事（授業なし）" => EventClassification.SchoolEventNoClass, _ => EventClassification.None },
         row.Tag == "曜日振替" ? ReplacementWeekday(row.Title, row.Timetable) : null)).ToArray();
 }
-public sealed record SavedEvents(DateTimeOffset FetchedAt, EventsPayload Payload, string? ApiETag, string? ResponseDataVersion = null)
+/// <summary>FetchedAt is the last successful check, including 304. Older files have no known UpdatedAt.</summary>
+public sealed record SavedEvents(DateTimeOffset FetchedAt, EventsPayload Payload, string? ApiETag, string? ResponseDataVersion = null,
+    DateTimeOffset? UpdatedAt = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public string? DataVersion

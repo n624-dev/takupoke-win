@@ -1,7 +1,7 @@
 # 通知の件名と本文・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`c63dab59773f37b1d9ef515270769a39f7f10ac231e42684ede5efed6ff6ea02`
+`5c5ba5a89677e120b6b9d7e4f86d473f151477670af15c481f56ceb4a2d84613`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -47,6 +47,8 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs](../../tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs)
 
+- `UpdatesWhileUnregisteredAreAnnouncedOnlyForKindsThatStayedEnabled`
+- `DisablingNotificationsDuringRegistrationFailureDropsOnlyDisabledPendingKinds`
 - `DifferentWithdrawalsAndReissuedPdfsGetFreshWindowsTags`
 - `NewDeliveryTagsSurviveAnInterruptionBeforeAcknowledgement`
 - `UnrelatedUpdatesRetainPendingTargetsAndTheSameOsTagAcrossRestart`
@@ -88,6 +90,10 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume`
 - `QueuedUnlockUsesTheNewRetentionLeaseAndKeepsTheOriginalFile`
 - `SamePeriodStartupReconcilesPendingWithoutClearingAcceptedOsHistory`
+- `RegistrationFailureKeepsExamBaselineAndRecoveryNotifiesOnce`
+- `EnablingExamNotificationsRecoversRegistrationWithoutReplayingDisabledUpdates`
+- `RemovingExamDuringRegistrationFailureDropsBaselineAndPendingNotice`
+- `ClosingWithRegistrationPendingStopsRetries`
 - `AcceptedNoticeWithFailedPendingSaveIsAcknowledgedOnRestartWithoutResending`
 - `ActualRetentionChangeClearsOsHistoryAndOldPending`
 - `RetentionClearStillRunsWhenTheOldOperationIsCancelledBeforeReload`
@@ -101,6 +107,7 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 
 ## [tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs](../../tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs)
 
+- `FailedRegistrationRecoversOnceAfterCooldownAndStopsAtDisposal`
 - `ADeliveredNoticeCarriesItsTargetBackWhenItIsOpened`
 - `NotificationTitleAndBodyIdentifyTheUpdate`
 - `RealDeliverySuccessRemainsInStatusWhileTheOsSettingIsReadAgain`

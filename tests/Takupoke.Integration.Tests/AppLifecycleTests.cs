@@ -183,7 +183,7 @@ public sealed partial class AppLifecycleTests
         public async Task Close(AppViewModel model) { _models.Remove(model); await model.DisposeAsync(); }
         public async Task Preferences(bool tray = false) => await new PreferencesStore(Root).SaveAsync(new()
         { SelectedClasses = ["3_IT"], DefaultSchoolYear = "2032", NotifySpecials = true, KeepInTray = tray });
-        public async Task SeedExam(bool accepted)
+        public async Task SeedExam(bool accepted, bool updated = false)
         {
             await Preferences();
             await using var store = new SchoolDataStore(Root, Protector);
@@ -195,8 +195,8 @@ public sealed partial class AppLifecycleTests
             var special = new SpecialAnalysis(MaterialKind.Exam, day.SchoolYear(), [day.Iso()], ["3_IT"], times,
                 [new(day.Iso(), "3_IT", 1, 1, 1, times[1], ["架空科目A"], 1)], Scopes: [new(1,["3_IT"],[day.Iso()])]);
             await store.SaveAnalysisAsync(lease, new(source.Id, MaterialKind.Exam, MaterialCoordinator.ParserVersion(MaterialKind.Exam), digest, source.OriginalName, now, day.SchoolYear(), Special: special));
-            await store.WriteAsync(lease, "notifications", new NotificationBaseline(SpecialDigests: new Dictionary<string, string> { ["exam"] = digest },
-                Pending: new Dictionary<string, PendingNotice> { ["exam"] = new(digest, 1) }));
+            await store.WriteAsync(lease, "notifications", new NotificationBaseline(SpecialDigests: new Dictionary<string, string> { ["exam"] = updated ? new string('a', 64) : digest },
+                Pending: updated ? null : new Dictionary<string, PendingNotice> { ["exam"] = new(digest, 1) }));
             if (accepted) WindowsNotifications.Delivered.Add(("exam", WindowsNotice.Tag(digest)));
         }
         public void Trigger(bool create)
@@ -707,6 +707,100 @@ public sealed partial class AppLifecycleTests
         await fixture.Close(model);
         await using var store = new SchoolDataStore(fixture.Root, fixture.Protector);
         Assert.Empty((await store.ReadAsync<NotificationBaseline>(await store.BeginAsync(), "notifications"))!.Pending!);
+    }
+    [Theory]
+    [InlineData("timer")]
+    [InlineData("settings")]
+    [InlineData("enable")]
+    public async Task RegistrationFailureKeepsExamBaselineAndRecoveryNotifiesOnce(string trigger)
+    {
+        await using var fixture = new Fixture(); await fixture.SeedExam(accepted: false, updated: true);
+        var model = fixture.Create(); var sink = WindowsNotifications.Latest!;
+        sink.FailRegistration();
+        var checks = 0;
+        sink.BeforeAllowed = _ => { checks++; return Task.CompletedTask; };
+        await model.InitializeAsync();
+        if (trigger == "enable") await model.SavePreferencesAsync(p => p with { NotifyChanges = false });
+        Assert.Equal(0, checks);
+        Assert.Equal(0, sink.Shows);
+        await using (var store = new SchoolDataStore(fixture.Root, fixture.Protector))
+        {
+            var baseline = await store.ReadAsync<NotificationBaseline>(await store.BeginAsync(), "notifications");
+            Assert.Equal(new string('a', 64), baseline!.SpecialDigests!["exam"]);
+        }
+        var refreshed = false;
+        model.StatusChanged += () => refreshed |= sink.IsRegistered;
+        if (trigger == "timer") fixture.Dispatcher.Timers.Single().Fire();
+        else if (trigger == "settings") model.TryRegisterNotifications(userRequested: true);
+        else await model.SavePreferencesAsync(p => p with { NotifyChanges = true });
+        await model.NotificationRecovery.WaitAsync(TimeSpan.FromSeconds(10));
+        if (trigger != "enable") Assert.True(refreshed);
+        Assert.Equal(trigger != "timer", sink.UserRequested);
+        Assert.Equal(1, checks);
+        Assert.Equal(1, sink.Shows);
+        await model.SavePreferencesAsync(p => p);
+        Assert.Equal(2, checks);
+        Assert.Equal(1, sink.Shows);
+    }
+    [Fact]
+    public async Task EnablingExamNotificationsRecoversRegistrationWithoutReplayingDisabledUpdates()
+    {
+        await using var fixture = new Fixture(); await fixture.SeedExam(accepted: false, updated: true);
+        var model = fixture.Create(); var sink = WindowsNotifications.Latest!;
+        sink.FailRegistration();
+        var checks = 0;
+        sink.BeforeAllowed = _ => { checks++; return Task.CompletedTask; };
+        await model.InitializeAsync();
+        await model.SavePreferencesAsync(p => p with { NotifySpecials = false });
+        Assert.False(sink.IsRegistered);
+        Assert.Equal(0, checks);
+        Assert.Equal(0, sink.Shows);
+        await using (var store = new SchoolDataStore(fixture.Root, fixture.Protector))
+        {
+            var baseline = await store.ReadAsync<NotificationBaseline>(await store.BeginAsync(), "notifications");
+            Assert.Equal(model.Materials[MaterialKind.Exam].Analysis!.SourceDigest, baseline!.SpecialDigests!["exam"]);
+        }
+        await model.SavePreferencesAsync(p => p with { NotifySpecials = true });
+        await model.NotificationRecovery.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(sink.IsRegistered);
+        Assert.True(sink.UserRequested);
+        Assert.Equal(1, checks);
+        Assert.Equal(0, sink.Shows);
+        await model.SavePreferencesAsync(p => p);
+        Assert.Equal(2, checks);
+        Assert.Equal(0, sink.Shows);
+    }
+    [Fact]
+    public async Task RemovingExamDuringRegistrationFailureDropsBaselineAndPendingNotice()
+    {
+        await using var fixture = new Fixture(); await fixture.SeedExam(accepted: false);
+        var model = fixture.Create(); var sink = WindowsNotifications.Latest!;
+        sink.FailRegistration();
+        await model.InitializeAsync();
+        await using var store = new SchoolDataStore(fixture.Root, fixture.Protector);
+        var lease = await store.BeginAsync();
+        var before = await store.ReadAsync<NotificationBaseline>(lease, "notifications");
+        Assert.True(before!.SpecialDigests!.ContainsKey("exam"));
+        Assert.True(before.Pending!.ContainsKey("exam"));
+
+        await model.RemoveMaterialAsync(MaterialKind.Exam);
+        Assert.True(sink.RegistrationPending);
+        Assert.Null(model.Materials[MaterialKind.Exam].Source);
+        var after = await store.ReadAsync<NotificationBaseline>(lease, "notifications");
+        Assert.False(after!.SpecialDigests!.ContainsKey("exam"));
+        Assert.False(after.Pending!.ContainsKey("exam"));
+        Assert.Equal(0, sink.Shows);
+    }
+    [Fact]
+    public async Task ClosingWithRegistrationPendingStopsRetries()
+    {
+        await using var fixture = new Fixture();
+        var model = fixture.Create(); var sink = WindowsNotifications.Latest!;
+        sink.FailRegistration();
+        await model.InitializeAsync();
+        await fixture.Close(model);
+        model.TryRegisterNotifications(userRequested: true);
+        Assert.Null(sink.UserRequested);
     }
     [Fact]
     public async Task AcceptedNoticeWithFailedPendingSaveIsAcknowledgedOnRestartWithoutResending()

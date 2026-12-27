@@ -43,7 +43,27 @@ public sealed partial class MainWindow
                 menu.Items.Add(Identified(new MenuFlyoutItem { Text = Tr("開く科目を選択"), IsEnabled = false }, "syllabus-choices"));
                 foreach (var choice in choices.Items)
                 { var item = new MenuFlyoutItem { Text = choice.Label }; AutomationProperties.SetName(item, choice.Label); item.Click += async (_, _) => await Open(choice.Url); menu.Items.Add(item); }
-                OpenButton(Tr("シラバスを開く"), () => Task.CompletedTask).Flyout = menu;
+                var trigger = OpenButton(Tr("シラバスを開く"), () => Task.CompletedTask);
+                trigger.Flyout = menu;
+                if (_model.OfflineTest)
+                {
+                    void Record(string step)
+                    {
+                        try
+                        {
+                            var path = System.IO.Path.Combine(_model.Root, $"offline-syllabus-{Environment.ProcessId}.txt");
+                            System.IO.File.AppendAllText(path, $"{step} focus={trigger.FocusState}\n");
+                        }
+                        catch (System.IO.IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
+                    trigger.Loaded += (_, _) => Record("loaded");
+                    trigger.GotFocus += (_, _) => Record("focused");
+                    trigger.LostFocus += (_, _) => Record("blurred");
+                    trigger.Click += (_, _) => Record("clicked");
+                    menu.Opened += (_, _) => Record("opened");
+                    menu.Closed += (_, _) => Record("closed");
+                }
                 break;
             case SyllabusDestination.NeedsData missing:
                 Note(_model.DamagedData.Contains(Infrastructure.Api.DataSet.Syllabus) ? Tr("保存したシラバスの科目データを読み込めません。取得し直すと、この授業のシラバスを開けます。")

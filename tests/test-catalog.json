@@ -409,11 +409,13 @@
       "title": "固定iOS参照・独立期待値",
       "environment": "Linux／Windows .NET（WinUI操作はWindows限定）",
       "commands": [
+        "python3 -B tests/test_download.py",
         "dotnet test tests/Takupoke.Core.Tests --configuration Release",
         "dotnet test tests/Takupoke.Integration.Tests --configuration Release"
       ],
       "sources": [
         "scripts/check-ios-parity.py",
+        "scripts/download.py",
         "tests/Takupoke.Core.Tests/fixtures/ios-parity.json",
         "tests/reference/ExportChanges.swift",
         "tests/reference/ExportCountdown.swift",
@@ -433,6 +435,7 @@
         "tests/reference/ExportRecovery.swift"
       ],
       "checks": [
+        "tests/test_download.py",
         "tests/Takupoke.Core.Tests/CountdownTests.cs",
         "tests/Takupoke.Core.Tests/IosParityTests.cs",
         "tests/Takupoke.Integration.Tests/IosPdfParityTests.cs",

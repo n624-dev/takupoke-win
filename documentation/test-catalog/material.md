@@ -1,7 +1,7 @@
 # 原本取得・更新・保存・監視
 
 対応関係・宣言名・実行方法のSHA-256：
-`70f7df3684270642b5f4c677009168819f8a06602907a7d52941622219e13462`
+`340693d58bf989d5a259f8f9b0e1c7dd199bef4a16128b634348ca7fd1279e11`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -99,6 +99,10 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume`
 - `QueuedUnlockUsesTheNewRetentionLeaseAndKeepsTheOriginalFile`
 - `SamePeriodStartupReconcilesPendingWithoutClearingAcceptedOsHistory`
+- `RegistrationFailureKeepsExamBaselineAndRecoveryNotifiesOnce`
+- `EnablingExamNotificationsRecoversRegistrationWithoutReplayingDisabledUpdates`
+- `RemovingExamDuringRegistrationFailureDropsBaselineAndPendingNotice`
+- `ClosingWithRegistrationPendingStopsRetries`
 - `AcceptedNoticeWithFailedPendingSaveIsAcknowledgedOnRestartWithoutResending`
 - `ActualRetentionChangeClearsOsHistoryAndOldPending`
 - `RetentionClearStillRunsWhenTheOldOperationIsCancelledBeforeReload`

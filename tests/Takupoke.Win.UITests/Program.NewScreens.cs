@@ -342,18 +342,68 @@ internal static partial class Program
         }
         SeedChoices().GetAwaiter().GetResult();
         Start(executable); OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson with two syllabus destinations");
-        WaitElement("syllabus-open");
-        foreach (var (parameter, ordinal) in new[] { ("subject_code", 1), ("subject_id", 2) })
+        var path = Path.Combine(root, $"offline-syllabus-{_process!.Id}.txt");
+        string[] TraceLines() => File.Exists(path) && new FileInfo(path).Length <= 4096
+            ? ReadProbe(path).Split('\n').Where(line => System.Text.RegularExpressions.Regex.IsMatch(line,
+                @"^(loaded|focused|blurred|clicked|opened|closed) focus=(Unfocused|Pointer|Keyboard|Programmatic)$")).ToArray()
+            : [];
+        (int Opened, int Closed) Events()
         {
-            Invoke("syllabus-open");
-            WaitElement("syllabus-choices");
-            Require(Shows("開く科目を選択"), "The subject chooser has a short heading");
-            if (parameter == "subject_code") Capture("New-syllabus-choices");
-            Invoke(ByName($"（{ordinal}）{name}（3年、{year}年度、F1）", ControlType.MenuItem));
-            Wait(() => Find("syllabus-open")?.Current.HelpText == $"?school_id=1&department_id=37&{parameter}=F1&year={year}&lang=ja",
-                "The selected syllabus label opens its own destination in offline mode");
+            var lines = TraceLines();
+            return (lines.Count(line => line.StartsWith("opened ", StringComparison.Ordinal)),
+                lines.Count(line => line.StartsWith("closed ", StringComparison.Ordinal)));
         }
-        Invoke(ByName("閉じる"));
+        try
+        {
+            WaitElement("syllabus-open");
+            var close = ByName("閉じる");
+            Wait(() => close.Current.IsEnabled && !close.Current.IsOffscreen, "The lesson details are visible");
+            foreach (var (parameter, ordinal) in new[] { ("subject_code", 1), ("subject_id", 2) })
+            {
+                Console.WriteLine($"Synthetic syllabus choice {ordinal}: waiting for focus");
+                // Initial dialog focus or focus restoration after Closed can still move the focus.
+                var focused = false;
+                Wait(() =>
+                {
+                    var wasFocused = focused;
+                    focused = false;
+                    var button = Find("syllabus-open");
+                    if (button is null || !button.Current.IsEnabled || !button.Current.IsKeyboardFocusable) return false;
+                    if (button.Current.IsOffscreen && button.TryGetCurrentPattern(ScrollItemPattern.Pattern, out var scroll))
+                    {
+                        ((ScrollItemPattern)scroll).ScrollIntoView();
+                        return false;
+                    }
+                    if (!button.Current.HasKeyboardFocus) { button.SetFocus(); return false; }
+                    focused = !button.Current.IsOffscreen;
+                    return wasFocused && focused;
+                }, "The visible syllabus button has keyboard focus");
+                Console.WriteLine($"Synthetic syllabus choice {ordinal}: invoking focused button");
+                Invoke("syllabus-open");
+                Wait(() => Events() == (ordinal, ordinal - 1), "The syllabus flyout opens once");
+                WaitElement("syllabus-choices");
+                Require(Shows("開く科目を選択"), "The subject chooser has a short heading");
+                if (parameter == "subject_code") Capture("New-syllabus-choices");
+                Invoke(ByName($"（{ordinal}）{name}（3年、{year}年度、F1）", ControlType.MenuItem));
+                Wait(() => Find("syllabus-open")?.Current.HelpText == $"?school_id=1&department_id=37&{parameter}=F1&year={year}&lang=ja",
+                    "The selected syllabus label opens its own destination in offline mode");
+                Wait(() => Events() == (ordinal, ordinal), "The syllabus flyout raises Closed after selection");
+                Wait(() => !Visible("syllabus-choices"), "The syllabus heading disappears after selection");
+            }
+            Invoke(ByName("閉じる"));
+        }
+        catch
+        {
+            // CheckNewScreens removes this isolated root before the outer failure handler runs.
+            try
+            {
+                var lines = TraceLines();
+                Console.Error.WriteLine("Synthetic syllabus lifecycle: " + (lines.Length == 0 ? "missing" : string.Join(", ", lines)));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { Console.Error.WriteLine("Synthetic syllabus lifecycle unavailable"); }
+            throw;
+        }
     }
 
     private static void CheckStatusDetails()

@@ -42,6 +42,64 @@ public sealed class NotificationCoordinatorTests : IAsyncLifetime
     public Task InitializeAsync() => Task.CompletedTask;
     public Task DisposeAsync() { _protector.Dispose(); if (Directory.Exists(_root)) Directory.Delete(_root, true); return Task.CompletedTask; }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdatesWhileUnregisteredAreAnnouncedOnlyForKindsThatStayedEnabled(bool keepChanges)
+    {
+        await using var store = new SchoolDataStore(_root, _protector);
+        var sink = new Sink();
+        var coordinator = new NotificationCoordinator(store, sink);
+        var files = new Dictionary<MaterialKind, string>
+        {
+            [MaterialKind.Changes] = "old", [MaterialKind.Exam] = "old", [MaterialKind.ExamReturn] = "old"
+        };
+        await coordinator.CheckAsync(Changes("架空A"), files, Preferences, Today);
+        var disabled = Preferences with { NotifyChanges = keepChanges, NotifySpecials = !keepChanges };
+        await coordinator.CheckAsync(Changes("架空A"), files, disabled, Today, registered: false);
+        files[MaterialKind.Changes] = files[MaterialKind.Exam] = files[MaterialKind.ExamReturn] = "new";
+        var data = Changes("架空B");
+        await coordinator.CheckAsync(data, files, disabled, Today, registered: false);
+        await coordinator.CheckAsync(data, files, Preferences, Today, registered: false);
+        Assert.Empty(sink.Sends);
+
+        await coordinator.CheckAsync(data, files, Preferences, Today);
+        Assert.Equal(keepChanges ? 1 : 2, sink.Delivered.Count);
+        Assert.All(sink.Delivered, item => Assert.Equal(keepChanges, item.Kind == "changes"));
+        files[MaterialKind.Changes] = files[MaterialKind.Exam] = files[MaterialKind.ExamReturn] = "later";
+        await coordinator.CheckAsync(Changes("架空C"), files, Preferences, Today);
+        Assert.Equal(keepChanges ? 4 : 5, sink.Attempts);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DisablingNotificationsDuringRegistrationFailureDropsOnlyDisabledPendingKinds(bool keepChanges)
+    {
+        await using var store = new SchoolDataStore(_root, _protector);
+        var sink = new Sink { Accept = false };
+        var coordinator = new NotificationCoordinator(store, sink);
+        var files = new Dictionary<MaterialKind, string> { [MaterialKind.Exam] = "old", [MaterialKind.ExamReturn] = "old" };
+        await coordinator.CheckAsync(Changes("架空A"), files, Preferences, Today);
+        files[MaterialKind.Exam] = files[MaterialKind.ExamReturn] = "new";
+        var data = Changes("架空B");
+        await coordinator.CheckAsync(data, files, Preferences, Today);
+        Assert.Equal(3, sink.Attempts);
+
+        var disabled = Preferences with { NotifyChanges = keepChanges, NotifySpecials = !keepChanges };
+        await coordinator.CheckAsync(data, files, disabled, Today, registered: false);
+        var saved = await store.ReadAsync<NotificationBaseline>(await store.BeginAsync(), "notifications");
+        Assert.Equal(keepChanges, saved!.Pending!.ContainsKey("changes"));
+        Assert.Equal(!keepChanges, saved.Pending.ContainsKey("exam"));
+        Assert.Equal(!keepChanges, saved.Pending.ContainsKey("examReturn"));
+        Assert.Equal(3, sink.Attempts);
+
+        sink.Accept = true;
+        await coordinator.CheckAsync(data, files, Preferences, Today);
+        Assert.Equal(keepChanges ? 1 : 2, sink.Delivered.Count);
+        Assert.All(sink.Delivered, item => Assert.Equal(keepChanges, item.Kind == "changes"));
+    }
+
     [Fact]
     public async Task DifferentWithdrawalsAndReissuedPdfsGetFreshWindowsTags()
     {

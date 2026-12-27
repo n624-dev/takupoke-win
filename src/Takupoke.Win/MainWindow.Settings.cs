@@ -262,11 +262,10 @@ public sealed partial class MainWindow
                 var source = _model.EventsSource(year);
                 var state = _model.EventsChecking(year) || source?.Evidence == EventSourceEvidence.Checking ? Tr("確認中")
                     : source?.UpdateWaiting == true ? Tr("更新待ち") : Tr("取得済み");
-                var lastCheck = Trf($"最終確認：{DisplayDateTime(saved.FetchedAt)}");
                 var row = SettingsRow(Trf($"{year}年度"), () => EventDetails(year), "events-details-" + year, state,
                     icon: "calendar", tone: source?.UpdateWaiting == true ? WarningBrush : null);
                 details.Children.Add(row);
-                details.Children.Add(SettingsDescription(lastCheck));
+                AddEventTimes(details, saved);
                 if (!_model.ChecksEventsAutomatically(year)) details.Children.Add(SettingsDescription(Tr("この年度の自動確認は終了しました。必要なときは手動で更新できます。")));
                 if (source is null) details.Children.Add(SettingsDescription(Tr("元PDFの更新状況は未確認です。")));
                 else

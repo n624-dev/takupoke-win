@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     /// <summary>Progress concerns only the pages that show it; the others keep their controls undisturbed.</summary>
     private void StatusChanged()
     {
-        if ((_page == "links" && _model.FetchingLinks && _model.Links is null) || ShowsStatus || _page is "settings" or "materials" or "events" or "setup" || _page.StartsWith("material.", StringComparison.Ordinal)) Render();
+        if ((_page == "links" && _model.FetchingLinks && _model.Links is null) || ShowsStatus || _page is "settings" or "materials" or "events" or "notifications" or "setup" || _page.StartsWith("material.", StringComparison.Ordinal)) Render();
     }
 
     /// <summary>Reads the service information every three minutes while a status page is on screen.</summary>
@@ -223,7 +223,11 @@ public sealed partial class MainWindow
         if (source is { UpdateWaiting: true } or { ComparisonEnded: true }) current.Children.Add(EventsSourceLink(source));
         Add(Card(current));
         if (_model.EventRecords.TryGetValue(year, out var saved))
-            Add(Card(Panel(SettingsSectionTitle(Tr("日時")), DataField(Tr("行事データの更新確認"), DisplayDateTime(saved.FetchedAt)))));
+        {
+            var times = Panel(SettingsSectionTitle(Tr("日時")));
+            AddEventTimes(times, saved);
+            Add(Card(times));
+        }
         var evidence = Panel(SettingsSectionTitle(Tr("照合結果")));
         if (source is not null)
         {

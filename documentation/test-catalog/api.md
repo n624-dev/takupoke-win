@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`770210c969418417cd9a5cd612277bb9d640787b424b6ee74c2b6eb83314d818`
+`8823b20d4ffea9a68d6c2c4663794a9e233dea2e2f7874074ec11d543c07acdd`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -29,6 +29,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ChangedDuringDownloadDoesNotProduceNewPayload`
 - `ValidLinksAreDecodedOnlyAfterHeadersAndContentTypeMatch`
 - `MatchingWeakEventsEtagReusesSavedPayload`
+- `EventChecksPreserveKnownAndUnknownChangeDatesUntilTheVersionChanges`
 - `EventsFirstDownloadThenRepeatedWeakEtagChecksReachTheServer`
 - `SavedEventsWithoutIdsAreReplacedOnlyByACompleteIdentifiedResponse`
 - `WeakEventsChecksRejectMismatchedValidatorsAndNonempty304Bodies`

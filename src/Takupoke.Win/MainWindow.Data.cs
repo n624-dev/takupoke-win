@@ -15,6 +15,7 @@ public sealed partial class MainWindow
     {
         // These detail/help/setup views belong to Settings, including entry from Home.
         Navigation.SelectedItem = Navigation.MenuItems[3];
+        if (page == "notifications") _model.TryRegisterNotifications(userRequested: true);
         _page = page; Render(); return Task.CompletedTask;
     }
     private void BackToSettings() => Add(IconButton(Tr("設定に戻る"), "back", () => OpenPage("settings"), "back-settings"));
@@ -262,11 +263,16 @@ public sealed partial class MainWindow
         return Dialog(Trf($"{year}年度の学校行事"), content);
     }
 
+    private void AddEventTimes(StackPanel panel, SavedEvents saved)
+    {
+        if (saved.UpdatedAt is { } updated)
+            panel.Children.Add(DataField(Tr("行事データの最終更新"), DisplayDateTime(updated)));
+        panel.Children.Add(DataField(Tr("行事データの更新確認"), DisplayDateTime(saved.FetchedAt)));
+    }
+
     private void AddEventChecks(StackPanel panel, int year, SavedEvents saved, bool includeReceived)
     {
-        // The Windows cache refreshes FetchedAt even on HTTP 304. It records the
-        // successful check, not a separate time of the last content change.
-        panel.Children.Add(DataField(Tr("行事データの更新確認"), DisplayDateTime(saved.FetchedAt)));
+        AddEventTimes(panel, saved);
         var source = _model.EventsSource(year);
         panel.Children.Add(SettingsDescription(source?.Message ?? Tr("元PDFの更新状況は未確認です。")));
         if (source?.LastSuccessAt is { } at) panel.Children.Add(DataField(Tr("元資料の最終確認"), DisplayDateTime(at)));

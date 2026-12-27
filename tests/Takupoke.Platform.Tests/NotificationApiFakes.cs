@@ -21,7 +21,8 @@ namespace Microsoft.Windows.AppNotifications
         public List<AppNotification> Delivered { get; } = [];
         public event Action<AppNotificationManager, AppNotificationActivatedEventArgs>? NotificationInvoked;
         public void Invoke(IDictionary<string, string> arguments) => NotificationInvoked?.Invoke(this, new(arguments));
-        public void Register() { if (RegistrationFails) throw new InvalidOperationException(); Registered = true; }
+        public int Attempts { get; private set; }
+        public void Register() { Attempts++; if (RegistrationFails) throw new InvalidOperationException(); Registered = true; }
         public void Unregister() => Registered = false;
         public void Show(AppNotification notice) { if (ShowFails) throw new InvalidOperationException(); if (Accepts) { notice.Id = (uint)Delivered.Count + 1; Delivered.Add(notice); } }
         public Task<IReadOnlyList<AppNotification>> GetAllAsync() => Task.FromResult<IReadOnlyList<AppNotification>>(Delivered.ToArray());

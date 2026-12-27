@@ -417,8 +417,9 @@ internal static partial class Program
                         Capture(theme + "-status-invalid-year");
                         Invoke("status-events"); Invoke("status-open-events");
                         Enter("events-school-year", "");
+                        Wait(() => Shows("行事データの最終更新") && Shows("行事データの更新確認"), "The year shows both event timestamps");
                         Invoke("events-details-" + SchoolDate.InJapan(DateTimeOffset.UtcNow).SchoolYear());
-                        Wait(() => Shows("年度の期間") && Shows("行事データの更新確認"), "The selected year has a period and a check time");
+                        Wait(() => Shows("年度の期間") && Shows("行事データの更新確認") && Shows("行事データの最終更新"), "The selected year has a period and both event timestamps");
                         Capture(theme + "-events-detail"); Invoke(ByName("閉じる"));
                     }
                 }
@@ -535,7 +536,7 @@ internal static partial class Program
         var today = SchoolDate.InJapan(now);
         await store.SaveAnalysisAsync(lease, new(source.Id, source.Kind, XlsxChangeReader.Version, source.Digest, source.OriginalName, now, lease.Period.SchoolYear, Changes: [new(monday.Iso(), "3_IT", "1~2", "", "架空の実習科目（長い名称の折り返し確認）", "架空の担当教員", "架空の実習室", "補講", "完全に架空の授業変更", "架空の授業変更")]));
         var events = SchoolEvents(today, lease.Period.SchoolYear, [new(monday.Iso(), monday.Iso(), "架空の行事メモ", "行事メモ")]);
-        await new PublicEventsStore(root).SaveAsync(new(now, events, "\"fake-api-etag\""));
+        await new PublicEventsStore(root).SaveAsync(new(now, events, "\"fake-api-etag\"", UpdatedAt: now.AddDays(-1)));
         await new PreferencesStore(root).SaveAsync(new() { SelectedClasses = ["3_IT"], ChangeRange = ChangeRange.Week, MainColor = "default", SetupCompleted = true });
     }
 
