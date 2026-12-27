@@ -1,7 +1,7 @@
 # カウントダウン・起点日・通知予約
 
 対応関係・宣言名・実行方法のSHA-256：
-`5887154e2309b6c7ed6a2932c3f14f6ee3015bcce893f00f38f83b8a7be86c23`
+`49a0533adb878dddb251f3bbce041ffd8d02e8384c91c2277c71adf04814817d`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -43,6 +43,9 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ProgressOriginBelongsToOneExamAndClassOriginsStayInTheEncryptedStore`
 - `UnreadableSettingsKeepTheOriginalAndNoticesUntilTheUserDecides`
 - `NoticeLinksOpenTheirItemAndNeverReachAuthentication`
+- `ParserUpgradeKeepsReservationsUntilTheLocalExamCopyIsTried`
+- `StaleEditorsCannotRestoreDeletedItemsOrOverwriteNewSettings`
+- `FailedSettingsCommitLeavesTheOldPrivateOriginAcrossRestart`
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.FollowUps.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.FollowUps.cs)
 
@@ -52,3 +55,4 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `OnlyTheSelectedDataIsDownloaded`
 - `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
 - `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`
+- `IndividualStopCancelsItsRetryAndAReplacementIsNotReadTwice`

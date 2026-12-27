@@ -23,13 +23,24 @@ internal static partial class Program
             var today = SchoolDate.InJapan(DateTimeOffset.UtcNow);
             if (today.SchoolWeekday() > 5)
                 new PublicEventsStore(root).SaveAsync(new(DateTimeOffset.UtcNow, SchoolEvents(today, today.SchoolYear(), []), "\"fake-events\"")).GetAwaiter().GetResult();
-            new PreferencesStore(root).SaveAsync(new() { SelectedClasses = ["3_IT"], SetupCompleted = true }).GetAwaiter().GetResult();
+            var preferences = new PreferencesStore(root);
+            var defaults = new UserPreferences { SelectedClasses = ["3_IT"], SetupCompleted = true };
+            preferences.SaveAsync(defaults with { ChangeClasses = Enumerable.Range(1, 30).Select(i => $"架空{i}").ToArray() }).GetAwaiter().GetResult();
+            Start(executable); OpenLessonWeek(); Invoke("timetable-change-classes");
+            Wait(() => Shows("30クラス選択中（上限30クラス）") && Find("class-3_IT")?.Current.IsEnabled == false
+                && Find("class-架空1")?.Current.Name.Contains("保存済み・現在の資料に該当なし", StringComparison.Ordinal) == true, "Saved classes at the limit remain identifiable");
+            Capture("New-change-class-limit");
+            Toggle("class-架空1");
+            Wait(() => Shows("29クラス選択中（上限30クラス）") && Find("class-3_IT")?.Current.IsEnabled == true, "Clearing one class makes room for another");
+            Invoke(ByName("キャンセル")); Stop();
+            preferences.SaveAsync(defaults).GetAwaiter().GetResult();
             Start(executable);
             CheckDisplayOrder();
             CheckCountdown(executable);
             CheckNavigationDuringWrites(root);
             CheckPersonalCalendar(executable, root);
             CheckSyllabusAndDataSelection();
+            CheckSyllabusChoices(executable, root);
             CheckStatusDetails();
             var monday = EventWeekStart(today);
             CheckWeekEvents(executable, root, today, monday);
@@ -61,7 +72,8 @@ internal static partial class Program
     private static void CheckDisplayOrder()
     {
         Navigate("home"); RequireOrder("Home", "refresh-home", "home-timetable", "lesson-home-");
-        OpenLessonWeek(); RequireOrder("Timetable", "timetable-classes", "timetable-week-picker", "timetable-display-options", "timetable-grid-scroller", "timetable-change-list");
+        Require(WaitElement("page-home").Current.Name == "たくポケ" && Shows("架空科目甲（正式名称）"), "Home shows the app title and full subject");
+        OpenLessonWeek(); RequireOrder("Timetable", "timetable-classes", "timetable-week-range", "timetable-week-picker", "timetable-layer-changes", "timetable-display-options", "timetable-grid-scroller", "timetable-change-list");
         Navigate("settings"); Capture("New-settings");
         RequireOrder("Settings", "settings-status", "settings-materials", "settings-events", "settings-account", "settings-class", "settings-countdown", "settings-personal",
             "syllabus-department", "use-pdf-recovery", "settings-notifications", "main-color", "link-opening-mode", "settings-setup", "settings-help", "settings-about");
@@ -126,14 +138,50 @@ internal static partial class Program
         Enter("countdown-name", name);
         Wait(() => WaitElement("countdown-save").Current.IsEnabled, "naming the countdown allows saving");
         Capture("New-countdown-edit");
+        Toggle("countdown-notifications");
+        Wait(() => Find("countdown-reminder-days-0") is not null && Shows("通知する日") && Shows("日前"), "The reminder shows the day unit");
+        if (WaitElement("countdown-reminder-days-0").TryGetCurrentPattern(ScrollItemPattern.Pattern, out var reminderScroll))
+            ((ScrollItemPattern)reminderScroll).ScrollIntoView();
+        Capture("New-countdown-reminder");
+        Toggle("countdown-notifications");
+        Wait(() => Find("countdown-reminder-days-0") is null, "Turning notifications off restores the draft");
         Invoke("countdown-save");
         Wait(() => Find("page-countdown") is not null && Find("countdown-list-card-0")?.Current.Name.Contains(name, StringComparison.Ordinal) == true, "the saved countdown is listed");
+        RequireOrder("Countdown", "countdown-add-school", "countdown-add-manual", "countdown-list-card-0");
         Capture("New-countdown-list");
         Stop(); Start(executable);
         Wait(() => Find("countdown-home-card-0")?.Current.Name.Contains(name, StringComparison.Ordinal) == true, "Home shows the countdown after a restart");
-        Capture("New-home-countdown"); RequireOrder("Home", "home-timetable", "lesson-home-", "countdown-all");
+        RequireOrder("Home", "home-timetable", "lesson-home-", "countdown-home-card-0", "countdown-all");
+        var page = WaitElement("page-scroller");
+        var scroll = (ScrollPattern)page.GetCurrentPattern(ScrollPattern.Pattern);
+        var previous = System.Windows.Rect.Empty;
+        Wait(() =>
+        {
+            if (Find("countdown-home-card-0") is not { } card) return false;
+            var bounds = card.Current.BoundingRectangle;
+            var view = System.Windows.Rect.Intersect(page.Current.BoundingRectangle, _window!.Current.BoundingRectangle);
+            if (view.IsEmpty || !FooterHidden()) return false;
+            // Leave room for the heading and for the window frame even if UIA clips the row.
+            if (!card.Current.IsOffscreen && !bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0
+                && view.Contains(bounds) && bounds.Bottom <= view.Bottom - 32 && bounds.Top >= view.Top + 64)
+            {
+                if (previous == bounds) return true;
+                previous = bounds;
+                return false;
+            }
+            previous = System.Windows.Rect.Empty;
+            var above = !bounds.IsEmpty && bounds.Height > 0 && bounds.Top < view.Top + 64;
+            var state = scroll.Current;
+            if (state.VerticallyScrollable && (above ? state.VerticalScrollPercent > 0 : state.VerticalScrollPercent < 100))
+                scroll.Scroll(ScrollAmount.NoAmount, above ? ScrollAmount.SmallDecrement : ScrollAmount.SmallIncrement);
+            return false;
+        }, "The home countdown card is fully visible before capture");
+        Capture("New-home-countdown");
         Invoke("countdown-home-card-0");
-        Wait(() => Find("page-countdown-item") is not null, "the countdown's details open from Home"); Capture("New-countdown-item");
+        Wait(() => Find("page-countdown-item") is not null, "the countdown's details open from Home");
+        Require(!Shows("開始日") && !Shows("終了日") && Shows(DateText.Full(SchoolDate.InJapan(DateTimeOffset.UtcNow))),
+            "The one-day plan keeps its date without repeated endpoints.");
+        Capture("New-countdown-item");
         Invoke("countdown-delete"); Confirm();
         Wait(() => Find("page-countdown") is not null && Find("countdown-list-card-0") is null, "deleting removes the countdown");
     }
@@ -203,13 +251,29 @@ internal static partial class Program
         Require(!IsChecked("personal-home"), "Home does not show personal events unless the user wants it.");
         Toggle("personal-home"); Wait(() => Find("personal-home")?.Current.IsEnabled == true && Checked(WaitElement("personal-home")), "Home may show personal events");
         RequireOrder("Personal events", "personal-enabled", "personal-timetable", "personal-calendar-", "personal-exact-style");
+        Require(Shows("オフにすると、読み取った予定をこのPCから削除します。"), "The calendar switch explains local deletion in one sentence.");
         Capture("New-personal");
         Invoke("personal-add-address"); Wait(() => Find("page-personal-add") is not null, "a calendar can be added by address");
         Enter("personal-address", "http://calendar.invalid/fictional.ics"); Invoke("personal-add");
         Wait(() => Find("personal-add")?.Current.IsEnabled == true && Find("page-personal-add") is not null, "an address that is not encrypted is refused on the page");
-        Capture("New-personal-address"); Invoke("back-personal");
+        Capture("New-personal-address");
+        const string feed = "https://calendar.example.invalid/fictional/fictional-calendar.ics";
+        Enter("personal-address", feed);
+        var field = (ValuePattern)WaitElement("personal-name").GetCurrentPattern(ValuePattern.Pattern);
+        field.SetValue(Uri.EscapeDataString(feed));
+        Wait(() => field.Current.Value == "calendar.example.invalid", "the name field hides an encoded address before adding");
+        Invoke("back-personal");
+        InvokeFirst(() => Identified("personal-calendar-"), "the calendar to rename");
+        EnterOnce("personal-name", "  架空の新しい名前  ");
+        Invoke("personal-save-name");
+        Wait(() => ((ValuePattern)WaitElement("personal-name").GetCurrentPattern(ValuePattern.Pattern)).Current.Value == "架空の新しい名前"
+            && !WaitElement("personal-save-name").Current.IsEnabled, "the name field reflects the saved value");
+        Invoke("back-personal");
         OpenLessonWeek();
         Wait(() => Identified("personal-event-box-").Length > 0 && Identified("personal-events-").Length > 0, "the timetable shows timed boxes and the events of the day");
+        Require(!Shows("架空の部屋"), "The timetable omits the location.");
+        Require(WaitElement("timetable-layer-personal").Current.Name.Contains("オン"), "The personal layer is visibly enabled.");
+        Wait(() => AdjacentButtons("timetable-layer-changes", "timetable-layer-personal"), "The two timetable layers sit together");
         Capture("New-timetable-personal");
         var lesson = Read(() => FindLessons("架空科目甲").FirstOrDefault()?.Current.Name, "a lesson of the week");
         Require(lesson.Contains("重なる個人予定、架空の面談", StringComparison.Ordinal), "A lesson names the personal event over it.");
@@ -218,12 +282,13 @@ internal static partial class Program
         Invoke(ByName("閉じる"));
         Stop(); Start(executable);
         var today = SchoolDate.InJapan(DateTimeOffset.UtcNow);
-        Wait(() => Shows("今日の個人予定") && Shows("架空の面談") && Shows("架空の終日予定")
+        Wait(() => Shows("個人予定") && Find("home-personal-heading") is not null && Identified("personal-event-title").Length >= 2 && Shows("架空の面談") && Shows("架空の終日予定")
             && Identified($"lesson-home-{today.Iso()}-3_IT-1-1-normal-").Length == 1,
             "Home shows today's personal events and first-period lesson after a restart");
+        Require(!Shows("架空の部屋"), "Home omits the location even after restart.");
         OpenSetting("personal"); RemovePersonalCalendar(capture: true);
         Require(File.Exists(path), "Removing the calendar keeps the user's own file.");
-        Navigate("home"); Require(!Shows("今日の個人予定"), "A removed calendar leaves no event behind.");
+        Navigate("home"); Require(!Shows("個人予定") && Find("home-personal-heading") is null && Identified("personal-event-title").Length == 0, "A removed calendar leaves no event behind.");
         OpenSetting("personal"); PickFile("personal-add-file", path);
         InvokeFirst(() => Identified("personal-calendar-"), "the re-added calendar");
         DuringWrite(root, () => { Invoke("personal-remove"); Confirm(); }, () => Navigate("home"));
@@ -244,7 +309,7 @@ internal static partial class Program
     private static void CheckSyllabusAndDataSelection()
     {
         OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
-        Wait(() => Find("syllabus-needs-department") is not null, "the lesson's details ask for the syllabus department"); Capture("New-syllabus-department");
+        Wait(() => Find("syllabus-needs-department")?.Current.Name.Contains("時間割・学習", StringComparison.Ordinal) == true, "the lesson's details ask for the syllabus department"); Capture("New-syllabus-department");
         Invoke("syllabus-settings"); Wait(() => Find("page-settings") is not null, "the details lead to the settings");
         Choose("syllabus-department", SyllabusLookup.DepartmentName("37"));
         Navigate("timetable"); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
@@ -263,9 +328,46 @@ internal static partial class Program
         Capture("New-data-selection");
     }
 
+    private static void CheckSyllabusChoices(string executable, string root)
+    {
+        Stop();
+        var year = LessonWeekStart(SchoolDate.InJapan(DateTimeOffset.UtcNow)).SchoolYear();
+        const string name = "架空科目甲（正式名称）";
+        var first = new SyllabusSubject("F1", "subject_code", name, "架空区分", "架空条件", [3], [], year);
+        var data = new SyllabusData(1, 1, [new("37", year, [first, first with { LinkParameter = "subject_id" }])]);
+        async Task SeedChoices()
+        {
+            await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
+            await store.WriteAsync(await store.BeginAsync(), "api.syllabus", new SavedSyllabus(new string('A', 43), DateTimeOffset.UtcNow, data.Validated()));
+        }
+        SeedChoices().GetAwaiter().GetResult();
+        Start(executable); OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson with two syllabus destinations");
+        WaitElement("syllabus-open");
+        foreach (var (parameter, ordinal) in new[] { ("subject_code", 1), ("subject_id", 2) })
+        {
+            Invoke("syllabus-open");
+            WaitElement("syllabus-choices");
+            Require(Shows("開く科目を選択"), "The subject chooser has a short heading");
+            if (parameter == "subject_code") Capture("New-syllabus-choices");
+            Invoke(ByName($"（{ordinal}）{name}（3年、{year}年度、F1）", ControlType.MenuItem));
+            Wait(() => Find("syllabus-open")?.Current.HelpText == $"?school_id=1&department_id=37&{parameter}=F1&year={year}&lang=ja",
+                "The selected syllabus label opens its own destination in offline mode");
+        }
+        Invoke(ByName("閉じる"));
+    }
+
     private static void CheckStatusDetails()
     {
         OpenSetting("status"); Capture("New-status");
+        foreach (var id in new[] { "links", "mappings", "times", "syllabus" })
+        {
+            Invoke("status-" + id); WaitElement("shared-detail-status");
+            Capture("New-status-" + id); Confirm();
+            WaitElement("page-status");
+        }
+        Invoke("status-service-Api"); WaitElement("status-monitor-current");
+        Require(Shows("たくポケAPI"), "Service details identify the service.");
+        Capture("New-status-service"); Invoke("back-status");
         Invoke("status-diagnostics"); Wait(() => Find("page-status-diagnostics") is not null, "the diagnosis opens"); Capture("New-status-diagnostics");
         Invoke("back-status"); Wait(() => Find("page-status") is not null, "the diagnosis leads back to the status");
     }
@@ -377,18 +479,32 @@ internal static partial class Program
         Navigate("settings"); Choose("display-language", UserPreferences.LanguageLabel("en"));
         Wait(() => WaitElement("page-settings").Current.Name == "Settings" && WaitElement("nav-timetable").Current.Name == "Timetable", "the page and the navigation change to English at once");
         Stop(); Start(executable);
-        Wait(() => WaitElement("page-home").Current.Name == "Home", "English stays after a restart"); Capture("English-home");
+        Wait(() => WaitElement("page-home").Current.Name == "Takupoke" && WaitElement("nav-home").Current.Name == "Home", "English stays after a restart"); Capture("English-home");
         Navigate("links"); Capture("English-links");
+        SetSearch("リンク"); Wait(() => Shows("Search Results") && Find("link-fake-second") is not null, "The results heading is in English");
+        Capture("English-link-search"); SetSearch("");
         OpenLessonWeek(monday); Capture("English-timetable");
         Navigate("settings"); Capture("English-settings");
         foreach (var page in new[] { "materials", "events", "account", "countdown", "personal", "notifications", "status", "help", "about" })
-        { OpenSetting(page); Capture("English-" + page); }
+        {
+            OpenSetting(page);
+            if (page == "materials") Wait(() => AdjacentButtons("select-material-Timetable", "material-details-Timetable"), "English file actions sit next to each other");
+            if (page == "personal") Wait(() => Shows("Turning this off deletes imported events from this PC."), "The deletion notice is translated");
+            Capture("English-" + page);
+        }
+        OpenSetting("status"); Invoke("status-service-Api"); WaitElement("status-monitor-current");
+        Require(Shows("Takupoke API"), "Service names follow the current display language.");
+        Capture("English-service");
         OpenSetting("countdown"); Invoke("countdown-add-manual"); Wait(() => Find("page-countdown-edit") is not null, "the English countdown editor opens"); Capture("English-countdown-edit");
         Invoke("countdown-cancel");
         var window = _window!.Current.BoundingRectangle;
         Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)window.Left, (int)window.Top, 680, 680, 0x0044), "The English window can be narrowed.");
-        foreach (var page in new[] { "materials", "notifications", "status" }) { OpenSetting(page); Capture("English-narrow-" + page); }
-        Navigate("timetable"); Capture("English-narrow-timetable");
+        foreach (var page in new[] { "materials", "notifications", "status", "events", "account" }) { OpenSetting(page); Capture("English-narrow-" + page); }
+        Navigate("timetable");
+        Wait(() => AdjacentButtons("timetable-layer-changes", "timetable-layer-personal"), "The English layer buttons stay together at narrow width");
+        Require(WaitElement("timetable-layer-changes").Current.Name is "Changes, On" or "Changes, Off",
+            "The English layer is labeled Changes and announces its state.");
+        Capture("English-narrow-timetable");
         Navigate("settings"); Capture("English-narrow-settings");
         Choose("display-language", UserPreferences.LanguageLabel("ja"));
         Wait(() => WaitElement("page-settings").Current.Name == "設定", "Japanese returns at once");
@@ -401,6 +517,7 @@ internal static partial class Program
         Start(executable);
         void Details() { Navigate("settings"); Invoke("settings-materials"); Invoke("material-details-ExamReturn"); WaitElement("page-material-ExamReturn"); }
         Details();
+        Require(Shows("エラーコード") && !Shows("保存済みの解析結果は保持しています。"), "A first PDF failure shows a code without claiming a saved result.");
         Require(!IsEnabled("recover-pdf-ExamReturn"), "Recovery stays unavailable until the user allows it.");
         Navigate("settings"); Toggle("use-pdf-recovery");
         Details();
@@ -408,10 +525,26 @@ internal static partial class Program
         Invoke("recover-pdf-ExamReturn"); Wait(() => Find("start-pdf-recovery")?.Current.IsEnabled == true, "the recovery page opens");
         Invoke("start-pdf-recovery");
         Wait(() => Find("adopt-pdf-recovery")?.Current.IsEnabled == true && Find("recovery-class") is not null, "the rules read the refused PDF"); Capture("New-recovery-preview");
-        Invoke("adopt-pdf-recovery"); Invoke(ByName("キャンセル"));
+        Require(Shows("年度") && Shows("対象"), "The adoption preview identifies the year and scope.");
+        Require(FooterHidden() && Shows("選択クラスだけでなく、以下の資料全体を採用します。元のPDFと読み取り結果を確認してください。"),
+            "The preview card asks for a source check without a duplicate footer.");
+        Invoke("adopt-pdf-recovery");
+        Wait(() => Shows("採用前に元のPDFと資料全体の内容を確認してください。"), "Adoption still asks for a full document check");
+        Capture("New-recovery-confirm");
+        Invoke(ByName("キャンセル"));
         Wait(() => Find("PrimaryButton") is null && Find("adopt-pdf-recovery")?.Current.IsEnabled == true, "declining keeps the preview unused");
         Invoke("adopt-pdf-recovery"); Confirm();
         Wait(() => Find("recovered-analysis") is not null, "the confirmed result is adopted");
+        Wait(() => Visible("recovery-adopted") && Visible("recovered-analysis"), "The recovery card is in view");
+        Capture("New-recovery-adopted");
+        Require(FooterHidden() && Find("recovery-adopted")?.Current.Name == "復旧結果を採用しました。",
+            "The adopted result appears on the recovery card without a duplicate footer");
+        Invoke("recovered-analysis"); WaitElement("page-analysis-ExamReturn");
+        var lesson = Read(() => Identified("").FirstOrDefault(element => element.Current.ControlType == ControlType.Button &&
+            element.Current.Name.Contains('\n') && element.Current.Name.Contains(" · ")), "a recovered lesson row");
+        Capture("New-recovered-lessons"); Invoke(lesson);
+        Wait(() => Shows("授業詳細") && Shows("日付") && Shows("時限") && Shows("科目"), "The special lesson has separate date, period and subject fields");
+        Capture("New-recovered-detail"); Confirm();
         Stop(); Start(executable); Details();
         Wait(() => Shows("端末内の復旧結果を確認して採用しました。"), "the adopted result is used after a restart");
     }

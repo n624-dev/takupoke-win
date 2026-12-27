@@ -1,7 +1,7 @@
 # シラバス・学科・科目の照合
 
 対応関係・宣言名・実行方法のSHA-256：
-`f043e924db46f6e13f9e3120a8d7e477b4b48bebcbf0b999bde3b87cbb2f380f`
+`bf2f28f0bf2d4854c6ec4d98f6ede8b2e450c4a540d0b4c169db1e3aa34d284d`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -21,3 +21,4 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `LessonsLeadToTheSamePagesAsSwift`
 - `OnlyFilesSwiftAcceptsAreAccepted`
 - `DepartmentsLinksPagesAndGradesMatchSwift`
+- `EqualSubjectCodesUseOrdinalsAndKeepBothDestinations`

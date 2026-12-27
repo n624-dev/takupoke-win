@@ -43,7 +43,7 @@ internal static partial class Program
         Wait(() => !card.Current.IsOffscreen, "The cancellation card is visible");
         var clock = card.FindFirst(TreeScope.Descendants, new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
-            new PropertyCondition(AutomationElement.NameProperty, "08:50～09:35")));
+            new PropertyCondition(AutomationElement.NameProperty, "08:50〜09:35")));
         Require(clock is not null, "A known single cancellation clock is actual card text, including when the shared clock exists");
         Require(!clock!.Current.IsOffscreen && card.Current.BoundingRectangle.Contains(clock.Current.BoundingRectangle),
             "The rendered cancellation clock fits inside the measured card");

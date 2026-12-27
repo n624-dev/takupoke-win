@@ -75,9 +75,21 @@ public sealed class ChangeEditorParityTests
                 Compare(at + "opened", correction["opened"], View(view, view.Edits));
                 Compare(at + "prior", correction["prior"], new JsonObject(view.Conflicts.Order().Select(row => KeyValuePair.Create(row.ToString(), (JsonNode?)new JsonArray(
                     view.Previous.Where(entry => entry.Original == view.Table.Original(row)).Select(entry => view.Table.PriorEdit(entry, row, _year) is { } edit ? Edit(edit) : null).ToArray())))));
-                view = view with { RequiresLayoutConfirmation = false, Conflicts = new HashSet<int>() };
-                var edits = correction["entered"]!["edits"]!.AsObject().ToDictionary(pair => int.Parse(pair.Key), pair => Edit(pair.Value!));
-                var entered = View(view, edits);
+                var draft = new ChangeEditorDraft(view, _year);
+                draft.ConfirmLayout();
+                foreach (var row in draft.Conflicts.ToArray()) draft.KeepRow(row);
+                foreach (var row in draft.EditedRows) draft.Reset(row);
+                foreach (var pair in correction["entered"]!["edits"]!.AsObject())
+                {
+                    var row = int.Parse(pair.Key); var edit = Edit(pair.Value!);
+                    foreach (var (column, value) in edit.Values) draft.SetValue(row, column, value);
+                    if (edit.DeriveWeekday || edit.KeepPrintedWeekday) draft.SetWeekday(row, edit.DeriveWeekday);
+                    if (edit.Excluded) draft.SetExcluded(row, true);
+                }
+                Assert.True(await draft.VerifyAsync(default));
+                view = draft.Reviewed;
+                var edits = draft.Edits;
+                var entered = View(view, edits, draft.Verification);
                 foreach (var key in entered.Select(pair => pair.Key).Except(correction["entered"]!.AsObject().Select(pair => pair.Key)).ToArray()) entered.Remove(key);
                 Compare(at + "entered", correction["entered"], entered);
                 string? saved = null;
@@ -168,9 +180,9 @@ public sealed class ChangeEditorParityTests
             ["id"] = group.Id, ["rows"] = Array(group.Rows), ["printed"] = group.Printed, ["formula"] = group.Formula, ["blank"] = group.BlankField, ["saved"] = group.SavedValue,
             ["carryover"] = group.Carryover is null ? null : group.OffersPriorExclusion
         };
-        private JsonObject View(ChangeWorkbookReview view, IReadOnlyDictionary<int, ChangeRowEdit> edits)
+        private JsonObject View(ChangeWorkbookReview view, IReadOnlyDictionary<int, ChangeRowEdit> edits, ChangeVerification? verified = null)
         {
-            var check = ChangeVerification.Evaluate(view, edits, view.Conflicts, _year);
+            var check = verified ?? ChangeVerification.Evaluate(view, edits, view.Conflicts, _year);
             return new()
             {
                 ["headers"] = Array(view.Table.Headers), ["original"] = Array(view.Layout.Original), ["headerRow"] = view.Layout.HeaderRow, ["width"] = view.Layout.PhysicalWidth,

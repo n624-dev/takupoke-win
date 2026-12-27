@@ -23,7 +23,7 @@ public static class DisplayText
         var candidates = new[] { original, compact }.Concat(shortFull is null ? [] : new[] { shortFull, HalfWidthKana(shortFull) });
         return candidates.FirstOrDefault(fits) ?? (shortFull is null ? original : HalfWidthKana(shortFull));
     }
-    public static string PeriodTime(TimeRange? time) => time is null ? Tr("時刻未確認") : $"{time.Start}\n～\n{time.End}";
+    public static string PeriodTime(TimeRange? time) => time is null ? Tr("時刻未確認") : $"{time.Start}\n{DateText.Range}\n{time.End}";
     public static string CellSubject(string value) => Continuous(value).Replace('・', '•');
     public static string Metadata(string value) => Regex.Replace(Regex.Replace(value, "[()（）]", ""), @"\s{2,}", " ").Trim();
     public static bool IsInternational(string value) => value.Normalize(NormalizationForm.FormKC).Trim().StartsWith('留');

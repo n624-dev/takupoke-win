@@ -10,7 +10,14 @@ public sealed class ChangeEditorDraft
     private readonly HashSet<int> _conflicts;
     private readonly int _schoolYear;
     private ChangeWorkbookReview _view;
-    private int _revision, _verified = -1;
+    private int _revision, _verified = -1, _reload;
+
+    public Func<bool> BeginReload()
+    {
+        var revision = _revision;
+        var request = ++_reload;
+        return () => request == _reload && revision == _revision;
+    }
 
     public ChangeEditorDraft(ChangeWorkbookReview view, int schoolYear)
     { _view = view; _schoolYear = schoolYear; _edits = view.Edits.ToDictionary(); _conflicts = view.Conflicts.ToHashSet(); }

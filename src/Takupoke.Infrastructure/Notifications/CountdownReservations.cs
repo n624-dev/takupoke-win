@@ -43,6 +43,7 @@ public sealed class CountdownReservations(ICountdownScheduler scheduler, TimePro
             var current = scheduler.Scheduled().ToHashSet();
             foreach (var notice in planned)
             {
+                if (holdPrivate && notice.IsPrivate) continue;
                 if (current.Contains(new(notice.Tag, notice.IsPrivate)) || !notice.CanReserve(_clock.GetUtcNow())) continue;
                 try { scheduler.Add(notice); }
                 catch { /* The list read below decides what was reserved. */ }

@@ -1,7 +1,7 @@
 # 個人予定・カレンダーの読み取り・重ね表示
 
 対応関係・宣言名・実行方法のSHA-256：
-`11f7657d2962f4e071252ebd1ea9da141685519976b034b09ab355917ad6262e`
+`9eebf76311015f703fb212f342f07b568ba0390fc0147c43f6c0471d3755f715`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -31,13 +31,31 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `TextIsUnfoldedUnescapedAndCleaned`
 - `DatesAndLengths`
 - `AnUnreadableEventIsCountedAndTheOthersStay`
-- `AnUnreadableRepetitionKeepsOnlyTheCertainStart`
+- `AnUnreadableRepetitionOmitsTheStartAndExtraDates`
 - `TheStartBelongsToTheEventAndDaysCanNameAnExceptionOfATimedEvent`
 - `TheNewestVersionAndMovedEventsReplaceOlderOnes`
+- `AllLinksOnTheRegisteredHostShowOnlyItsName`
+- `AllDayExceptionsAndUntilUseTheParentZone`
+- `CancellationsNeedOnlyTheUidAndOccurrence`
+- `CancellingASeriesSuppressesOnlyOlderOrEqualMoves`
+- `CancelMethodIsScopedToItsCalendarAndMatchesAcrossCalendars`
+- `FutureCancellationCoversRulesExtrasAndMovedOccurrences`
+- `AnUnsupportedRangeEditDoesNotRecreateTheOriginalDates`
+- `RestoringTheFirstCancelledOccurrenceDoesNotRestoreTheSeries`
+- `ExtraPeriodUsesItsOwnEndWhenItOverlapsALaterWeek`
 - `AnEventThatStartedBeforeTheShownDaysStays`
 - `OtherOrCutOffContentIsRejected`
 - `OtherEncodingsAndLargeFilesAreRejected`
+- `LiveLimitAndListedSubsetIgnoreOrderAndCalendarBoundaries`
+- `ListingLimitIsStableForReversedEvents`
 - `TooManyOrEndlessEventsAreReportedAsIncomplete`
+- `SubscriptionIsHiddenBeforeTruncationWithoutChangingParameterizedUid`
+- `JapaneseSubscriptionSpellingsAreHiddenThroughoutTheCalendar`
+- `ChildDocumentsShowOnlyTheRegisteredHost`
+- `ForwardingLinksShowTheirHostForAnyNestedRegisteredPath`
+- `AdjacentMeetingLinksKeepTheirEmailAndJapanesePath`
+- `LongMeetingLinksSurviveInBothFieldsToFourThousandCharacters`
+- `OriginalTitlesAndLocationsOrderEventsBeforeDisplayLimits`
 
 ## [tests/Takupoke.Core.Tests/PersonalEventsTests.cs](../../tests/Takupoke.Core.Tests/PersonalEventsTests.cs)
 
@@ -49,6 +67,17 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 - `DisablingCalendarsPublishesEmptyWeekBeforeDeletingFiles`
 - `PersonalEventsStartOffAndAreStoredEncryptedAcrossRestarts`
+- `EncodedNamesAreFilteredBeforeValidationSaveAndOfflineReload`
+- `ForwardedSubscriptionStaysHiddenAfterOfflineRestart`
+- `MixedJapaneseSubscriptionStaysHiddenAfterOfflineRestart`
+- `SharedAddressIsHiddenBeforeShorteningAndOnLegacyReload`
+- `UnreadableUpdatesKeepTheSavedEventsAndValidators`
+- `EmptyAndCancelledCalendarsReplaceTheSavedEvents`
+- `AValidLocalEventSurvivesUnsupportedRepetitionAndFutureCancellation`
+- `InterruptedSecondWriteDoesNotRegisterOrLeaveContent`
+- `LockedContentIsRetriedAfterRemovalAndPeriodChange`
+- `RestartRetriesDeletionOnlyAfterSettingsAreReadable`
+- `FailedResetStillDeletesContentAndRetriesSettingsOnStartup`
 - `UpdatesAreConditionalAndNotRepeatedTooSoon`
 - `ACalendarThatCannotBeReadIsNotRegistered`
 - `RedirectsStayOnHttpsAndEnd`
@@ -59,3 +88,6 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `PersonalEventsOutliveTheSchoolData`
 - `SettingsThatCannotBeReadAreKeptUntilTheUserResetsThem`
 - `RegistrationIsLimitedAndColorsFollowTheCalendar`
+- `HidingACalendarWhileReadingDiscardsThatRequestEvenAfterShowingItAgain`
+- `CalendarCleanupLeavesUnrelatedNamesAndBackupsAlone`
+- `IncompleteCalendarSettingsDoNotAuthorizeDeletingTheSavedFeed`

@@ -122,12 +122,25 @@ public sealed class SavedDataRecoveryTests : IDisposable
         Assert.Single((await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes"))!.Changes!);
     }
     [Fact]
+    public async Task NullRowInCachedAnalysisIsRebuiltFromTheWorkbook()
+    {
+        await using var store = new SchoolDataStore(_root, _protector);
+        var (coordinator, _) = await Changes(store); var lease = await store.BeginAsync();
+        var saved = (await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes"))!;
+        await store.WriteAsync(lease, "analysis.Changes", saved with { Changes = [null!] });
+        Assert.True((await coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Reanalyzed);
+        Assert.NotNull(Assert.Single((await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes"))!.Changes!));
+    }
+
+    [Fact]
     public async Task UnexpectedParserFailureBelongsToThatFileOnly()
     {
         await using var store = new SchoolDataStore(_root, _protector); var (coordinator, path) = await Changes(store); var lease = await store.BeginAsync();
-        // A saved row without content reaches the comparison with the previous result.
         var saved = (await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes"))!;
-        await store.WriteAsync(lease, "analysis.Changes", saved with { Changes = [null!], SourceDigest = "fictional-previous" });
+        coordinator = new MaterialCoordinator(store, new(new FakeIdentity()))
+        {
+            ResolveChanges = (_, _, _) => throw new InvalidOperationException("fictional parser failure")
+        };
         await File.WriteAllBytesAsync(path, XlsxChangeReaderTests.ContentWorkbook("変更", "架空備考A", edit: sheet =>
         {
             System.Xml.Linq.XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -137,7 +150,7 @@ public sealed class SavedDataRecoveryTests : IDisposable
         Assert.False(result.Parsed); Assert.Contains("解析できませんでした", result.Error);
         var attempt = await store.ReadAsync<MaterialAttempt>(lease, "attempt.Changes");
         Assert.Equal((result.Error, MaterialCoordinator.ParserVersion(MaterialKind.Changes)), (attempt!.Failure, attempt.ParserVersion));
-        Assert.Equal("fictional-previous", (await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes"))!.SourceDigest);
+        Assert.Equal(DataCodec.Encode(saved), DataCodec.Encode(await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes")));
     }
 
     private sealed class Sink : INotificationSink

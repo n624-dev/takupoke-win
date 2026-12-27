@@ -10,18 +10,19 @@ public static partial class XlsxChangeReader
     /// </summary>
     /// <param name="layout">The columns confirmed earlier.</param>
     /// <param name="confirmedDigest">That layout was confirmed for this very file.</param>
+    /// <param name="checkProposal">Old automatic reviews could save the proposed columns without a user decision.</param>
     public static ChangeWorkbookReview ReadEditable(byte[] data, ChangeColumnLayout? layout = null, string? sheet = null, int? headerRow = null,
-        bool confirmedDigest = false, CancellationToken cancellationToken = default) => Guard(() =>
+        bool confirmedDigest = false, CancellationToken cancellationToken = default, bool checkProposal = false) => Guard(() =>
     {
         OpenedSheet opened; var renamed = false;
         try { opened = Open(data, sheet ?? layout?.Sheet, cancellationToken); }
         catch (ChangeParseException error) when (error.Code == ChangeErrorCode.MissingSheet && layout is not null && sheet is null)
         { layout = null; renamed = true; opened = Open(data, null, cancellationToken); }
-        var review = Editable(opened, layout, headerRow, confirmedDigest, cancellationToken);
+        var review = Editable(opened, layout, headerRow, confirmedDigest, checkProposal, cancellationToken);
         return renamed ? review with { RequiresLayoutConfirmation = true } : review;
     });
 
-    private static ChangeWorkbookReview Editable(OpenedSheet opened, ChangeColumnLayout? layout, int? requestedRow, bool confirmedDigest, CancellationToken token)
+    private static ChangeWorkbookReview Editable(OpenedSheet opened, ChangeColumnLayout? layout, int? requestedRow, bool confirmedDigest, bool checkProposal, CancellationToken token)
     {
         var name = opened.Name; var cells = ReadCells(opened, editing: true, token); var rows = cells.Rows;
         if (rows.Count == 0)
@@ -58,8 +59,9 @@ public static partial class XlsxChangeReader
             NumericCells = cells.NumericCells, DateCells = cells.DateCells, FormattedDates = cells.FormattedDates
         };
         var named = original.Select(ChangeNormalizer.Text).Where(text => text.Length > 0).ToArray();
-        var confirm = !reuse && (old is not null || name != SheetName || likely != position || width > original.Length || named.Distinct().Count() != named.Length
-            || named.Count(ChangeEditTable.IsWeekday) > 1 || cells.Issues.ContainsKey(position + 1));
+        var proposalNeedsConfirmation = name != SheetName || likely != position || width > original.Length || named.Distinct().Count() != named.Length
+            || named.Count(ChangeEditTable.IsWeekday) > 1 || cells.Issues.ContainsKey(position + 1);
+        var confirm = !reuse && old is not null || (!reuse || checkProposal) && proposalNeedsConfirmation;
         return new(opened.Names, table, proposed, confirm);
     }
 

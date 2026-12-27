@@ -48,6 +48,7 @@ public sealed class MaterialCoordinatorTests
                 Assert.Equal(2033, failed.ParseAttempt!.SchoolYear);
                 Assert.True(failed.NeedsAttention(MaterialKind.Changes, 2033));
                 Assert.StartsWith("解析失敗", failed.AnalysisStatus(MaterialKind.Changes, 2033));
+                Assert.Equal("解析済み（再解析は失敗）", failed.AnalysisStatus(MaterialKind.Changes, 2032));
                 var result = await coordinator.RefreshAsync(MaterialKind.Changes, 2032);
                 Assert.True(result.Parsed); Assert.Null(result.Error); Assert.False(result.Changed);
                 var restored = await Snapshot(store);
@@ -97,6 +98,7 @@ public sealed class MaterialCoordinatorTests
                 Assert.False(accepted.Analysis!.IsPartial); first = accepted.Analysis.SourceDigest;
                 await Write("全", "架空備考B"); var partial = await Refresh(store);
                 Assert.Equal("一部確認待ち", partial.AnalysisStatus(MaterialKind.Changes, 2032));
+                Assert.Equal("確定済みの時間割変更を使用できます。", partial.Presentation(MaterialKind.Changes, 2032).Detail);
                 Assert.Empty(partial.Analysis!.Changes!); Assert.Single(partial.Analysis.UnresolvedChanges!);
             }
             await using var reopened = new SchoolDataStore(data, protector);

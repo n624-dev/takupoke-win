@@ -2,6 +2,7 @@ using Takupoke.Core;
 using Takupoke.Win.Platform;
 using Takupoke.Infrastructure.Api;
 using Takupoke.Infrastructure.Storage;
+using Takupoke.Infrastructure.Recovery;
 
 namespace Takupoke.Win.ViewModels;
 
@@ -11,6 +12,9 @@ public sealed partial class AppViewModel
     private bool _notificationCheckFailed;
     /// <summary>The last attempt to load the school data failed. The public events may still be shown.</summary>
     private bool _schoolReadFailed;
+    public bool ScheduleReadFailed => _schoolReadFailed;
+    public bool EventReadFailed(int year) => _eventDirectoryFailed || _eventReadFailures.Contains(year);
+    public Task RetryScheduleReadAsync() => RunAsync(token => ReloadAsync(token));
     private bool _publicEventsOnly;
 
     /// <summary>The database of the school data or its key is damaged.</summary>
@@ -114,6 +118,16 @@ public sealed partial class AppViewModel
             catch (SchoolDataStore.InvalidPayloadException) { return (null, true); }
         }
         var source = await Read<SourceRecord>("selection"); var analysis = await Read<MaterialAnalysis>("analysis");
+        if (analysis.Value is { Recovery: not null, Special: not null } saved)
+        {
+            // Keep the original and the adopted data on disk, but never feed
+            // unverified clocks to the timetable, reminders or notifications.
+            try
+            {
+                if (!await Task.Run(() => RecoveryConversion.VerifiedSpecial(saved, token), token)) analysis = (null, true);
+            }
+            catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException)) { analysis = (null, true); }
+        }
         // A lost attempt only loses when it was made: the next check records it again.
         return new(source.Value, analysis.Value, (await Read<MaterialAttempt>("attempt")).Value, (await Read<MaterialAttempt>("acquisition")).Value,
             source.Damaged || analysis.Damaged);

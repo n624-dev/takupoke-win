@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`a5e3f624d1f5a5842508429d880a2714a9886f9c7a8f8ddabf6fdd3a269f0e23`
+`770210c969418417cd9a5cd612277bb9d640787b424b6ee74c2b6eb83314d818`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -37,6 +37,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `MappingAcceptsVerifiedV2ContextWithoutExposingSourceCsv`
 - `ApiTimesRejectUnknownFieldsRatherThanIgnoringThem`
 - `VerifiedPackagePreservesScopedInternationalRuleBesideGenericAlias`
+- `UnknownLengthStopsAtTheFirstExcessByte`
 
 ## [tests/Takupoke.Integration.Tests/EventSourceCheckerTests.cs](../../tests/Takupoke.Integration.Tests/EventSourceCheckerTests.cs)
 
@@ -82,6 +83,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `DataOfANewerVersionIsNotOfferedForAReset`
 - `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`
 - `DamagedResultIsAnalyzedAgainAndADamagedOriginalIsReported`
+- `NullRowInCachedAnalysisIsRebuiltFromTheWorkbook`
 - `UnexpectedParserFailureBelongsToThatFileOnly`
 - `DamagedNotificationBaselineIsRebuiltSilentlyAndNotifiesTheNextChange`
 - `OneFailingKindStaysPendingWithoutStoppingOrRepeatingTheOthers`
@@ -107,3 +109,4 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `OnlyTheSelectedDataIsDownloaded`
 - `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
 - `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`
+- `IndividualStopCancelsItsRetryAndAReplacementIsNotReadTwice`

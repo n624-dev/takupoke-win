@@ -60,7 +60,7 @@ public sealed partial class MainWindow
         var width = PageHost.ActualWidth;
         var horizontal = width is > 0 and < 720 ? 20 : 32;
         PageContent.Padding = new Thickness(horizontal, 24, horizontal, 32);
-        PageContent.MaxWidth = _page == "timetable" ? double.PositiveInfinity : 960;
+        PageContent.MaxWidth = _page is "timetable" or "links" ? double.PositiveInfinity : 960;
     }
 
     private static PathIcon FluentIcon(string name, double size = 20)
@@ -85,6 +85,20 @@ public sealed partial class MainWindow
             Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
             Children = { FluentIcon(icon), text }
         };
+        return button;
+    }
+
+    private Button WrappingIconButton(string label, string icon, Func<Task> action, string? id = null)
+    {
+        var button = Button(label, action, id);
+        var text = Text(label); text.IsTextSelectionEnabled = false;
+        var content = new Grid { ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        content.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        content.Children.Add(FluentIcon(icon));
+        Grid.SetColumn(text, 1);
+        content.Children.Add(text);
+        button.Content = content;
         return button;
     }
 }

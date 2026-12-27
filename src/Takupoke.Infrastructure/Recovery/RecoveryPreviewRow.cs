@@ -10,7 +10,7 @@ public sealed record RecoveryPreviewRow(string Day, int First, int Last, IReadOn
     public static IReadOnlyList<RecoveryPreviewRow> Of(RecoveryDocument document, RecoveryResult result, string className)
     {
         var results = result.Cells.ToDictionary(c => c.CellId);
-        return [.. document.Cells.Where(c => c.Slots[0].ClassName == className).Select(cell =>
+        return [.. document.Cells.Where(c => c.Slots.Any(slot => slot.ClassName == className)).Select(cell =>
         {
             var day = cell.Slots[0].Day; int first = cell.Slots.Min(s => s.Period), last = cell.Slots.Max(s => s.Period);
             var clock = first == last ? document.Times.GetValueOrDefault($"{day}:{first}") : document.SpanTimes.GetValueOrDefault($"{day}:{first}-{last}");

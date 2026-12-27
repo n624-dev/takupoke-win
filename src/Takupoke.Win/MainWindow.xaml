@@ -34,11 +34,21 @@
                 <NavigationViewItem Tag="timetable" AutomationProperties.AutomationId="nav-timetable" />
                 <NavigationViewItem Tag="settings" AutomationProperties.AutomationId="nav-settings" />
             </NavigationView.MenuItems>
-            <ScrollViewer x:Name="PageScroller" AutomationProperties.AutomationId="page-scroller" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
-                <ContentControl x:Name="PageHost" HorizontalContentAlignment="Stretch">
-                    <StackPanel x:Name="PageContent" Padding="32,24,32,32" Spacing="24" MaxWidth="960" />
-                </ContentControl>
-            </ScrollViewer>
+            <Grid x:Name="PageColumns">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ScrollViewer x:Name="PageScroller" AutomationProperties.AutomationId="page-scroller" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+                    <ContentControl x:Name="PageHost" HorizontalContentAlignment="Stretch">
+                        <StackPanel x:Name="PageContent" Padding="32,24,32,32" Spacing="24" MaxWidth="960" />
+                    </ContentControl>
+                </ScrollViewer>
+                <ScrollViewer x:Name="WeekPane" Grid.Column="1" Visibility="Collapsed"
+                              AutomationProperties.AutomationId="timetable-side-pane"
+                              HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto" Padding="20,24,24,32"/>
+            </Grid>
         </NavigationView>
         <Grid x:Name="StatusBar" Grid.Row="2" Padding="24,12" ColumnSpacing="12" Visibility="Collapsed" AutomationProperties.AutomationId="status-bar">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

@@ -4,7 +4,7 @@ namespace Microsoft.Windows.AppNotifications
 {
     public enum AppNotificationSetting { Enabled, DisabledForApplication, DisabledForUser, DisabledByGroupPolicy, Unsupported }
     public sealed class AppNotificationActivatedEventArgs(IDictionary<string, string> arguments) : EventArgs { public IDictionary<string, string> Arguments { get; } = arguments; }
-    public sealed class AppNotification { public uint Id { get; set; } public string Group { get; set; } = ""; public string Tag { get; set; } = ""; public IDictionary<string, string> Arguments { get; init; } = new Dictionary<string, string>(); }
+    public sealed class AppNotification { public string[] Lines { get; init; } = []; public uint Id { get; set; } public string Group { get; set; } = ""; public string Tag { get; set; } = ""; public IDictionary<string, string> Arguments { get; init; } = new Dictionary<string, string>(); }
     public sealed class AppNotificationManager
     {
         public static AppNotificationManager Default { get; private set; } = new();
@@ -33,9 +33,10 @@ namespace Microsoft.Windows.AppNotifications.Builder
 {
     public sealed class AppNotificationBuilder
     {
-        public AppNotificationBuilder AddText(string value) => this;
+        private readonly List<string> _lines = [];
+        public AppNotificationBuilder AddText(string value) { _lines.Add(value); return this; }
         public AppNotificationBuilder AddArgument(string key, string value) { _arguments[key] = value; return this; }
         private readonly Dictionary<string, string> _arguments = [];
-        public Microsoft.Windows.AppNotifications.AppNotification BuildNotification() => new() { Arguments = _arguments };
+        public Microsoft.Windows.AppNotifications.AppNotification BuildNotification() => new() { Arguments = _arguments, Lines = [.. _lines] };
     }
 }

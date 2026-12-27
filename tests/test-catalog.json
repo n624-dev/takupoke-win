@@ -214,7 +214,7 @@
     },
     {
       "id": "notifications",
-      "title": "通知・差分・実配信",
+      "title": "通知の件名と本文・差分・実配信",
       "environment": "Linux／Windows .NET（WinUI操作はWindows限定）",
       "commands": [
         "dotnet test tests/Takupoke.Core.Tests --configuration Release",
@@ -351,6 +351,7 @@
         "src/Takupoke.Infrastructure/Parsing/BoundedXml.cs",
         "src/Takupoke.Infrastructure/Parsing/BoundedZip.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfLayout.cs",
+        "src/Takupoke.Infrastructure/Parsing/PdfTimetableGrid.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfPathEngine.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfPigLayoutReader.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Special.cs",
@@ -358,6 +359,7 @@
         "src/Takupoke.Infrastructure/Parsing/PdfTextEngine.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfUnicodeMap.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.cs",
+        "src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.Dots.cs",
         "tests/shared/FictionalTimetablePdf.cs",
         "tests/Takupoke.Integration.Tests/fixtures/fictional-noto.json",
         "tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json",
@@ -365,6 +367,7 @@
       ],
       "checks": [
         "tests/Takupoke.Integration.Tests/PdfParsingTests.cs",
+        "tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs",
         "tests/Takupoke.Integration.Tests/PdfVisibilityTests.cs"
       ]
     },
@@ -378,6 +381,7 @@
       ],
       "sources": [
         "src/Takupoke.Infrastructure/Materials/MaterialCoordinator.Recovery.cs",
+        "tests/Takupoke.Integration.Tests/fixtures/fictional-recovery-v2.json",
         "src/Takupoke.Infrastructure/Recovery/RecoveryConversion.cs",
         "src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Cells.cs",
         "src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Clocks.cs",
@@ -396,6 +400,7 @@
       "checks": [
         "tests/Takupoke.Integration.Tests/AppLifecycleTests.PdfRecovery.cs",
         "tests/Takupoke.Integration.Tests/RecoveryAdoptionTests.cs",
+        "tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs",
         "tests/Takupoke.Integration.Tests/RecoveryParityTests.cs"
       ]
     },
@@ -439,7 +444,7 @@
     },
     {
       "id": "app-ui",
-      "title": "WinUI画面・行選択・表示領域・実操作・再起動",
+      "title": "WinUIの表示と操作・リンクの列とTab順・設定とステータス・使い方とアプリ情報・ファイルとPDFの復旧・時間割の右ペインと変更のプレビュー・行選択・再起動",
       "environment": "Windows WinUI x64。Linuxクロスビルドは操作成功に数えない",
       "commands": [
         "./tests/Takupoke.Win.UITests/startup-smoke.ps1"
@@ -465,6 +470,7 @@
         "src/Takupoke.Win/MainWindow.PublicStatus.cs",
         "src/Takupoke.Win/MainWindow.Settings.cs",
         "src/Takupoke.Win/MainWindow.Timetable.cs",
+        "src/Takupoke.Win/MainWindow.WeekPane.cs",
         "src/Takupoke.Win/MainWindow.xaml",
         "src/Takupoke.Win/MainWindow.xaml.cs",
         "src/Takupoke.Win/Platform/BrowserAuthenticator.cs",
@@ -481,13 +487,14 @@
         "tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs",
         "tests/Takupoke.Win.UITests/Program.Controls.cs",
         "tests/Takupoke.Win.UITests/Program.Fixture.cs",
+        "tests/Takupoke.Win.UITests/Program.WeekPointer.cs",
         "tests/Takupoke.Win.UITests/Program.cs",
-        "tests/Takupoke.Win.UITests/ScreenReview.cs",
         "tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj",
         "tests/Takupoke.Win.UITests/startup-smoke.ps1",
         "src/Takupoke.Win/MainWindow.Recovery.cs"
       ],
       "checks": [
+        "tests/Takupoke.Win.UITests/ScreenReview.cs",
         "tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs",
         "tests/Takupoke.Win.UITests/Program.AuthenticationChecks.cs",
         "tests/Takupoke.Win.UITests/Program.ChangeRows.cs",

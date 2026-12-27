@@ -7,12 +7,13 @@ namespace Takupoke.Win.ViewModels;
 public sealed partial class AppViewModel
 {
     private ScheduleNotice? _requestedNotice;
+    public DateOnly? NoticeDay { get; private set; }
     /// <summary>Why the opened notice does not show what it announced, until the user moves to another week.</summary>
     public string? NoticeMessage { get => Shown(field); private set; }
     public event Action? NotificationActivated;
 
     private string MappingRevision => MappingRecord?.ArchiveSha256 ?? "no-mapping";
-    private void ForgetNotice() { _requestedNotice = null; NoticeMessage = null; }
+    private void ForgetNotice() { _requestedNotice = null; NoticeDay = null; NoticeMessage = null; }
     public void OpenTodayWeek() { ForgetNotice(); NavigationAnchor = Today; WeekStart = Today.Monday(); }
     /// <summary>A move by the user, which also ends a notice still waiting for its data.</summary>
     public void OpenWeek(DateOnly start) { ForgetNotice(); WeekStart = start; }
@@ -42,7 +43,7 @@ public sealed partial class AppViewModel
         var bounds = Engine.ReachableWeeks(Today, Preferences.SelectedClasses);
         if (target is { } day && day.Monday() >= bounds.Lower && day.Monday() <= bounds.Upper)
         {
-            WeekStart = day.Monday();
+            WeekStart = day.Monday(); NoticeDay = day;
             NoticeMessage = notice.Edition(document) == NoticeEdition.Same ? null : Key("現在保存している時間割を表示しています。");
         }
         else NoticeMessage = Key("通知の対象を現在の時間割で確認できません。");

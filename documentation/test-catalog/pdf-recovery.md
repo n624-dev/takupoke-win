@@ -1,7 +1,7 @@
 # PDFの復旧・原文検証・採用
 
 対応関係・宣言名・実行方法のSHA-256：
-`437b7334b9c72e5931b03771a05a57c4353ec6ddf2518eca15856ed82ba7334e`
+`ae4668ed476e17c5d40ea530b3d6d6660b3898aa2aa989c789d354297c341848`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -13,6 +13,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## 変更時に確認するソース
 
 - [src/Takupoke.Infrastructure/Materials/MaterialCoordinator.Recovery.cs](../../src/Takupoke.Infrastructure/Materials/MaterialCoordinator.Recovery.cs)
+- [tests/Takupoke.Integration.Tests/fixtures/fictional-recovery-v2.json](../../tests/Takupoke.Integration.Tests/fixtures/fictional-recovery-v2.json)
 - [src/Takupoke.Infrastructure/Recovery/RecoveryConversion.cs](../../src/Takupoke.Infrastructure/Recovery/RecoveryConversion.cs)
 - [src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Cells.cs](../../src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Cells.cs)
 - [src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Clocks.cs](../../src/Takupoke.Infrastructure/Recovery/RecoveryDocumentBuilder.Clocks.cs)
@@ -30,6 +31,9 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.PdfRecovery.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.PdfRecovery.cs)
 
+- `AutomaticRefreshReportsAnUnsavedPdfAndRetriesTheSameReplacement`
+- `PreviousRecoveryMustStillProveItsPrintedClocksOnStartup`
+- `SlowRecoveryCanContinueOrStopBeforeAdoption`
 - `RecoveredPdfIsShownFirstAndUsedOnlyAfterItsAdoption`
 - `RecoveryPreviewEndsWithTheLockOrAnotherFile`
 - `RecoveryOfAnotherHalfYearExplainsTheMismatchInEitherLanguage`
@@ -37,7 +41,11 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## [tests/Takupoke.Integration.Tests/RecoveryAdoptionTests.cs](../../tests/Takupoke.Integration.Tests/RecoveryAdoptionTests.cs)
 
 - `PagesDatedInTheCurrentHalfAreRecoveredAndOthersAreNot`
+- `PublishedRecoveryFingerprintsSurviveDecoding`
+- `InterruptedOrUnsavedMigrationRetriesTheLocalCopyAfterRestart`
+- `RecoveryOnlyUpgradeReadsTheLocalCopyBeforeContactingTheProvider`
 - `AdoptedResultIsUsedAndKeptWhileTheSameFileIsSelected`
+- `EarlierGridRulesRequireFreshConfirmationAfterRestart`
 - `AlteredAdoptionIsNotUsedAgain`
 - `RefusesWithoutConsentOutsideThePeriodOrAfterAnyChange`
 - `ADocumentOfAnotherHalfYearIsNotOffered`
@@ -45,6 +53,53 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `OnlyThePresentFailureOfTheSelectedPdfIsRecoverable`
 - `PreviewShowsEveryCellThatWouldBeAdopted`
 - `PreviewNamesTheDepartmentClassALessonIsSavedTo`
+
+## [tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs](../../tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs)
+
+- `ClassRowsCanMeetAtADoubleRule`
+- `ADayStillUnderExaminationCanReplaceItsKomaHeadings`
+- `CombinedRuledTablesMatchEveryPrintedLesson`
+- `OffsetHeadingEdgesRetainTheWholeUpperLesson`
+- `SharedPartSurvivesShortRowsAndNeighbouringDividers`
+- `LastPeriodHeightDeterminesWhetherTheThirdIsShared`
+- `BottomFrameCannotAppendNotesToTheLastFullWidthLesson`
+- `RecoveryKeepsFirstPeriodUpperPartAndBottomExtension`
+- `SharedRecoveryTextIsClaimedOnceAndShownToBothClasses`
+- `ShortBreaksPreserveExamAndReturnPeriodsInBothReaders`
+- `ExamSpacerMustBeEmptyInBothReaders`
+- `DistantReturnDatesCanShareTheirRowWithAClassHeading`
+- `SegmentedKomaBandStopsBeforeTheSharedLessonDivider`
+- `PartialSingleDayKomaBorderIsNotALesson`
+- `ReturnCannotDropAnUnlabelledLessonBetweenBorders`
+- `ThinStrokeUsesItsPrintedWidthAndStillRejectsCoveringInk`
+- `DenseBottomRulesAreBoundedAndGridLookupsCanBeCancelled`
+- `AdjacentThirdsTakePrecedenceOverADisplacedLine`
+- `RecoveryBindsAMergedLowerPartToBothPeriodsOnly`
+- `TimeAndNotesAboveTheFirstReturnClassAreOutsideTheLessons`
+- `LongClassColumnDoesNotTurnTheFollowingFrameIntoLessons`
+- `RecoveryRefusesReplacementCharactersInPrintedFields`
+- `RecoveryRequiresSolidStrokesInTheActiveGraphicsState`
+- `FilledDotsDivideTwoLessonsInBothReaders`
+- `EightVerticalDotsMustShareOneFill`
+- `AdjacentDottedDividersSurviveButUnderlinesAndShadingDoNot`
+- `ShortBreakInTheSavedPdfSurvivesExtractionAndRecovery`
+- `OffsetHalvesOfABrokenSideStillCloseTheMergedBottom`
+- `RecoveryDoesNotClassifyAnEntireUpperTierAsNotes`
+- `MissingFirstPeriodRuleKeepsTheUpperLessonInBothReaders`
+- `OffsetRulesCannotSilentlyDiscardAnAnnotationShapedLesson`
+- `DayTotalsBelowTheCommonBottomStayOutsideBothTimetables`
+- `MajorityThirdsKeepTheSharedLessonInBothReaders`
+- `ReturnDatesUseThePrintedDayDividers`
+- `PaddedDateHeadingsAgreeInBothReaders`
+- `ReturnNotesDistinguishDecemberFromNumberedOrPaddedFebruary`
+- `ReturnNoteCoversEveryOrdinaryColumn`
+- `ReturnClocksFollowTheFirstPrintedColumnAfterRecovery`
+- `SteppedKomaRulesUseEachPeriodsOwnTop`
+- `WideDayGapsStillBoundADividedReturnClass`
+- `MissingReturnSeparatorIsAllowedOnlyAcrossEmptyCells`
+- `BoxedReturnNoteNeedsItsOwnClassColumnLabel`
+- `SteppedExamHeadingKeepsTheFirstDateInBothReaders`
+- `SpecialCellTextDoesNotAllocateAPageSizedSortPerCell`
 
 ## [tests/Takupoke.Integration.Tests/RecoveryParityTests.cs](../../tests/Takupoke.Integration.Tests/RecoveryParityTests.cs)
 

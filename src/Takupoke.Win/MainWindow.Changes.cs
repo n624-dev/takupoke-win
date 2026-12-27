@@ -22,17 +22,59 @@ public sealed partial class MainWindow
         var warning = Text(ChangeUnresolvedTargets.Message(targets)); warning.Foreground = WarningBrush;
         AutomationProperties.SetAutomationId(warning, id); return warning;
     }
-    private void AddWeekPendingNotice(DateOnly start)
+    private void AddWeekWarnings(DateOnly start)
     {
-        if (!_model.Preferences.IncludesChanges) return;
         var classes = _model.Preferences.SelectedClasses;
-        var days = Enumerable.Range(0, 7).Select(start.AddDays).Select(day => (Day: day, Targets: _model.Engine.PendingTargets(classes, day)))
-            .Where(item => item.Targets.Count > 0).ToArray();
-        if (days.Length == 0) return;
-        var title = Text(Tr("時間割変更の対象は確認待ち"), 16); title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-        Add(Card(Panel(title, PendingWarning(days.SelectMany(item => item.Targets), "week-change-pending-targets"),
-            Text(string.Join(Tr("、"), days.Select(item => Trf($"{DateText.MonthDay(item.Day)}（{ClassNames(classes.Where(cls => item.Targets.Any(target => target.Scope.Includes(cls))))}）")))),
-            IconButton(Tr("時間割変更の資料を確認"), "document", () => OpenPage("material." + MaterialKind.Changes)))));
+        var dates = Enumerable.Range(0, 7).Select(start.AddDays).ToArray();
+        var warnings = Panel();
+        var count = 0;
+        string Days(IEnumerable<DateOnly> days) => string.Join(Tr("、"), days.Select(DateText.MonthDay));
+        void Warn(string message, string? scope = null)
+        {
+            warnings.Children.Add(ScheduleWarning(message)); count++;
+            if (!string.IsNullOrEmpty(scope)) warnings.Children.Add(SettingsDescription(scope));
+        }
+        var kinds = new HashSet<MaterialKind>();
+        foreach (var (kind, message) in ScheduleFailures()) { Warn(message); kinds.Add(kind); }
+        if (_model.ScheduleReadFailed) Warn(Tr("データを読み込めませんでした。"));
+        if (_model.ScheduleReadFailed || _model.Materials.Values.Any(snapshot => snapshot.Damaged))
+            warnings.Children.Add(OperationButton(Tr("再読み込み"), _model.RetryScheduleReadAsync, "week-reload-materials"));
+        var issues = from day in _model.Engine.DisplayedDays(start, classes)
+                     from cls in classes
+                     from issue in _model.Engine.MissingDocuments(day, cls)
+                     group day by (issue.Kind, issue.Message, Class: cls);
+        foreach (var issue in issues)
+        {
+            Warn(issue.Key.Message, ClassSelection.Display(issue.Key.Class) + " · " + Days(issue));
+            kinds.Add(issue.Key.Kind);
+        }
+        var beforeEvents = count;
+        foreach (var year in dates.GroupBy(day => day.SchoolYear()))
+            foreach (var message in _model.ScheduleEventWarnings([year.Key])) Warn(message, Days(year));
+        foreach (var day in dates)
+            if (_model.Engine.Plan(day).WeekdayOverrideWarning is { } message) Warn(message, DateText.MonthDay(day));
+        var missing = dates.Where(day => !_model.SavedEventYears.Contains(day.SchoolYear()) && !_model.EventReadFailed(day.SchoolYear())).ToArray();
+        if (missing.Length > 0) Warn(Tr("学校行事は未取得です。"), Days(missing));
+        if (count > beforeEvents) warnings.Children.Add(SettingsRow(Tr("学校行事を確認"), () => OpenPage("events"), "missing-events", icon: "calendar"));
+        if (dates.Any(day => _model.EventReadFailed(day.SchoolYear())))
+            warnings.Children.Add(OperationButton(Tr("学校行事を再読み込み"), _model.RetryScheduleReadAsync, "week-reload-events"));
+        if (_model.Preferences.IncludesChanges)
+        {
+            if (_model.Data.Changes is null && kinds.Add(MaterialKind.Changes)) Warn(Tr("時間割変更の解析結果がありません。"));
+            var days = dates.Select(day => (Day: day, Targets: _model.Engine.PendingTargets(classes, day)))
+                .Where(item => item.Targets.Count > 0).ToArray();
+            if (days.Length > 0)
+            {
+                count++; kinds.Add(MaterialKind.Changes);
+                warnings.Children.Add(PendingWarning(days.SelectMany(item => item.Targets), "week-change-pending-targets"));
+                warnings.Children.Add(SettingsDescription(string.Join(Tr("、"), days.Select(item => Trf($"{DateText.MonthDay(item.Day)}（{ClassNames(classes.Where(cls => item.Targets.Any(target => target.Scope.Includes(cls))))}）")))));
+            }
+        }
+        if (count == 0) return;
+        foreach (var kind in kinds) warnings.Children.Add(MaterialLink(kind, kind == MaterialKind.Changes ? "missing-changes" : null));
+        if (kinds.Count > 0)
+            warnings.Children.Add(IconButton(Tr("取得・解析の状況を確認"), "document", () => OpenPage("materials"), "schedule-material-warnings"));
+        AddWarningSummary(warnings, Trf($"時間割の警告 {count}件"));
     }
 
     /// <summary>One heading per date; the rows below it do not repeat the date. Returns the number of rows.</summary>
@@ -44,8 +86,8 @@ public sealed partial class MainWindow
         if (pending.Count > 0 && (!_model.Preferences.IncludesChanges || range != ChangeRange.Week || !classes.SetEquals(_model.Preferences.SelectedClasses)))
             list.Children.Add(PendingWarning(pending, "change-list-pending-targets"));
         var rows = _model.Presentation.ChangeRows(_model.Engine.Changes(classes, range, _model.Today, weekStart));
-        if (classes.Count == 0) list.Children.Add(Text(Tr("対象クラスを選んでください。")));
-        else if (rows.Count == 0 && pending.Count == 0 && _model.Data.Changes is not null) list.Children.Add(Text(Tr("この範囲の時間割変更はありません。")));
+        if (classes.Count == 0) list.Children.Add(SettingsDescription(Tr("対象クラスを選んでください。")));
+        else if (rows.Count == 0 && pending.Count == 0 && _model.Data.Changes is not null) list.Children.Add(SettingsDescription(Tr("この範囲の時間割変更はありません。")));
         var index = 0;
         foreach (var day in rows.GroupBy(row => row.Change.ChangeDate).OrderBy(day => day.Key, StringComparer.Ordinal))
         {
@@ -79,7 +121,8 @@ public sealed partial class MainWindow
         var content = Panel([SettingsDescription(place), summary, .. notes.Select(SettingsDescription)]); content.Spacing = 6;
         foreach (var text in content.Children.OfType<TextBlock>()) text.IsTextSelectionEnabled = false;
         var description = string.Join(Tr("、"), new[] { FullDate(change.ChangeDate), place, DisplayText.FullWidthKana(ChangeSummaryPart.Join(row.Parts)) }.Concat(notes));
-        var button = Button(description, () => ChangeDetail(change, row.Group.Skip(1).ToArray(), classes), "timetable-change-" + index);
+        var button = WeekDetailButton(description, new("timetable-change-" + index, description + change.CanonicalText,
+            Tr("時間割変更"), () => ChangeDetails(change, row.Group.Skip(1).ToArray(), classes)));
         AutomationProperties.SetName(button, description);
         var grid = new Grid { ColumnSpacing = 16 };
         grid.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -91,9 +134,11 @@ public sealed partial class MainWindow
     }
 
     private Task ChangeDetail(ScheduleChange change) => ChangeDetail(change, []);
+    private Task ChangeDetail(ScheduleChange change, IReadOnlyList<ScheduleChange> others) =>
+        Dialog(Tr("時間割変更"), ChangeDetails(change, others));
     /// <param name="others">The same workbook row for the other classes shown in one list row or card.</param>
     /// <param name="classes">The classes of the list; the classes of the timetable when it was opened from a card.</param>
-    private async Task ChangeDetail(ScheduleChange change, IReadOnlyList<ScheduleChange> others, IReadOnlyCollection<string>? classes = null)
+    private StackPanel ChangeDetails(ScheduleChange change, IReadOnlyList<ScheduleChange> others, IReadOnlyCollection<string>? classes = null)
     {
         var panel = Panel(ChangeOverview(change));
         if (others.Count > 0)
@@ -124,7 +169,7 @@ public sealed partial class MainWindow
         if (change.RawText.Length > 0) original.Children.Add(Text(change.OriginalForDisplay));
         panel.Children.Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("元の記載"), Content = original, HorizontalAlignment = HorizontalAlignment.Stretch });
         if (RelatedChanges(change, classes ?? _model.Preferences.SelectedClasses) is { } related) panel.Children.Add(related);
-        await Dialog(Tr("時間割変更"), panel);
+        return panel;
     }
 
     private Border ChangeOverview(ScheduleChange change)
@@ -270,11 +315,15 @@ public sealed partial class MainWindow
             var names = _model.Presentation.ChangeNames(other);
             var heading = Text(other.Heading, 16); heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
             section.Children.Add(heading);
-            if (other.RetainedFrom is { } previous) section.Children.Add(SettingsDescription(Trf($"前回結果・参考　{previous.SourceName}・{ChangeTimestamp.Readable(previous.ParsedAt)}")));
-            if (other.DisplayClassName != change.DisplayClassName) section.Children.Add(ScheduleDetailRow(Tr("クラス"), ClassSelection.Display(other.DisplayClassName)));
-            section.Children.Add(ScheduleDetailRow(Tr("時限"), other.DisplayPeriod));
-            if (names.Before.DetailSubject.Length > 0) section.Children.Add(ScheduleDetailRow(Tr("変更前"), DisplayText.FullWidthKana(names.Before.DetailSubject)));
-            if (names.After.DetailSubject.Length > 0) section.Children.Add(ScheduleDetailRow(Tr("変更後"), DisplayText.FullWidthKana(names.After.DetailSubject)));
+            if (other.RetainedFrom is { } previous)
+            {
+                section.Children.Add(SettingsDescription(Tr("前回結果・参考")));
+                section.Children.Add(SettingsDescription(previous.SourceName + Tr("・") + ChangeTimestamp.Readable(previous.ParsedAt)));
+            }
+            if (other.DisplayClassName != change.DisplayClassName) section.Children.Add(SettingsDescription(ClassSelection.Display(other.DisplayClassName)));
+            section.Children.Add(Text(Trf($"時限：{other.DisplayPeriod}")));
+            if (names.Before.DetailSubject.Length > 0) section.Children.Add(Text(Trf($"変更前：{DisplayText.FullWidthKana(names.Before.DetailSubject)}")));
+            if (names.After.DetailSubject.Length > 0) section.Children.Add(Text(Trf($"変更後：{DisplayText.FullWidthKana(names.After.DetailSubject)}")));
             if (other.RawText.Length > 0) section.Children.Add(SettingsDescription(Trf($"元の記載：{other.OriginalForDisplay}")));
         }
         return Card(section);

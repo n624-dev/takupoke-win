@@ -143,6 +143,10 @@ public sealed partial class MainWindow
                         }
                     }
                 }
+                catch when (dialog is not null)
+                {
+                    if (Current()) { ClearPdfPage(); label.Text = Tr("PDFを表示できません"); }
+                }
                 finally { rendering = false; }
             }
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };

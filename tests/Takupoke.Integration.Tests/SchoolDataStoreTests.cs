@@ -120,4 +120,38 @@ public sealed class SchoolDataStoreTests : IAsyncLifetime
     }
     private SourceRecord Source(string id, byte[] bytes) => new(id, MaterialKind.Timetable, Path.Combine(_root, "fake.pdf"), "fake-identity", "架空資料A.pdf",
         NotificationDiff.Digest(bytes), bytes.Length, _clock.Now, _clock.Now, null);
+
+    [Fact]
+    public async Task PeriodChangeRemovesOnlyOwnedFilesAndRejectsTheOldLease()
+    {
+        await using var store = Store();
+        var old = await store.BeginAsync();
+        await store.WriteAsync(old, "fictional", "架空の資料");
+        string[] folders = ["school", "school.initializing", "school-quarantine", "school-data-period-recovery"];
+        foreach (var folder in folders)
+        {
+            Directory.CreateDirectory(Path.Combine(_root, folder));
+            await File.WriteAllTextAsync(Path.Combine(_root, folder, "notes.json"), "架空メモ");
+        }
+        _clock.Now = _clock.Now.AddMinutes(1);
+        var current = await store.BeginAsync();
+        Assert.Null(await store.ReadAsync<string>(current, "fictional"));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.ReadAsync<string>(old, "fictional"));
+        foreach (var folder in folders) Assert.Equal("架空メモ", await File.ReadAllTextAsync(Path.Combine(_root, folder, "notes.json")));
+    }
+
+    [Fact]
+    public async Task MissingFieldsAndNullCollectionItemsAreIsolatedAsDamagedEntries()
+    {
+        await using var store = Store(); var lease = await store.BeginAsync();
+        await store.WriteAsync(lease, "selection.Changes", new { id = "fictional" });
+        await store.WriteAsync(lease, "notifications", new { pending = new { changes = (string?)null } });
+        await store.WriteAsync(lease, "lessons", new { schoolYear = 2032, lessons = new object?[] { null } });
+        await store.WriteAsync(lease, "calendar", new { fetchedAt = _clock.Now, content = (string?)null });
+        await Assert.ThrowsAsync<SchoolDataStore.InvalidPayloadException>(() => store.ReadAsync<SourceRecord>(lease, "selection.Changes"));
+        await Assert.ThrowsAsync<SchoolDataStore.InvalidPayloadException>(() => store.ReadAsync<NotificationBaseline>(lease, "notifications"));
+        await Assert.ThrowsAsync<SchoolDataStore.InvalidPayloadException>(() => store.ReadAsync<TimetableAnalysis>(lease, "lessons"));
+        await Assert.ThrowsAsync<SchoolDataStore.InvalidPayloadException>(() => store.ReadAsync<SavedCalendar>(lease, "calendar"));
+        Assert.Empty(DataCodec.Decode<UserPreferences>("{}"u8.ToArray()).SelectedClasses);
+    }
 }

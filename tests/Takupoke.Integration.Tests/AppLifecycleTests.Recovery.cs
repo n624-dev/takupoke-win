@@ -91,4 +91,45 @@ public sealed partial class AppLifecycleTests
         Directory.Delete(file); File.Move(backup, file); await model.RetryPreferencesAsync();
         Assert.True(model.PreferencesReady); Assert.Equal(["3_IT"], model.Preferences.SelectedClasses);
     }
+
+    [Theory]
+    [InlineData("selectedClasses", "null")]
+    [InlineData("changeClasses", "null")]
+    [InlineData("timetableAnalysisClasses", "[null]")]
+    [InlineData("changeAnalysisClasses", "null")]
+    [InlineData("favoriteIds", "[null]")]
+    [InlineData("hiddenIds", "null")]
+    [InlineData("linkColors", "null")]
+    public async Task NullPreferencesReachRecoveryBeforeTheFirstScreen(string field, string value)
+    {
+        await using var fixture = new Fixture(); await fixture.SeedExam(accepted: true);
+        var file = Path.Combine(fixture.Root, "preferences.json");
+        var json = $$"""{"language":"en","{{field}}":{{value}}}""";
+        await File.WriteAllTextAsync(file, json);
+        Assert.Equal("system", PreferencesStore.SavedLanguage(fixture.Root));
+        var model = fixture.Create(); await model.InitializeAsync();
+        Assert.True(model.PreferencesDamaged); Assert.NotEmpty(model.Data.Specials!);
+        Assert.Equal(json, await File.ReadAllTextAsync(file));
+    }
+
+    [Fact]
+    public async Task MissingAnalysisAndRegistrationListsCannotActAsSuccessfulEmptyResults()
+    {
+        await using var fixture = new Fixture(); await fixture.SeedExam(accepted: true);
+        await using (var store = new SchoolDataStore(fixture.Root, fixture.Protector))
+        {
+            var lease = await store.BeginAsync();
+            var exam = await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Exam");
+            await store.WriteAsync(lease, "analysis.Exam", exam! with { Special = null });
+        }
+        var file = Path.Combine(fixture.Root, "countdown.json");
+        var json = System.Text.Json.JsonSerializer.Serialize(new { version = CountdownLibrary.CurrentVersion, automatic = new { enabled = false } });
+        await File.WriteAllTextAsync(file, json);
+        var model = fixture.Create(); await model.InitializeLocalAsync();
+        Assert.True(model.Materials[MaterialKind.Exam].Damaged);
+        Assert.NotNull(model.Materials[MaterialKind.Exam].Source);
+        Assert.False(model.HasCurrentAnalysis(MaterialKind.Exam));
+        Assert.Equal(CountdownStorageState.Corrupt, model.CountdownStorage);
+        Assert.Equal(json, await File.ReadAllTextAsync(file));
+    }
 }

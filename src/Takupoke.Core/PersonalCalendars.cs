@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Takupoke.Core;
 
@@ -32,11 +33,11 @@ public sealed record PersonalCalendarSettings
     public const int CurrentVersion = 1;
     public const int MaximumCalendars = 10;
     public int Version { get; init; } = CurrentVersion;
-    public bool Enabled { get; init; }
+    [JsonRequired] public bool Enabled { get; init; }
     public bool ShowsInTimetable { get; init; } = true;
     public bool ShowsOnHome { get; init; }
     public PersonalEventExactStyle ExactStyle { get; init; }
-    public IReadOnlyList<PersonalCalendar> Calendars { get; init; } = [];
+    [JsonRequired] public IReadOnlyList<PersonalCalendar> Calendars { get; init; } = [];
     [JsonIgnore] public bool Active => Enabled && Calendars.Any(calendar => calendar.Shown);
     [JsonIgnore] public bool Valid => Version == CurrentVersion && Enum.IsDefined(ExactStyle) && Calendars is { Count: <= MaximumCalendars }
         && Calendars.All(calendar => calendar is { Valid: true }) && Calendars.Select(calendar => calendar.Id).Distinct().Count() == Calendars.Count;
@@ -48,6 +49,71 @@ public sealed record PersonalCalendarSettings
 public static class CalendarAddress
 {
     public const int MaximumLength = 4096;
+    // Keep commas inside a path or query, but split adjacent links.
+    private static readonly Regex Tokens = new("""(?:[^\s<>"\u300c-\u300f\uff08\uff09\u3001\u3002\uff0c\uff01\uff1f,]|,(?!(?:[a-zA-Z]+:)?[a-zA-Z][a-zA-Z0-9+.\-]*(?:://|%3[aA]|%25)))+""");
+    private static readonly Regex Scheme = new(@"[a-zA-Z][a-zA-Z0-9+.\-]*://", RegexOptions.NonBacktracking);
+
+    // Registration still compares complete destinations, independently of display.
+    private static string Canonical(string path, char separator) =>
+        string.Join(separator.ToString(), path.Split(separator).Select(part => Uri.EscapeDataString(Uri.UnescapeDataString(part))));
+    private static string Target(Uri uri)
+    {
+        // Decode within components only. An escaped slash or ampersand does not start a new path segment or parameter.
+        var path = Canonical(uri.AbsolutePath, '/');
+        if (uri.Query.Length == 0) return path;
+        return path + "?" + string.Join("&", uri.Query[1..].Split('&').Select(part => Canonical(part, '=')));
+    }
+
+    private static bool SameHost(Uri left, Uri right) => left.Port == right.Port &&
+        left.IdnHost.Equals(right.IdnHost, StringComparison.OrdinalIgnoreCase);
+
+    public static bool SameDestination(string? left, string? right) =>
+        TryRead(left, out var source, out _) && TryRead(right, out var other, out _) &&
+        SameHost(source, other) && Target(source) == Target(other);
+
+    public static string Hide(string text, string? address)
+    {
+        if (address is null || (!text.Contains("://", StringComparison.Ordinal) && !text.Contains('%'))
+            || !TryRead(address, out var source, out _)) return text;
+        var registered = source.IdnHost.TrimEnd('.');
+        return Tokens.Replace(text, match =>
+        {
+            var original = match.Value;
+            var link = original.TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '\'');
+            var decoded = link;
+            for (var level = 0; level <= 8; level++)
+            {
+                string? outer = null;
+                var prefix = "";
+                foreach (var scheme in Scheme.EnumerateMatches(decoded))
+                {
+                    // Only parse the authority. A long path or Japanese text after it
+                    // must not prevent recognition of the host.
+                    var rest = decoded.AsSpan(scheme.Index + scheme.Length);
+                    var end = rest.IndexOfAny("/?#&\\ \t\r\n".AsSpan());
+                    var authority = end < 0 ? rest : rest[..end];
+                    if (authority.Length > MaximumLength || !Uri.TryCreate("https://" + authority.ToString(), UriKind.Absolute, out var uri)) continue;
+                    var host = uri.IdnHost.TrimEnd('.');
+                    if (outer is null)
+                    {
+                        outer = host;
+                        // An encoded outer URL can precede an already readable inner one.
+                        // Never copy an undecoded URL back as a label.
+                        if (!decoded.AsSpan(0, scheme.Index).Contains('%') && link.StartsWith(decoded[..scheme.Index], StringComparison.Ordinal))
+                            prefix = decoded[..scheme.Index];
+                    }
+                    if (host.Equals(registered, StringComparison.OrdinalIgnoreCase))
+                        return prefix + outer + original[link.Length..];
+                }
+                if (level == 8 || !decoded.Contains('%')) break;
+                var next = Uri.UnescapeDataString(decoded);
+                if (next == decoded) break;
+                decoded = next;
+            }
+            return original;
+        });
+    }
+
     /// <summary>Reads an address as services show it. A webcal address is the same address over HTTPS.</summary>
     public static bool TryRead(string? text, out Uri address, out string error)
     {

@@ -1,7 +1,7 @@
 # 時間割・授業名・時刻・日付
 
 対応関係・宣言名・実行方法のSHA-256：
-`380c5521d8feedf8c093ab1c04efb552591b1d870afabc7b4d2418bca1fb5a3b`
+`f3b5bd0eb9cf7d80f2d588c5ea284c4da9d1b6bcf6452dffcc174df729249519`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -25,12 +25,15 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Core.Tests/ChangeTargetsTests.cs](../../tests/Takupoke.Core.Tests/ChangeTargetsTests.cs)
 
+- `ReinstatedCorrectionCanBeRetainedAgainWhileAnotherRowIsPending`
 - `OnlyThePeriodsStillWaitingForClassesKeepEarlierRows`
 - `NewerEvidenceWinsAndNothingIsKeptAfterEveryTargetIsConfirmed`
 - `ARowTheUserExcludedFromTheSameFileDoesNotComeBack`
 - `AnUnreadablePeriodKeepsTheWholeGradeOfTheDayPending`
 - `PendingDaysAreShownAndReachableOnlyWhileChangesAreIncluded`
 - `AConfirmedChangeWinsOverAnEarlierResultInTheSamePeriod`
+- `PendingRowCannotInheritAnOlderInterpretationOfTheSameFile`
+- `WithdrawalsCompareCellsEvenWhenOriginalTextCollides`
 
 ## [tests/Takupoke.Core.Tests/ClockEvidenceTests.cs](../../tests/Takupoke.Core.Tests/ClockEvidenceTests.cs)
 
@@ -91,3 +94,4 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ReplacedMergedSpecialUsesVerifiedClocksForRemainingFragments`
 - `ConflictingOverridesWarnAndUseRealWeekdayWithoutLosingOtherTags`
 - `LegacyReturnRangeRemainsVerbatimButUnknownColumnDateCannotSupplyPeriodClocks`
+- `EmptySupplementaryDayNeedsBothSourcesAndDiffersFromConfirmedTimeOff`

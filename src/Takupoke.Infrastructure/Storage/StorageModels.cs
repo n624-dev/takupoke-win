@@ -13,11 +13,24 @@ public sealed record MaterialAnalysis(string OriginalId, MaterialKind Kind, int 
     string SourceName, DateTimeOffset ParsedAt, int SchoolYear, TimetableAnalysis? Timetable = null,
     IReadOnlyList<ScheduleChange>? Changes = null, SpecialAnalysis? Special = null,
     DateTimeOffset? SourceModifiedAt = null,
-    IReadOnlyList<ChangeUnresolvedTargets>? UnresolvedChanges = null, IReadOnlyList<RetainedChangeEdition>? RetainedChanges = null)
+    IReadOnlyList<ChangeUnresolvedTargets>? UnresolvedChanges = null, IReadOnlyList<RetainedChangeEdition>? RetainedChanges = null) : IJsonOnDeserialized
 {
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        var complete = Kind switch
+        {
+            MaterialKind.Timetable => Timetable is not null,
+            MaterialKind.Changes => Changes is not null,
+            MaterialKind.Exam or MaterialKind.ExamReturn => Special?.Kind == Kind,
+            _ => false
+        };
+        if (!complete) throw new System.Text.Json.JsonException();
+    }
+
     /// <summary>Which selection the changes came from, and whether the user's corrections were applied to them.</summary>
     public string? SourceIdentity { get; init; }
     public bool Personal { get; init; }
+    public string? CorrectionKey { get; init; }
     /// <summary>The user saved this result in the correction screen, as opposed to a file check.</summary>
     public bool PersonalEdit { get; init; }
     public ChangeNoticeEvidence? NoticeEvidence { get; init; }
@@ -32,7 +45,7 @@ public sealed record MaterialAnalysis(string OriginalId, MaterialKind Kind, int 
         : ChangeRetention.ScheduleRecords(Changes, UnresolvedChanges, RetainedChanges);
 }
 public sealed record MaterialAttempt(DateTimeOffset At, string? Failure, bool Parsing, string? SourceDigest = null,
-    int? SchoolYear = null, ChangeErrorCode? ChangeError = null, int? ParserVersion = null, int? Page = null, PdfFailurePosition? Cell = null);
+    int? SchoolYear = null, ChangeErrorCode? ChangeError = null, int? ParserVersion = null, int? Page = null, PdfFailurePosition? Cell = null, string? CorrectionKey = null);
 public sealed record RetentionMarker(int SchemaVersion, int SchoolYear, int Half);
 public interface IKeyProtector
 {

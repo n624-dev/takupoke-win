@@ -47,6 +47,12 @@ public sealed record ScheduleSlot(IReadOnlyList<NormalLesson> BaseLessons, IRead
 public sealed record DayPlan(IReadOnlyList<SchoolEvent> Events, bool IsNoClass, bool IsSupplementary,
     int? WeekdayOverride, bool ApiNoClass, bool ApiTest, bool ApiTestReturn, IReadOnlyList<string> WeekendEventLabels, bool WeekdayOverrideConflict = false)
 {
+    public string? EmptyLessonMessage(bool changesAvailable, bool eventsAvailable, bool missing, bool pending)
+    {
+        if (!changesAvailable || !eventsAvailable || missing || pending) return null;
+        if (IsSupplementary && !IsNoClass) return Tr("補講の登録はありません。");
+        return WeekdayOverrideConflict || Events.Any(item => item.NeedsReview) ? null : Tr("授業はありません。");
+    }
     public string? WeekdayOverrideWarning => WeekdayOverrideConflict ? Tr("曜日振替を確定できません") : null;
     public IReadOnlyList<string> FullDayLabels => Events.Where(e =>
         (!e.NeedsReview && e.Classification is EventClassification.NoClass or EventClassification.SchoolEventNoClass) || e.Tag == "補講日")
@@ -232,10 +238,21 @@ public sealed partial class TimetableEngine(ScheduleData data, bool includesChan
     private bool HasPendingTargets(DateOnly day, IReadOnlyCollection<string> classes) => includesChanges && data.PendingChanges is { Count: > 0 }
         && PendingTargets(classes, day).Count > 0;
 
+    /// <summary>Keep late unconfirmed periods visible even when they have no lesson card yet.</summary>
+    public int WeekPeriodCount(DateOnly start, IReadOnlyList<string> classes, IEnumerable<DayLayout> layouts)
+    {
+        var ends = layouts.SelectMany(layout => layout.Placements).Select(place => place.Card.Block.EndPeriod);
+        if (includesChanges)
+            ends = ends.Concat(PendingTargets(classes, start, start.AddDays(7))
+                .SelectMany(target => ScheduleChange.ParsePeriods(target.Period) ?? []));
+        return TimetablePeriods.Shown(ends);
+    }
+
     public string? FullDayEventTitle(DateOnly day, IReadOnlyList<string> classes)
     {
         var plan = Plan(day);
-        if ((!plan.IsNoClass && plan.FullDayLabels.Count == 0) || classes.Any(c => Blocks(day, c, classes).Count > 0)) return null;
+        if ((!plan.IsNoClass && plan.FullDayLabels.Count == 0) || HasPendingTargets(day, classes)
+            || classes.Any(c => MissingDocuments(day, c).Count > 0 || Blocks(day, c, classes).Count > 0)) return null;
         return plan.FullDayLabels.Count == 0 ? Tr("授業なし") : string.Join(Tr("・"), plan.FullDayLabels);
     }
 

@@ -58,8 +58,17 @@ class Program
         var next=await PdfPigLayoutReader.Started[1].Task.WaitAsync(TimeSpan.FromSeconds(10));
         Check(read.IsCancellationRequested&&!next.IsCancellationRequested,"Navigation must cancel only the old page");
         host.Model.Lock();await pending;
+        Check(host.DetailsCleared,"Lock must clear both details and the week pane");
         Check(next.IsCancellationRequested&&page.Name==""&&page.Source==null,"Lock must stop the current extraction and clear the page");
         PdfPigLayoutReader.Hold=false;
+
+        Reset();host=new();PdfDocument.Pages=2;
+        pending=host.Pdf();host.Model.Reads[0].SetResult(new byte[]{1});
+        await ContentDialog.Started.Task;page=host.Page!;PdfDocument.FailAt="render";
+        await host.NextPage.ClickAsync();
+        Check(page.Source==null&&page.Name==""&&host.PageLabel.Text=="PDFを表示できません","A failed next page clears the old image and reports a PDF error");
+        Check(host.DialogOpen&&host.OwnsPdf&&ContentDialog.ShowCalls==1,"Page failure must keep the existing modal");
+        ContentDialog.Active?.Hide();await pending;
 
         foreach(var reason in new[]{"epoch","lock"})
         {
@@ -151,8 +160,12 @@ class MainWindow
 {
     private Model _model=new();public Model Model=>_model;private Root RootGrid=new();private ContentDialog? _pdfDialog,_activeDialog;private Image? _pdfImage;
 OWNER_FIELD
+    private object? _selectedDetail = new(), _reboundDetail = new();
+    private ScrollViewer WeekPane = new() { Content = new object() };
+    public bool DetailsCleared => _selectedDetail is null && _reboundDetail is null && WeekPane.Content is null;
     public bool DialogOpen=>_dialogOpen;public bool OwnsPdf=>_pdfDialog!=null&&_pdfImage!=null;
     public Image? Page=>_pdfImage;
+    public TextBlock PageLabel=>((StackPanel)ContentDialog.Active!.Content!).Children.OfType<TextBlock>().Single();
     public Button NextPage=>((StackPanel)ContentDialog.Active!.Content!).Children.OfType<Button>().Single(b=>b.Content as string=="次のページ");
     public MainWindow(){ON_CLEAR}
     private void ClosePrivatePopups(){} private void CloseBrowser(){}

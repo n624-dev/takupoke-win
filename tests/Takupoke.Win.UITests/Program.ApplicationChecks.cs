@@ -28,12 +28,14 @@ internal static partial class Program
         Wait(() => ByName("お気に入りに追加", ControlType.MenuItem) is not null, "The visible link edit button exposes favorite controls");
         Invoke(ByName("お気に入りに追加", ControlType.MenuItem));
         Wait(() => Find("link-fake-study")?.Current.Name.Contains("お気に入り", StringComparison.Ordinal) == true, "Favorite editing persists through the visible menu");
-        Invoke("link-menu-fake-study"); Invoke(ByName("お気に入りから外す", ControlType.MenuItem));
+        Invoke("link-menu-fake-study"); Invoke(ByName("お気に入りを解除", ControlType.MenuItem));
         Wait(() => Find("link-fake-study")?.Current.Name.Contains("お気に入り", StringComparison.Ordinal) == false, "Favorite editing can be undone");
         Wait(() => Find("link-fake-study") is not null && Find("link-fake-second") is not null, "saved links are displayed");
-        Require(Find("link-fake-study")!.Current.BoundingRectangle.Top < Find("link-fake-second")!.Current.BoundingRectangle.Top, "Link order follows the API array rather than sort-order metadata.");
+        var firstLink = WaitElement("link-fake-study").Current.BoundingRectangle;
+        var nextLink = WaitElement("link-fake-second").Current.BoundingRectangle;
+        Require(firstLink.Top < nextLink.Top || (firstLink.Top == nextLink.Top && firstLink.Right < nextLink.Left), "Link order follows the API array rather than sort-order metadata.");
         SetSearch("存在しない架空検索語");
-        Wait(() => Find("link-fake-study") is null, "search excludes nonmatching links");
+        Wait(() => Find("link-fake-study") is null && Shows("検索結果") && Shows("該当するリンクがありません。"), "search excludes nonmatching links");
         SetSearch("かくうがくしゅう");
         Wait(() => Find("link-fake-study") is not null, "kana search finds saved link");
         Require(Find("link-fake-study")!.Current.Name.Contains("架空カテゴリ", StringComparison.Ordinal), "Search results include the source category.");
@@ -47,7 +49,7 @@ internal static partial class Program
         Invoke("back-settings");
         Wait(() => Find("page-settings") is not null, "status returns to settings");
         var preferences = Path.Combine(args[1], "preferences.json");
-        Wait(() => !Visible("status-bar"), "idle footer is hidden");
+        Wait(FooterHidden, "idle footer is hidden");
         var bodyColor = TextColor("page-settings");
         foreach (var color in new[] { "green", "yellow", "orange", "red", "pink", "blue", "default", "purple" })
         {
@@ -56,6 +58,7 @@ internal static partial class Program
         }
         Invoke("settings-materials");
         Wait(() => Find("material-summary-Timetable")?.Current.Name.EndsWith("解析済み", StringComparison.Ordinal) == true, "A current accepted analysis displays the same completed state as iOS");
+        Require(Find("files-summary") is not null && Shows("ファイルの自動確認"), "The files summary and automatic checks are visible.");
         Invoke("back-settings");
         File.Delete(Path.Combine(args[1], "fake-available-original.pdf"));
         CheckAuthentication(args[0], args[1]);
@@ -67,6 +70,11 @@ internal static partial class Program
         Wait(() => Find("refresh-materials")?.Current.IsEnabled == true && Find("automatic-refresh-paused") is null, "Manual refresh resumes checking after authentication cancellation");
         Invoke("suspend-automatic-refresh");
         Wait(() => Find("automatic-refresh-paused") is not null, "Automatic file checking can be suspended while idle");
+        Require(WaitElement("suspend-automatic-refresh").Current.Name == "自動確認を再開", "The paused action offers resume.");
+        Invoke("suspend-automatic-refresh");
+        Wait(() => Find("automatic-refresh-paused") is null && Find("suspend-automatic-refresh")?.Current.Name == "自動確認を一時停止", "Resuming directly restores the pause action");
+        Invoke("suspend-automatic-refresh");
+        WaitElement("automatic-refresh-paused");
         Invoke("refresh-materials");
         Wait(() => Find("refresh-materials")?.Current.IsEnabled == true && Find("automatic-refresh-paused") is null, "Manual refresh resumes automatic checking");
         var schoolYearInput = WaitElement("materials-school-year");
@@ -84,11 +92,14 @@ internal static partial class Program
         Wait(() => Find("page-material-Exam") is not null, "material detail screen");
         Invoke("back-materials"); Invoke("back-settings");
         Invoke("settings-help"); Wait(() => Find("page-help") is not null, "purpose-based help");
-        Invoke(ByName("時間割を見る")); Invoke(ByName("閉じる")); Invoke("back-settings");
+        Invoke(ByName("時間割を見る"));
+        Wait(() => Shows("週の時間割") && Shows("個人予定を重ねる"), "Timetable help includes personal events");
+        Invoke(ByName("閉じる")); Invoke("back-settings");
         Invoke("settings-setup");
         Wait(() => Find("page-setup") is not null, "guided setup");
-        Invoke("setup-next"); Wait(() => Find("setup-events") is not null, "setup material and event step");
-        Invoke("setup-next"); Wait(() => Find("setup-class") is not null, "setup class step");
+        Require(Enum.GetValues<DataSet>().All(kind => IsChecked("select-data-" + kind)), "Setup offers all four datasets");
+        Invoke("setup-next"); Wait(() => Find("setup-events") is not null && Find("setup-onedrive") is not null, "setup material and event step");
+        Invoke("setup-next"); Wait(() => Find("setup-class") is not null && Shows("1年生は追加クラスも選べます。"), "setup class step");
         Invoke("setup-later"); Navigate("settings");
         Invoke("settings-about");
         Wait(() => Find("page-about") is not null, "about contains the legal documents");
@@ -111,6 +122,7 @@ internal static partial class Program
         Wait(() => Find("material-summary-Timetable")?.Current.Name.EndsWith("取得失敗（前回結果あり）", StringComparison.Ordinal) == true, "An unavailable source retains its accepted analysis and shows the same failure state as iOS");
         Invoke("back-settings");
         Invoke("settings-class");
+        WaitElement("class-international");
         var homeroom = WaitElement("class-1_1"); Toggle(homeroom);
         var department = WaitElement("class-1_CN"); Toggle(department);
         Require(Checked(homeroom) && Checked(department), "Year one allows a homeroom and department together.");
@@ -120,9 +132,21 @@ internal static partial class Program
         Wait(() => SavedClass(preferences) == "3_IT", "class preference is persisted");
         OpenLessonWeek();
         Wait(() => _window!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "クラス：3-IT")) is not null, "selected class appears on timetable");
-        Wait(() => !Visible("status-bar") && !Visible("dismiss-status") && !Visible("cancel-operation"),
+        Wait(FooterHidden,
             "The class-save footer disappears before measuring the timetable");
         RevealTimetable();
+        CheckTimetableColumns();
+        var initial = _window!.Current.BoundingRectangle;
+        void SetTableWindowWidth(int width)
+        {
+            Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)initial.Left, (int)initial.Top, width, (int)initial.Height, 0x0044),
+                "Resize the timetable for the column check");
+            Wait(() => Math.Abs(_window.Current.BoundingRectangle.Width - width) < 3, "The timetable window has resized");
+            RevealTimetable();
+        }
+        SetTableWindowWidth((int)initial.Width - 140);
+        CheckTimetableColumns();
+        SetTableWindowWidth((int)initial.Width);
         var pageBounds = VisiblePageBounds();
         var tableBounds = WaitElement("timetable-grid-scroller").Current.BoundingRectangle;
         Require(tableBounds.Width >= pageBounds.Width - 64, "The desktop table uses the available content width.");

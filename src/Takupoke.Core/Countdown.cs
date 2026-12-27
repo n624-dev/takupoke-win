@@ -76,7 +76,7 @@ public sealed record CountdownReminder(int DaysBefore, int Hour, int Minute)
     public static IReadOnlyList<CountdownReminder> Defaults { get; } = [new(7, 20, 0), new(1, 20, 0)];
     [JsonIgnore] public bool Valid => DaysBefore is >= 0 and <= MaximumDaysBefore && Hour is >= 0 and < 24 && Minute is >= 0 and < 60;
     [JsonIgnore] public string Key => FormattableString.Invariant($"{DaysBefore}-{Hour}-{Minute}");
-    [JsonIgnore] public string Label => Trf($"{(DaysBefore == 0 ? Tr("当日") : Trf($"{DaysBefore}日前"))} {Hour}:{Minute:00}（日本時間）");
+    [JsonIgnore] public string Label => Trf($"{(DaysBefore == 0 ? Tr("当日") : Trf($"{DaysBefore}日前"))} {Hour:00}:{Minute:00}（日本時間）");
     public DateTimeOffset? FireAt(DateOnly start) => Valid && start.DayNumber >= DaysBefore
         ? start.AddDays(-DaysBefore).AtJapanTime(Hour, Minute) : null;
 
@@ -159,8 +159,10 @@ public sealed record CountdownLibrary
 {
     public const int CurrentVersion = 1;
     [JsonRequired] public int Version { get; init; } = CurrentVersion;
-    public IReadOnlyList<CountdownRegistration> Registrations { get; init; } = [];
-    public CountdownAutomatic Automatic { get; init; } = new();
+    [JsonRequired] public IReadOnlyList<CountdownRegistration> Registrations { get; init; } = [];
+    // The encrypted origin is committed only when this random identifier is saved with the settings.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? OriginRevision { get; init; }
+    [JsonRequired] public CountdownAutomatic Automatic { get; init; } = new();
     [JsonIgnore] public bool IsConfigured => Registrations.Count > 0 || Automatic.Enabled;
     [JsonIgnore] public bool Valid => Version == CurrentVersion && Automatic is { Valid: true } && Registrations is not null
         && Registrations.All(r => r is { Valid: true } && r.Id != CountdownAutomatic.Identity)

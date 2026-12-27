@@ -10,10 +10,11 @@ namespace Takupoke.Win;
 public sealed partial class MainWindow
 {
     private Guid _countdownItem;
+    private Guid? _failedCountdownDeletion;
     private string? _countdownNoticeTarget;
     private bool _countdownNoticeMissing;
-    private static string CountdownDay(DateOnly day) => DateText.FullWithWeekday(day);
-    private static string CountdownSpan(CountdownRange range) => range.Start == range.End ? CountdownDay(range.Start) : Trf($"{CountdownDay(range.Start)}〜{CountdownDay(range.End)}");
+    private static string CountdownDay(DateOnly day) => DateText.Full(day);
+    private static string CountdownSpan(CountdownRange range) => DateText.Period(range.Start, range.End);
     private static string CountdownSpans(CountdownDates dates) => string.Join(Tr("、"), dates.Ranges.Select(CountdownSpan));
     private static T Identified<T>(T element, string id) where T : FrameworkElement { AutomationProperties.SetAutomationId(element, id); return element; }
     private TextBlock CountdownWarning(string text) { var block = Text(text); block.Foreground = WarningBrush; return block; }
@@ -51,7 +52,13 @@ public sealed partial class MainWindow
             if (progress.State == CountdownProgressState.Value)
             {
                 var label = card.Preferences.DisplayedProgressLabel;
-                if (label.Length > 0) content.Children.Add(SettingsDescription(label));
+                if (label.Length > 0)
+                {
+                    var progressName = SettingsDescription(label);
+                    progressName.MaxLines = 3;
+                    progressName.TextTrimming = TextTrimming.CharacterEllipsis;
+                    content.Children.Add(progressName);
+                }
                 var bar = Identified(new ProgressBar { Minimum = 0, Maximum = 100, Value = progress.Fraction * 100, HorizontalAlignment = HorizontalAlignment.Stretch }, "countdown-progress");
                 AutomationProperties.SetName(bar, label.Length > 0 ? label : CountdownPreferences.DefaultProgressLabel);
                 content.Children.Add(bar);
@@ -84,24 +91,33 @@ public sealed partial class MainWindow
         if (_model.CountdownMessage is { } message) Add(Card(Text(message)));
         if (_model.CountdownStorage is CountdownStorageState.Unavailable or CountdownStorageState.Corrupt)
         {
-            var actions = Panel(IconButton(Tr("読み込みを再試行"), "refresh", _model.RetryCountdownAsync, "countdown-retry"),
-                IconButton(Tr("予約済み通知を取り消す"), "bell", async () =>
+            var actions = Panel(WrappingIconButton(Tr("読み込みを再試行"), "refresh", _model.RetryCountdownAsync, "countdown-retry"),
+                WrappingIconButton(Tr("予約済み通知を取り消す"), "bell-off", async () =>
                 {
                     if (await Dialog(Tr("予約済み通知を取り消しますか？"), Text(Tr("カウントダウンの予約済み通知を取り消します。元のファイルは保持します。")), Tr("通知を取り消す"), Tr("キャンセル")) == ContentDialogResult.Primary)
                         await _model.StopCountdownNoticesAsync();
                 }, "countdown-stop-notices"));
             if (_model.CountdownStorage == CountdownStorageState.Corrupt)
-                actions.Children.Add(Button(Tr("元のファイルを保全して初期化"), async () =>
+            {
+                var reset = Button(Tr("元のファイルを保全して初期化"), async () =>
                 {
                     if (await Dialog(Tr("カウントダウンを初期化しますか？"), Text(Tr("元のファイルをこのPC内に保全し、空の一覧から再開します。予約済みのカウントダウン通知を確認し、確認できた予約を取り消します。")), Tr("初期化"), Tr("キャンセル")) == ContentDialogResult.Primary)
                         await _model.ResetCorruptCountdownAsync();
-                }, "countdown-reset"));
+                }, "countdown-reset");
+                if (!_accessibility.HighContrast)
+                    reset.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(ReadableTextColor(LinkColor("red"), RootGrid.ActualTheme == ElementTheme.Dark));
+                actions.Children.Add(reset);
+            }
             Add(Card(actions)); return;
         }
         if (_model.CountdownLoading) { Add(Card(Text(Tr("カウントダウンを読み込み中⋯")))); return; }
         var automatic = _model.Countdown.Automatic; var cards = _model.CountdownResult.Cards;
         Add(SettingsGroup(SettingsRow(Tr("試験の自動表示"), () => EditCountdown(new(automatic), "countdown"), "countdown-automatic", automatic.Enabled ? automatic.Label : Tr("オフ"), icon: "settings")));
         if (automatic.Enabled && cards.All(card => !card.IsAutomatic)) Add(SettingsDescription(Tr("自動で選んだ試験は、同じ行事の固定登録にまとめています。")));
+        Add(SettingsSectionTitle(Tr("予定を追加")));
+        if (!_model.Countdown.IsConfigured) Add(SettingsDescription(Tr("学校行事を選ぶか、日付を入力して予定を追加できます。")));
+        Add(SettingsGroup(SettingsRow(Tr("学校行事を選ぶ"), () => PickCountdownEvent(null), "countdown-add-school", icon: "calendar"),
+            SettingsRow(Tr("自分で入力"), () => EditCountdown(new(_model.Today), "countdown"), "countdown-add-manual", icon: "document")));
         var index = 0;
         void Section(string title, bool finished)
         {
@@ -109,11 +125,7 @@ public sealed partial class MainWindow
             if (rows.Length == 0) return;
             Add(SettingsSectionTitle(title)); Add(SettingsGroup(rows));
         }
-        Section(Tr("予定"), false); Section(Tr("終了済み"), true);
-        Add(SettingsSectionTitle(Tr("予定を追加")));
-        if (!_model.Countdown.IsConfigured) Add(SettingsDescription(Tr("学校行事を選ぶか、日付を入力して予定を追加できます。")));
-        Add(SettingsGroup(SettingsRow(Tr("学校行事を選ぶ"), () => PickCountdownEvent(null), "countdown-add-school", icon: "calendar"),
-            SettingsRow(Tr("自分で入力"), () => EditCountdown(new(_model.Today), "countdown"), "countdown-add-manual", icon: "document")));
+        Section(Localization.IsEnglish ? Tr("今後の予定") : Tr("予定"), false); Section(Tr("終了済み"), true);
     }
 
     private void BuildCountdownItem()
@@ -122,13 +134,17 @@ public sealed partial class MainWindow
         var card = target is null ? _model.CountdownResult.Cards.FirstOrDefault(c => c.Id == _countdownItem)
             : _model.CountdownResult.NotificationCards.FirstOrDefault(c => c.Opens(_countdownItem, target));
         if (card is null && target is not null && !_model.CountdownLoading) { _countdownNoticeMissing = true; _page = _renderedPage = "countdown"; BuildCountdownList(); return; }
-        TitleText(Tr("予定の詳細"), "page-countdown-item"); Add(IconButton(Tr("カウントダウンに戻る"), "back", OpenCountdownList, "back-countdown"));
+        TitleText(Tr("予定の詳細"), "page-countdown-item"); Add(WrappingIconButton(Tr("カウントダウンに戻る"), "back", OpenCountdownList, "back-countdown"));
         if (card is null) { Add(Card(Text(_model.CountdownLoading ? Tr("カウントダウンを読み込み中⋯") : Tr("この予定は削除または変更されました。")))); return; }
 
         var plan = CountdownContent(card, list: false);
         if (card.Dates is { } dates)
         {
-            plan.Children.Add(DataField(Tr("開始日"), CountdownDay(dates.Start))); plan.Children.Add(DataField(Tr("終了日"), CountdownDay(dates.End)));
+            if (dates.Start != dates.End)
+            {
+                plan.Children.Add(DataField(Tr("開始日"), CountdownDay(dates.Start)));
+                plan.Children.Add(DataField(Tr("終了日"), CountdownDay(dates.End)));
+            }
             if (dates.Ranges.Count > 1) for (var index = 0; index < dates.Ranges.Count; index++) plan.Children.Add(DataField(Trf($"実施区間 {index + 1}"), CountdownSpan(dates.Ranges[index])));
             if (card.Progress(_model.Today).State == CountdownProgressState.Invalid) plan.Children.Add(CountdownWarning(Tr("進捗の起点日は、開始日より前に設定してください。")));
         }
@@ -143,8 +159,7 @@ public sealed partial class MainWindow
             if (card.Dates?.Title != card.Title) source.Children.Add(DataField(Tr("自分用の名称"), card.Title));
             if (_model.EventRecords.TryGetValue(reference.Year, out var saved))
             {
-                source.Children.Add(DataField(Tr("行事データの最終更新"), DisplayDateTime(saved.FetchedAt)));
-                source.Children.Add(SettingsDescription(_model.EventsUpdateWaiting(reference.Year) ? Tr("更新待ち") : _model.EventsSource(reference.Year)?.Message ?? Tr("学校行事は未取得です。")));
+                AddEventChecks(source, reference.Year, saved, includeReceived: false);
             }
         }
         else if (card.IsAutomatic)
@@ -168,7 +183,7 @@ public sealed partial class MainWindow
         Add(SettingsSectionTitle(Tr("表示・通知"))); Add(Card(settings));
 
         if (_model.CountdownMessage is { } message) Add(Card(Text(message)));
-        if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
+        if (_model.EventsUpdateFor(card.Reference?.Year) is { } eventFailure) Add(Card(Text(eventFailure)));
         if (_model.Countdown.Registrations.FirstOrDefault(r => r.Id == card.Id) is { } registration)
         {
             var actions = Panel(Button(Tr("編集"), () => EditCountdown(new(registration), "countdown.item"), "countdown-edit"));
@@ -177,18 +192,21 @@ public sealed partial class MainWindow
                 actions.Children.Add(Button(Tr("学校行事を選び直す"), () => PickCountdownEvent(registration), "countdown-replace"));
                 if (!_model.HasIdentifiedEvents(picked.Year)) actions.Children.Add(OperationButton(Tr("学校行事を取得"), () => _model.FetchEventsAsync(picked.Year), "countdown-fetch"));
             }
+            if (_failedCountdownDeletion == card.Id)
+                actions.Children.Add(Identified(CountdownWarning(Tr("予定を削除できませんでした。前の設定を保持しています。")), "countdown-delete-error"));
             actions.Children.Add(Button(Tr("削除"), async () =>
             {
-                var visit = _pageVersion;
+                var visit = _pageVersion; var opened = _model.Countdown;
                 if (await Dialog(Tr("この予定を削除しますか？"), Text(card.Title), Tr("削除"), Tr("キャンセル")) != ContentDialogResult.Primary) return;
-                var deleted = await _model.DeleteCountdownAsync(card.Id);
+                _failedCountdownDeletion = null;
+                var deleted = await _model.DeleteCountdownAsync(card.Id, opened);
                 if (visit != _pageVersion || _page != "countdown.item" || _countdownItem != card.Id || _countdownNoticeTarget != target)
                 {
                     if (!deleted) _model.ReportWriteFailure(Tr("予定を削除できませんでした"));
                     return;
                 }
                 if (deleted) await OpenCountdownList();
-                else await Message(Tr("予定を削除できませんでした"), Tr("前の設定を保持しています。"));
+                else { _failedCountdownDeletion = card.Id; Render(); }
             }, "countdown-delete"));
             Add(Card(actions));
         }

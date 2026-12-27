@@ -15,7 +15,7 @@ public static class RecoveryRules
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
     public static (RecoveryDocument Document, RecoveryResult Result) Read(byte[] bytes, MaterialKind kind, string digest, CancellationToken token = default) =>
-        Recover(PdfPigLayoutReader.Read(bytes, kind, token, keepSpaces: true), KindOf(kind), digest, token);
+        Recover(PdfPigLayoutReader.Read(bytes, kind, token, recovery: true), KindOf(kind), digest, token);
     public static (RecoveryDocument Document, RecoveryResult Result) Recover(IReadOnlyList<PdfPageLayout> pages, RecoveryKind kind, string digest, CancellationToken token = default)
     {
         var document = RecoveryDocumentBuilder.Build(pages, kind, digest, token);

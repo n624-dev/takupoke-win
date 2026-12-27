@@ -127,13 +127,15 @@ namespace Takupoke.Win.Platform
         public int Shows { get; private set; }
         public Func<CancellationToken, Task>? BeforeAllowed { get; set; }
         public Action? AfterAccepted { get; set; }
-        public void Initialize() { }
+        public bool Enabled { get; set; } = true;
+        private bool _registered;
+        public void Initialize() => _registered = true;
         public async Task<bool> IsAllowedAsync(CancellationToken token)
-        { if (BeforeAllowed is not null) await BeforeAllowed(token); token.ThrowIfCancellationRequested(); return true; }
+        { if (BeforeAllowed is not null) await BeforeAllowed(token); token.ThrowIfCancellationRequested(); return WindowsNotice.Allowed(_registered, Enabled); }
         public Task<bool> ContainsAsync(string kind, string fingerprint, CancellationToken token)
-        { token.ThrowIfCancellationRequested(); return Task.FromResult(Delivered.Contains((kind, fingerprint))); }
+        { token.ThrowIfCancellationRequested(); return Task.FromResult(_registered && Delivered.Contains((kind, WindowsNotice.Tag(fingerprint)))); }
         public Task<bool> ShowAsync(string kind, string fingerprint, int count, ScheduleNotice target, CancellationToken token)
-        { token.ThrowIfCancellationRequested(); Shows++; Targets.Add(target); Delivered.Add((kind, fingerprint)); AfterAccepted?.Invoke(); return Task.FromResult(true); }
+        { token.ThrowIfCancellationRequested(); if (!_registered) return Task.FromResult(false); Shows++; Targets.Add(target); Delivered.Add((kind, WindowsNotice.Tag(fingerprint))); AfterAccepted?.Invoke(); return Task.FromResult(true); }
         public Task ClearAsync(CancellationToken token)
         { token.ThrowIfCancellationRequested(); Clears++; Delivered.Clear(); return Task.CompletedTask; }
         public Task ClearKindAsync(string kind, CancellationToken token)

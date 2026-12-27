@@ -23,10 +23,13 @@ public sealed partial class RecoveryDocumentBuilder
     private void ReadClocks(Sheet sheet)
     {
         var remaining = PdfGrid.Rows(sheet.Remaining);
-        string[] days = [.. (_kind == RecoveryKind.Exam ? sheet.Vertical : sheet.Horizontal).Select(a => a.Value).Order(StringComparer.Ordinal)];
+        string[] days = _kind == RecoveryKind.Return ? [.. sheet.Horizontal.Select(a => a.Value)]
+            : [.. sheet.Vertical.Select(a => a.Value).Order(StringComparer.Ordinal)];
         var first = DateOnly.ParseExact(days[0], "yyyy-MM-dd", CultureInfo.InvariantCulture);
         var heading = _kind == RecoveryKind.Exam ? "試験時間割" : $"{first.Month}月{first.Day}日の時間割は以下のとおりです。";
-        var headingRow = remaining.FirstOrDefault(row => RecoveryText.Joined(row).Contains(heading, StringComparison.Ordinal)) ?? throw Unsupported("P05");
+        var headingRow = remaining.FirstOrDefault(row => _kind == RecoveryKind.Return
+            ? PdfScheduleParser.HasReturnNote(PdfScheduleParser.ReturnNoteKey(RecoveryText.Joined(row)), heading)
+            : RecoveryText.Joined(row).Contains(heading, StringComparison.Ordinal)) ?? throw Unsupported("P05");
         var headingGlyphs = Extract(heading, headingRow); var headingId = Add(sheet, headingGlyphs);
         _commonClockEvidence.Add(headingId); _commonClockRegions[sheet.Number] = Above(sheet, RecoveryBox.Of(headingGlyphs));
 

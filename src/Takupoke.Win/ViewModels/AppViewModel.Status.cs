@@ -1,6 +1,7 @@
 using Takupoke.Core;
 using Takupoke.Infrastructure.Api;
 using Takupoke.Infrastructure.Storage;
+using Takupoke.Infrastructure.Materials;
 
 namespace Takupoke.Win.ViewModels;
 
@@ -9,7 +10,7 @@ public sealed record StatusCheckResult(string Headline, StatusTone Tone, IReadOn
 
 public sealed partial class AppViewModel
 {
-    public static readonly IReadOnlyList<(PublicService Service, string Title, (string Id, string Title)[] Features)> StatusServices =
+    public static IReadOnlyList<(PublicService Service, string Title, (string Id, string Title)[] Features)> StatusServices =>
     [
         (PublicService.Api, Tr("たくポケAPI"), [("events", Tr("行事配信")), ("links", Tr("リンク集")), ("mappings", Tr("名称データ")), ("timetable-times", Tr("授業時刻"))]),
         (PublicService.Authentication, Tr("たくにん"), [("database", Tr("認証データベース")), ("oidc", Tr("認証設定と署名"))])
@@ -153,7 +154,7 @@ public sealed partial class AppViewModel
             return warnings.Length == 0 ? null : string.Join("\n", warnings);
         }
     }
-    private bool EventsChecking(int year) => _eventsFetching == year || _sourceChecks.ContainsKey(year);
+    public bool EventsChecking(int year) => _eventsFetching == year || _sourceChecks.ContainsKey(year);
     private bool EventsReady => (_displayPeriod is not null || _publicEventsOnly) && !_eventDirectoryFailed;
     public StatusPresentation EventsStatus(int year) => EventsSource(year) is { UpdateWaiting: true } waiting
         ? new(Tr("更新待ち"), StatusTone.Attention, waiting.Warning, DataUpdateState.UpdateWaiting)
@@ -198,6 +199,8 @@ public sealed partial class AppViewModel
     public static string DataSetTitle(DataSet kind) => kind switch { DataSet.Links => Tr("リンク一覧"), DataSet.Mapping => Tr("名称データ"), DataSet.Syllabus => Tr("シラバス"), _ => Tr("授業時刻") };
     public bool HasData(DataSet kind) => kind switch { DataSet.Links => LinksRecord is not null, DataSet.Mapping => MappingRecord is not null,
         DataSet.Syllabus => SyllabusRecord is not null, _ => TimesRecord is not null };
+    public bool HasUpdate(DataSet kind) => SharedState(kind) == DataUpdateState.UpdateAvailable;
+    public bool SharedCheckFailed => Enum.GetValues<DataSet>().Any(SharedFailed);
     private bool SharedFailed(DataSet kind) => RevisionFailures.ContainsKey(kind) || SharedUpdateResults.Any(result => result.Kind == kind && result.Failure is not null);
     private DataUpdateState SharedState(DataSet kind) => DamagedData.Contains(kind) && !_sharedBusy ? DataUpdateState.Unavailable : StatusPresentation.Distributed(HasData(kind), Revisions.GetValueOrDefault(kind)?.Changed == true,
         SharedFailed(kind), _sharedBusy, Revisions.ContainsKey(kind) ? true : null);
@@ -210,6 +213,16 @@ public sealed partial class AppViewModel
         finally { _sharedBusy = false; }
     }
 
+    public string? EventsYearText { get; set; }
+    public int? StatusYear
+    {
+        get
+        {
+            var text = EventsYearText?.Trim() ?? "";
+            if (text.Length == 0) return Today.SchoolYear();
+            return text.Length == 4 && int.TryParse(text, out var year) && year is >= 1900 and <= 9998 ? year : null;
+        }
+    }
     private int? AnalysisYear => ChangeNormalizer.EffectiveSchoolYear(Preferences.DefaultSchoolYear, Today);
     private IEnumerable<(string Title, DataUpdateState State)> FileStates()
     {
@@ -217,12 +230,12 @@ public sealed partial class AppViewModel
         var engine = HomeEngine;
         var missing = Preferences.SelectedClasses.SelectMany(name => engine.MissingDocuments(Today, name)).Select(item => item.Kind).ToHashSet();
         return Enum.GetValues<MaterialKind>().Select(kind => (FileCheckRun.Title(kind), missing.Contains(kind) ? DataUpdateState.Unavailable
-            : _runningFiles.Contains(kind) ? DataUpdateState.Checking
+            : ReadingFile(kind) || _fileChecks.Keys.Any(run => run.Kinds.Contains(kind) && !run.Finished) ? DataUpdateState.Checking
             : (Materials.GetValueOrDefault(kind) ?? new(null, null, null, null)).Presentation(kind, AnalysisYear).UpdateState!.Value));
     }
     public StatusPresentation FileSummary => StatusPresentation.DataSummary(FileStates().ToArray());
     /// <summary>All the data in use, in one sentence.</summary>
-    public StatusPresentation DataSummary => StatusPresentation.DataSummary([(Tr("学校行事"), EventsState(Today.SchoolYear())),
+    public StatusPresentation DataSummary => StatusPresentation.DataSummary([(Tr("学校行事"), StatusYear is { } year ? EventsState(year) : DataUpdateState.Unavailable),
         .. Enum.GetValues<DataSet>().Select(kind => (DataSetTitle(kind), _displayPeriod is null ? SchoolDataUnavailable ? DataUpdateState.Unavailable : DataUpdateState.Checking : SharedState(kind))), .. FileStates()]);
     public StatusPresentation StorageStatus => RetentionRecoveryNeeded || StorageRecoveryNeeded || PreferencesDamaged ? new(Tr("保存データを利用できません"), StatusTone.Unavailable, Tr("画面上部の案内から復旧できます。"))
         : _schoolReadFailed || PreferencesMessage is not null ? new(Tr("保存データを読み込めません"), StatusTone.Unavailable, Tr("保存先を確認して、もう一度お試しください。保存済みの内容は変更していません。"))
@@ -231,18 +244,62 @@ public sealed partial class AppViewModel
 
     // MARK: File checks
 
-    private readonly HashSet<MaterialKind> _runningFiles = [];
-    private readonly Dictionary<FileCheckRun, (CancellationTokenSource Stop, IReadOnlyDictionary<MaterialKind, string> Paths)> _fileChecks = [];
+    private sealed record FileRequest(string SelectionId, Task<MaterialResult?>? Replacement, int? Year);
+    private readonly Dictionary<FileCheckRun, (CancellationTokenSource Stop, IReadOnlyDictionary<MaterialKind, FileRequest> Requests)> _fileChecks = [];
     private readonly Dictionary<MaterialKind, FileCheckRun> _singleFileChecks = [];
     /// <summary>The files page's own check. The status page's check is separate and never replaces its result.</summary>
     public FileCheckRun? FileCheck { get; private set; }
     public FileCheckRun? SingleFileCheck(MaterialKind kind) => _singleFileChecks.GetValueOrDefault(kind);
 
+    private readonly Dictionary<MaterialKind, FileCheckRun> _lastFileRuns = [];
+    // Selection, automatic refresh and reanalysis report the same steps as a manual check.
+    // Only the newest request for this kind owns the row. Its result still comes from the saved snapshot.
+    private async Task<MaterialResult> TrackMaterialAsync(MaterialKind kind, Func<Action<FileCheckStep>, Task<MaterialResult>> work)
+    {
+        var run = new FileCheckRun([kind], false, _clock.GetUtcNow());
+        _lastFileRuns[kind] = run;
+        var outcome = FileCheckOutcome.Failed;
+        try
+        {
+            var result = await work(step => { run.Report(kind, step); StatusChanged?.Invoke(); });
+            outcome = result.TimedOut ? FileCheckOutcome.TimedOut : result.Error is not null ? FileCheckOutcome.Failed
+                : result.Changed ? FileCheckOutcome.Updated : result.Reanalyzed ? FileCheckOutcome.Reanalyzed : FileCheckOutcome.Unchanged;
+            return result;
+        }
+        catch (OperationCanceledException) { outcome = FileCheckOutcome.Cancelled; throw; }
+        finally
+        {
+            run.Finish(kind, outcome, _clock.GetUtcNow());
+            StatusChanged?.Invoke();
+        }
+    }
+    public StatusPresentation MaterialState(MaterialKind kind)
+    {
+        var item = Materials.GetValueOrDefault(kind);
+        if (_lastFileRuns.TryGetValue(kind, out var run))
+        {
+            switch (run.Outcome(kind))
+            {
+                case FileCheckOutcome.Pending:
+                case FileCheckOutcome.WaitingForPrevious: return new(Tr("待機中"), StatusTone.Checking);
+                case FileCheckOutcome.Running: return new(run.StepTitle(kind), StatusTone.Checking);
+                case FileCheckOutcome.Failed when run.AwaitingRetry(kind):
+                    return new(Tr("再試行待ち"), StatusTone.Attention);
+                case FileCheckOutcome.Cancelled when !ReadingFile(kind) && !(item?.AcquisitionAttempt?.At > run.FinishedAt):
+                    return new(Tr("前回の処理を中止しました"), StatusTone.Neutral);
+            }
+        }
+        if (ReadingFile(kind)) return new(Trf($"{FileCheckRun.Title(kind)}を取得中"), StatusTone.Checking);
+        if (item is null && ScheduleReadFailed) return new(Tr("保存データを読み込めません"), StatusTone.Unavailable);
+        return (item ?? new(null, null, null, null)).Presentation(kind, AnalysisYear);
+    }
     private FileCheckRun NewFileCheck(IEnumerable<MaterialKind> kinds)
     {
-        var paths = kinds.Where(kind => Materials.GetValueOrDefault(kind)?.Source is not null).ToDictionary(kind => kind, kind => Materials[kind].Source!.Path);
-        var run = new FileCheckRun(paths.Keys, Busy, _clock.GetUtcNow());
-        if (!run.Finished) _fileChecks[run] = (new(), paths);
+        var requests = kinds.Where(kind => Materials.GetValueOrDefault(kind)?.Source is not null).ToDictionary(kind => kind,
+            kind => new FileRequest(Materials[kind].Source!.Id, _selections.GetValueOrDefault(kind)?.Task, AnalysisYear));
+        var run = new FileCheckRun(requests.Keys, Busy, _clock.GetUtcNow());
+        foreach (var kind in run.Kinds) _lastFileRuns[kind] = run;
+        if (!run.Finished) _fileChecks[run] = (new(), requests);
         return run;
     }
     public Task CheckFilesAsync()
@@ -255,20 +312,21 @@ public sealed partial class AppViewModel
     public Task CheckFileAsync(MaterialKind kind)
     {
         if (Locked || SingleFileCheck(kind) is { Finished: false }) return Task.CompletedTask;
-        return CheckFilesAsync(_singleFileChecks[kind] = NewFileCheck([kind]));
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var work = CheckFilesAsync(_singleFileChecks[kind] = NewFileCheck([kind]), first);
+        return Task.WhenAny(work, first.Task).Unwrap();
     }
-    private async Task CheckFilesAsync(FileCheckRun run)
+    private async Task CheckFilesAsync(FileCheckRun run, TaskCompletionSource? first = null)
     {
         if (run.Finished) return;
-        StatusChanged?.Invoke();
+        var stop = _fileChecks[run].Stop.Token;
         var generation = _operationGeneration;
-        await RunAsync(async token =>
+        StatusChanged?.Invoke();
+        await RunAsync(token => ReloadAsync(token), Tr("時間割ファイルの更新を確認しています。"), automatic: true, prepare: async token =>
         {
-            if (run.Finished) return;
             ResumeFileMonitoring();
-            await CheckFilesAsync(run, token);
-            await ReloadAsync(token);
-        }, Tr("時間割ファイルの更新を確認しています。"), automatic: true);
+            await ReadCheckedFilesAsync(run, token, first);
+        }, stop: stop);
         EndFileCheck(run, stopped: generation != _operationGeneration);
         StatusChanged?.Invoke();
     }
@@ -283,36 +341,68 @@ public sealed partial class AppViewModel
     public void CancelFileCheck(FileCheckRun run)
     {
         if (!_fileChecks.TryGetValue(run, out var check)) return;
+        DiscardPendingRefresh();
         check.Stop.Cancel();
         foreach (var kind in run.Kinds)
             if (run.Outcome(kind) is FileCheckOutcome.Pending or FileCheckOutcome.WaitingForPrevious) run.Finish(kind, FileCheckOutcome.Cancelled, _clock.GetUtcNow());
         StatusChanged?.Invoke();
     }
-    private async Task CheckFilesAsync(FileCheckRun run, CancellationToken token)
+    private async Task ReadCheckedFilesAsync(FileCheckRun run, CancellationToken token, TaskCompletionSource? first = null)
     {
         if (!_fileChecks.TryGetValue(run, out var check)) return;
-        run.Begin(); StatusChanged?.Invoke();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(check.Stop.Token, token);
-        foreach (var kind in run.Kinds)
+        var cancel = linked.Token;
+        await Task.WhenAll(run.Kinds.Select(Read));
+        cancel.ThrowIfCancellationRequested();
+
+        async Task Read(MaterialKind kind)
         {
-            if (linked.IsCancellationRequested) break;
-            // The earlier operation may have replaced the file this check was asked for.
-            if (Materials.GetValueOrDefault(kind)?.Source?.Path != check.Paths[kind]) run.Finish(kind, FileCheckOutcome.Replaced, _clock.GetUtcNow());
-            else if (kind == MaterialKind.Changes && AnalysisYear is null) run.Finish(kind, FileCheckOutcome.Failed, _clock.GetUtcNow());
-            else
-                try
+            var request = check.Requests[kind];
+            void Finish(FileCheckOutcome outcome)
+            {
+                run.Finish(kind, outcome, _clock.GetUtcNow());
+                StatusChanged?.Invoke();
+            }
+            try
+            {
+                static FileCheckOutcome ReplacementOutcome(MaterialResult? answer) => answer is null ? FileCheckOutcome.Cancelled
+                    : answer.TimedOut ? FileCheckOutcome.TimedOut : answer.Parsed ? FileCheckOutcome.Replaced : FileCheckOutcome.Failed;
+                if (request.Replacement is { } replacement)
                 {
-                    _runningFiles.Add(kind);
-                    var result = await _materials.CheckAsync(kind, ParserYearFor(kind), step => { run.Report(kind, step); StatusChanged?.Invoke(); }, linked.Token);
-                    PlanFileRetry(result);
-                    run.Finish(kind, result.Error is not null ? FileCheckOutcome.Failed : result.Changed ? FileCheckOutcome.Updated
-                        : result.Reanalyzed ? FileCheckOutcome.Reanalyzed : FileCheckOutcome.Unchanged, _clock.GetUtcNow());
+                    Finish(ReplacementOutcome(await replacement.WaitAsync(FileReadTimeout, cancel)));
+                    return;
                 }
-                catch (OperationCanceledException) when (linked.IsCancellationRequested) { run.Finish(kind, FileCheckOutcome.Cancelled, _clock.GetUtcNow()); }
-                finally { _runningFiles.Remove(kind); }
-            StatusChanged?.Invoke();
+                for (var attempt = 0; ; attempt++)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    if (kind == MaterialKind.Changes && (AnalysisYear is null || AnalysisYear != request.Year))
+                    { Finish(FileCheckOutcome.Failed); return; }
+                    var result = await _materials.CheckAsync(kind, ParserYearFor(kind),
+                        step => { run.Report(kind, step); StatusChanged?.Invoke(); }, cancel, request.SelectionId);
+                    if (!result.Transient || attempt == FileRetryLimit)
+                    {
+                        Finish(result.TimedOut ? FileCheckOutcome.TimedOut : result.Replaced ? FileCheckOutcome.Replaced
+                            : result.Error is not null ? FileCheckOutcome.Failed : result.Changed ? FileCheckOutcome.Updated
+                            : result.Reanalyzed ? FileCheckOutcome.Reanalyzed : FileCheckOutcome.Unchanged);
+                        return;
+                    }
+                    run.AwaitRetry(kind);
+                    if (first is not null && !first.Task.IsCompleted)
+                    {
+                        await RunAsync(inner => ReloadAsync(inner), automatic: true, stop: cancel);
+                        first.TrySetResult();
+                    }
+                    await Task.Delay(FileRetryDelay, cancel);
+                    if (_selections.TryGetValue(kind, out var next))
+                    {
+                        Finish(ReplacementOutcome(await next.Task.WaitAsync(FileReadTimeout, cancel)));
+                        return;
+                    }
+                }
+            }
+            catch (TimeoutException) { Finish(FileCheckOutcome.TimedOut); }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { Finish(FileCheckOutcome.Cancelled); }
         }
-        token.ThrowIfCancellationRequested();
     }
 
     /// <summary>When each file was read and whether it worked. It holds no file names and no content.</summary>
@@ -346,10 +436,13 @@ public sealed partial class AppViewModel
     {
         if (StatusChecking || Locked) return;
         if (_refreshPause == RefreshPause.User) ResumeFileMonitoring();
-        var stop = _statusCheckStop = new();
+        var stop = _statusCheckStop = CancellationTokenSource.CreateLinkedTokenSource(OperationToken());
         var files = StatusFiles = NewFileCheck(Enum.GetValues<MaterialKind>());
-        var generation = _operationGeneration; var year = Today.SchoolYear();
-        bool completed = false, distributed = false, eventsChecked = false, eventsFailed = false;
+        var generation = _operationGeneration; var selectedYear = StatusYear; var year = selectedYear.GetValueOrDefault();
+        bool completed = false, eventsChecked = false, eventsFailed = false, eventsChecking = false;
+        EventSourcePresentation? eventSource = null;
+        string[] updates = [], failures = [];
+        string? failureStatus = null;
         var services = RefreshServicesAsync();
         StatusChanged?.Invoke();
         try
@@ -357,12 +450,16 @@ public sealed partial class AppViewModel
             await RunAsync(async token =>
             {
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(stop.Token, token);
-                if (!files.Finished) await CheckFilesAsync(files, token);
                 try
                 {
-                    if (_statusNetwork && !linked.IsCancellationRequested) { await CheckRevisionsAsync(linked.Token); distributed = true; }
+                    if (_statusNetwork && !linked.IsCancellationRequested)
+                    {
+                        await CheckRevisionsAsync(linked.Token);
+                        updates = Enum.GetValues<DataSet>().Where(HasUpdate).Select(DataSetTitle).ToArray();
+                        failures = Enum.GetValues<DataSet>().Where(SharedFailed).Select(DataSetTitle).ToArray();
+                    }
                     // Only a year that is already saved; a first download stays an explicit operation.
-                    if (_statusNetwork && !linked.IsCancellationRequested && EventRecords.ContainsKey(year))
+                    if (_statusNetwork && !linked.IsCancellationRequested && selectedYear.HasValue && EventRecords.ContainsKey(year))
                     {
                         _eventsFetching = year; StatusChanged?.Invoke();
                         eventsFailed = !await UpdateEventsAsync(year, linked.Token); eventsChecked = true;
@@ -370,14 +467,22 @@ public sealed partial class AppViewModel
                 }
                 catch (OperationCanceledException) when (stop.IsCancellationRequested && !token.IsCancellationRequested) { }
                 finally { _eventsFetching = null; }
-                await ReloadAsync(token);
+                await ReloadAsync(linked.Token);
+                if (eventsChecked)
+                {
+                    await CheckEventSourceAsync(year, force: true).WaitAsync(linked.Token);
+                    eventSource = EventsSource(year);
+                    eventsChecking = EventsChecking(year);
+                }
                 completed = true;
-            }, Tr("更新状況を確認しています。"), automatic: true);
+            }, Tr("更新状況を確認しています。"), automatic: true, prepare: token => ReadCheckedFilesAsync(files, token), stop: stop.Token);
+            // Cancellation may resume the last file inline. Let all stop callbacks finish before allowing another request.
+            if (stop.IsCancellationRequested) await Task.Yield();
+            if (!completed) failureStatus = Status;
             var stopped = generation != _operationGeneration;
             EndFileCheck(files, stopped);
             try
             {
-                if (eventsChecked && !stopped) await CheckEventSourceAsync(year, force: true).WaitAsync(stop.Token);
                 if (!stopped) await services.WaitAsync(stop.Token);
             }
             catch (OperationCanceledException) { }
@@ -386,18 +491,17 @@ public sealed partial class AppViewModel
             if (files.ResultMessage is { } message) details.Add(message);
             if (!stopped)
             {
-                if (!completed && Status.Length > 0) details.Add(Status);
-                string[] Of(Func<DataSet, bool> matches) => distributed ? Enum.GetValues<DataSet>().Where(matches).Select(DataSetTitle).ToArray() : [];
-                if (Of(kind => HasData(kind) && Revisions.GetValueOrDefault(kind)?.Changed == true) is { Length: > 0 } updates)
+                if (failureStatus is { Length: > 0 }) details.Add(failureStatus);
+                if (updates.Length > 0)
                 { details.Add(Trf($"{string.Join(Tr("、"), updates)}に更新があります。学校アカウントで更新できます。")); attention = true; }
-                if (Of(SharedFailed) is { Length: > 0 } failures)
+                if (failures.Length > 0)
                 { details.Add(Trf($"{string.Join(Tr("、"), failures)}の更新状況を確認できませんでした。")); attention = true; }
                 if (eventsChecked)
                 {
-                    var source = EventsSource(year);
+                    var source = eventSource;
                     if (eventsFailed || source?.UpdateWaiting == true) attention = true;
                     details.Add(eventsFailed ? Tr("学校行事を確認できませんでした。") : source?.UpdateWaiting == true ? Tr("学校行事は配信元の更新待ちです。")
-                        : source?.Evidence == EventSourceEvidence.Checking || EventsChecking(year) ? Tr("学校行事を確認しました。元PDFは配信元で確認中です。") : Tr("学校行事を確認しました。"));
+                        : source?.Evidence == EventSourceEvidence.Checking || eventsChecking ? Tr("学校行事を確認しました。元PDFは配信元で確認中です。") : Tr("学校行事を確認しました。"));
                 }
             }
             StatusResult = stopped || files.Kinds.Any(kind => files.Outcome(kind) == FileCheckOutcome.Cancelled)
@@ -415,6 +519,7 @@ public sealed partial class AppViewModel
     public void CancelStatusCheck()
     {
         if (_statusCheckStop is not { IsCancellationRequested: false } stop) return;
+        DiscardPendingRefresh();
         stop.Cancel();
         if (StatusFiles is { } files) CancelFileCheck(files);
         StatusChanged?.Invoke();

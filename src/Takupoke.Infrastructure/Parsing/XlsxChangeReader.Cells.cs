@@ -31,7 +31,7 @@ public static partial class XlsxChangeReader
         .Where(attribute => !attribute.IsNamespaceDeclaration && !except.Contains(attribute.Name.LocalName)).OrderBy(attribute => attribute.Name.LocalName, StringComparer.Ordinal)
         .SelectMany(attribute => new[] { attribute.Name.LocalName, attribute.Value });
 
-    /// <param name="editing">Also records formulas and types, which identify an unchanged row in a later version of the file.</param>
+    /// <param name="editing">Report formula issues directly on the editable cells.</param>
     private static WorksheetCells ReadCells(OpenedSheet opened, bool editing, CancellationToken token)
     {
         var data = opened.Sheet.Element(Main + "sheetData") ?? throw new ChangeParseException(ChangeErrorCode.InvalidXml);
@@ -64,19 +64,16 @@ public static partial class XlsxChangeReader
                         if (start != position || start.Row > end.Row || start.Column > end.Column) throw new ChangeParseException(ChangeErrorCode.InvalidXml);
                         ranged += (long)(end.Row - start.Row + 1) * (end.Column - start.Column + 1);
                         if (ranged > 100_000) throw new ChangeParseException(ChangeErrorCode.Limit);
-                        ranges.Add((start, end, editing ? NotificationDiff.Digest(Framed([formula.Value, .. AttributeFields(formula, "ref")])) : null));
+                        ranges.Add((start, end, NotificationDiff.Digest(Framed([formula.Value, .. AttributeFields(formula, "ref")]))));
                     }
-                    if (editing)
+                    result.SetSource(number, column, "formula/" + Framed([type, formula.Value, .. AttributeFields(formula)]));
+                    if (kind == "shared")
                     {
-                        result.SetSource(number, column, "formula/" + Framed([type, formula.Value, .. AttributeFields(formula)]));
-                        if (kind == "shared")
-                        {
-                            var group = (string?)formula.Attribute("si") ?? "";
-                            if (formula.Value.Length == 0) followers.Add((number, column, group));
-                            else if (!masters.TryAdd(group, (number, column, NotificationDiff.Digest(formula.Value)))) repeated.Add(group);
-                        }
-                        result.Report(number, column, ChangeErrorCode.Formula);
+                        var group = (string?)formula.Attribute("si") ?? "";
+                        if (formula.Value.Length == 0) followers.Add((number, column, group));
+                        else if (!masters.TryAdd(group, (number, column, NotificationDiff.Digest(formula.Value)))) repeated.Add(group);
                     }
+                    if (editing) result.Report(number, column, ChangeErrorCode.Formula);
                 }
                 string decoded;
                 switch (type)
@@ -105,7 +102,7 @@ public static partial class XlsxChangeReader
                         break;
                 }
                 // Keep the typed value as written, with the clock of a typed date.
-                if (editing && (formula is not null || value.Length > 0 || result.Issue(number, column) is not null) && type is not ("s" or "inlineStr" or "str"))
+                if ((formula is not null || value.Length > 0 || result.Issue(number, column) is not null) && type is not ("s" or "inlineStr" or "str"))
                     result.AddSource(number, column, "/type/" + type + "/" + value);
                 bytes += Encoding.UTF8.GetByteCount(decoded);
                 if (bytes > ChangeNormalizer.MaximumTextBytes) throw new ChangeParseException(ChangeErrorCode.Limit);

@@ -1,7 +1,7 @@
 # 時間割変更・曜日・行除外・原文保持
 
 対応関係・宣言名・実行方法のSHA-256：
-`e78efb9ed71ae88aa03278ed98aad89d85d65c3de4c1b14514ee38075efff8fb`
+`5529c155c6d42f30f2cbf29a1d6a1665d9f2398e2390293e45517b8b23e91e14`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -43,12 +43,15 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Core.Tests/ChangeTargetsTests.cs](../../tests/Takupoke.Core.Tests/ChangeTargetsTests.cs)
 
+- `ReinstatedCorrectionCanBeRetainedAgainWhileAnotherRowIsPending`
 - `OnlyThePeriodsStillWaitingForClassesKeepEarlierRows`
 - `NewerEvidenceWinsAndNothingIsKeptAfterEveryTargetIsConfirmed`
 - `ARowTheUserExcludedFromTheSameFileDoesNotComeBack`
 - `AnUnreadablePeriodKeepsTheWholeGradeOfTheDayPending`
 - `PendingDaysAreShownAndReachableOnlyWhileChangesAreIncluded`
 - `AConfirmedChangeWinsOverAnEarlierResultInTheSamePeriod`
+- `PendingRowCannotInheritAnOlderInterpretationOfTheSameFile`
+- `WithdrawalsCompareCellsEvenWhenOriginalTextCollides`
 
 ## [tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs](../../tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs)
 
@@ -62,6 +65,16 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ExcludingEveryChangeIsAConfirmedEmptyResultUntilTheFileChanges`
 - `StorageFailureRollsBackCorrectionsAnalysisAndAttemptTogether`
 - `PayloadsOfEarlierVersionsRemainReadableAndCorrectionsRoundTrip`
+- `ProposedLayoutCannotRetireCorrectionsOrTrustAnOldReviewFlag`
+- `MovingThePeriodHeadingCannotKeepAnUndonePeriod`
+- `ReviewStateAloneInvalidatesBothSuccessAndFailure`
+- `UpgradingUsesTheSavedWorkbookEvenIfTheProviderDisappeared`
+- `CancelledCandidateNeverReplacesTheSelectionAfterRestart`
+- `FailedDigestCheckPreservesTheLastAcquisitionAndSelection`
+- `ReplacementWriteFailureRollsBackTheCandidateAndItsAttempt`
+- `CancellationAfterCommitKeepsTheNewSelectionAndResultTogetherUntilThePeriodEnds`
+- `LocalMigrationDropsTheOldExpansionOnlyForTheNewlyPendingRow`
+- `LegacySkipsCannotApproveAProposedLayout`
 
 ## [tests/Takupoke.Integration.Tests/ChangeRowReaderTests.cs](../../tests/Takupoke.Integration.Tests/ChangeRowReaderTests.cs)
 
@@ -77,6 +90,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AnotherSheetOrHeaderRowIsOnlyUsedAfterConfirmation`
 - `ConfirmedDuplicateHeadingRestoresTheChosenRowAndItsEditsOnlyForTheSameFile`
 - `AllRowIsNeverFilledFromTheClassesOfOtherRows`
+- `UnreadableUpdateCellsDoNotCompeteOrHideWeekdayOnlyRows`
+- `LateSheetAndHeaderReadsCannotReplaceTypingOrANewerRequest`
 
 ## [tests/Takupoke.Integration.Tests/XlsxChangeReaderTests.cs](../../tests/Takupoke.Integration.Tests/XlsxChangeReaderTests.cs)
 

@@ -48,17 +48,16 @@ public sealed class WindowsNotifications : INotificationSink, IDisposable
         catch { Status = Key("Windows通知を登録できませんでした。通常ユーザー権限と実行環境を確認してください。"); }
     }
     private void OnInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args) => Activated?.Invoke(ScheduleNotice.Read(args.Arguments));
-    private static string Tag(string fingerprint) => fingerprint[..Math.Min(16, fingerprint.Length)];
     public Task<bool> IsAllowedAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        try { return Task.FromResult(_registered && AppNotificationManager.Default.Setting == AppNotificationSetting.Enabled); }
+        try { return Task.FromResult(WindowsNotice.Allowed(_registered, AppNotificationManager.Default.Setting == AppNotificationSetting.Enabled)); }
         catch { return Task.FromResult(false); }
     }
     public async Task<bool> ContainsAsync(string kind, string fingerprint, CancellationToken token)
     {
         token.ThrowIfCancellationRequested(); if (!_registered) return false;
-        try { return (await AppNotificationManager.Default.GetAllAsync()).Any(n => n.Group == kind && n.Tag == Tag(fingerprint)); }
+        try { return (await AppNotificationManager.Default.GetAllAsync()).Any(n => n.Group == kind && n.Tag == WindowsNotice.Tag(fingerprint)); }
         catch { return false; }
     }
     public Task<bool> ShowAsync(string kind, string fingerprint, int count, ScheduleNotice target, CancellationToken token)
@@ -66,11 +65,17 @@ public sealed class WindowsNotifications : INotificationSink, IDisposable
         token.ThrowIfCancellationRequested(); if (!_registered) return Task.FromResult(false);
         try
         {
-            var label = kind switch { "changes" => Tr("時間割変更"), "exam" => Tr("試験時間割PDFの更新"), _ => Tr("試験返却時間割PDFの更新") };
-            var builder = new AppNotificationBuilder().AddText(Tr("たくポケ")).AddText(Trf($"{label}：{count}件。詳細はアプリで確認してください。"));
+            var title = kind switch
+            {
+                "changes" => Tr("時間割変更があります"),
+                "exam" => Tr("試験時間割が更新されました"),
+                _ => Tr("試験返却時間割が更新されました")
+            };
+            var body = kind == "changes" ? Trf($"{count}件の時間割変更を確認してください。") : Tr("時間割で更新内容を確認してください。");
+            var builder = new AppNotificationBuilder().AddText(title).AddText(body);
             foreach (var argument in target.Arguments()) builder.AddArgument(argument.Key, argument.Value);
             var notice = builder.BuildNotification();
-            notice.Tag = Tag(fingerprint); notice.Group = kind;
+            notice.Tag = WindowsNotice.Tag(fingerprint); notice.Group = kind;
             AppNotificationManager.Default.Show(notice);
             _delivery = notice.Id != 0 ? DeliveryState.Sent : DeliveryState.Failed;
             return Task.FromResult(notice.Id != 0);

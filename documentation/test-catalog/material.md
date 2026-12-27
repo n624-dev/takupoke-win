@@ -1,7 +1,7 @@
 # 原本取得・更新・保存・監視
 
 対応関係・宣言名・実行方法のSHA-256：
-`0563375cab94a25da993441a2704ac48d122a95ecea30b22fb755b860967d74a`
+`70f7df3684270642b5f4c677009168819f8a06602907a7d52941622219e13462`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -45,6 +45,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ReplacingTheSameSourcePreservesAnAlreadyPendingRefresh`
 - `UnavailableFolderDoesNotPreventOtherSelectedFilesFromReportingUpdates`
 - `SameSourceIsRegisteredAgainAfterMissingFolderRecovers`
+- `CancelledDebounceCannotStartANewReadAfterResume`
 
 ## [tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs](../../tests/Takupoke.Integration.Tests/ChangeCorrectionTests.cs)
 
@@ -58,6 +59,16 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ExcludingEveryChangeIsAConfirmedEmptyResultUntilTheFileChanges`
 - `StorageFailureRollsBackCorrectionsAnalysisAndAttemptTogether`
 - `PayloadsOfEarlierVersionsRemainReadableAndCorrectionsRoundTrip`
+- `ProposedLayoutCannotRetireCorrectionsOrTrustAnOldReviewFlag`
+- `MovingThePeriodHeadingCannotKeepAnUndonePeriod`
+- `ReviewStateAloneInvalidatesBothSuccessAndFailure`
+- `UpgradingUsesTheSavedWorkbookEvenIfTheProviderDisappeared`
+- `CancelledCandidateNeverReplacesTheSelectionAfterRestart`
+- `FailedDigestCheckPreservesTheLastAcquisitionAndSelection`
+- `ReplacementWriteFailureRollsBackTheCandidateAndItsAttempt`
+- `CancellationAfterCommitKeepsTheNewSelectionAndResultTogetherUntilThePeriodEnds`
+- `LocalMigrationDropsTheOldExpansionOnlyForTheNewlyPendingRow`
+- `LegacySkipsCannotApproveAProposedLayout`
 
 ## [tests/Takupoke.Integration.Tests/WindowsSourceRefreshTests.cs](../../tests/Takupoke.Integration.Tests/WindowsSourceRefreshTests.cs)
 
@@ -95,6 +106,9 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`
 - `CorruptRetentionSuspendsPrivateViewsWithoutClearingOsHistoryUntilConfirmedRecovery`
 - `SelectedSpecialWithoutFirstAnalysisRequiresAttentionOnBothScheduleViews`
+- `PastEventYearsStayOutOfAutomaticChecks`
+- `SchoolYearSaveUsesTheParserRulesBeforeChangingPreferences`
+- `OfflineNotificationsRespectRegistrationPermissionAndWindowsTagLength`
 
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.Notice.cs)
 
@@ -109,6 +123,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `DataOfANewerVersionIsNotOfferedForAReset`
 - `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`
 - `DamagedResultIsAnalyzedAgainAndADamagedOriginalIsReported`
+- `NullRowInCachedAnalysisIsRebuiltFromTheWorkbook`
 - `UnexpectedParserFailureBelongsToThatFileOnly`
 - `DamagedNotificationBaselineIsRebuiltSilentlyAndNotifiesTheNextChange`
 - `OneFailingKindStaysPendingWithoutStoppingOrRepeatingTheOthers`
@@ -127,3 +142,4 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `OnlyTheSelectedDataIsDownloaded`
 - `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
 - `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`
+- `IndividualStopCancelsItsRetryAndAReplacementIsNotReadTwice`

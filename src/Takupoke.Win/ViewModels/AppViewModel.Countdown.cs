@@ -52,10 +52,27 @@ public sealed partial class AppViewModel
             CountdownMessage = Key("保存したカウントダウンを読み込めません。このPC内の登録は保持しています。");
         }
     }
+    private async Task LoadClassOriginsAsync(SchoolLease lease, CancellationToken token)
+    {
+        var epoch = PrivateEpoch;
+        var entries = await CountdownClassOrigins.LoadAsync(_school, lease, token, Countdown.OriginRevision);
+        if (Locked || epoch != PrivateEpoch) throw new OperationCanceledException();
+        _classOrigins = entries; _classOriginsDamaged = entries is null;
+    }
     public async Task RetryCountdownAsync()
     {
         await _countdownEdits.WaitAsync();
-        try { await LoadCountdownAsync(CancellationToken.None); }
+        try
+        {
+            await LoadCountdownAsync(CancellationToken.None);
+            if (CountdownStorage == CountdownStorageState.Ready && !Locked && _displayPeriod is { } period)
+            {
+                var lease = await _school.BeginAsync();
+                if (lease.Period == period) await LoadClassOriginsAsync(lease, CancellationToken.None);
+            }
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        { _classOrigins = null; _classOriginsDamaged = false; }
         finally { _countdownEdits.Release(); }
         RefreshCountdown(); SnapshotChanged?.Invoke();
     }
@@ -93,14 +110,26 @@ public sealed partial class AppViewModel
         finally { _countdownNotices.Release(); }
     }
 
-    public Task<bool> SaveCountdownAsync(CountdownRegistration registration) => EditCountdownAsync(library => library.Saving(registration));
-    public Task<bool> DeleteCountdownAsync(Guid id) => EditCountdownAsync(library => library.Deleting(id));
-    private async Task<bool> EditCountdownAsync(Func<CountdownLibrary, CountdownLibrary> edit)
+    public Task<bool> SaveCountdownAsync(CountdownRegistration registration, CountdownLibrary? opened = null) =>
+        EditCountdownAsync(library => library.Saving(registration), opened ?? Countdown, registration.Id);
+    public Task<bool> DeleteCountdownAsync(Guid id, CountdownLibrary? opened = null) =>
+        EditCountdownAsync(library => library.Deleting(id), opened ?? Countdown, id);
+
+    private bool CurrentCountdown(CountdownLibrary opened, Guid? id = null)
+    {
+        if (id is { } item
+            ? ReferenceEquals(opened.Registrations.FirstOrDefault(entry => entry.Id == item), Countdown.Registrations.FirstOrDefault(entry => entry.Id == item))
+            : ReferenceEquals(opened.Automatic, Countdown.Automatic)) return true;
+        CountdownMessage = Key("編集中にカウントダウンが変更されました。開き直してください。");
+        return false;
+    }
+
+    private async Task<bool> EditCountdownAsync(Func<CountdownLibrary, CountdownLibrary> edit, CountdownLibrary? opened = null, Guid? id = null)
     {
         await _countdownEdits.WaitAsync();
         try
         {
-            if (CountdownStorage != CountdownStorageState.Ready) return false;
+            if (CountdownStorage != CountdownStorageState.Ready || opened is not null && !CurrentCountdown(opened, id)) return false;
             var next = edit(Countdown);
             using var waiting = await WaitForOfflineWriteAsync();
             await _countdownStore.SaveAsync(next);
@@ -112,13 +141,16 @@ public sealed partial class AppViewModel
         RefreshCountdown(); SnapshotChanged?.Invoke();
         return true;
     }
-    public async Task<bool> SaveCountdownAutomaticAsync(CountdownAutomatic automatic, CountdownOriginEdit? edit = null)
+    public async Task<bool> SaveCountdownAutomaticAsync(CountdownAutomatic automatic, CountdownOriginEdit? edit = null, CountdownLibrary? opened = null)
     {
+        opened ??= Countdown;
         await _countdownEdits.WaitAsync();
-        IReadOnlyList<CountdownCustomOrigin>? previousOrigins = null; SchoolLease lease = default;
+        IReadOnlyList<CountdownCustomOrigin>? pending = null;
+        var revision = Countdown.OriginRevision;
+        var context = SelectionContext;
         try
         {
-            if (CountdownStorage != CountdownStorageState.Ready) return false;
+            if (CountdownStorage != CountdownStorageState.Ready || !CurrentCountdown(opened)) return false;
             automatic = automatic with { CustomOrigins = Countdown.Automatic.CustomOrigins };
             if (edit is not null)
             {
@@ -133,21 +165,22 @@ public sealed partial class AppViewModel
                     // An origin set before the exam period was known describes just this day; the period replaces it.
                     var next = edit.Key.Exam is null ? saved : CountdownCustomOrigin.Replacing(saved, new(null, edit.Key.Scope, current.Goal), null);
                     next = CountdownCustomOrigin.Replacing(next, edit.Key, edit.Date);
-                    lease = await _school.BeginAsync();
+                    var lease = await _school.BeginAsync();
+                    if (context != SelectionContext || lease.Period != context.Period || Locked) throw new OperationCanceledException();
                     if (_classOriginsDamaged) await _school.KeepDamagedAsync(lease, CountdownClassOrigins.Key);
-                    await _school.WriteAsync(lease, CountdownClassOrigins.Key, new CountdownClassOrigins(next));
-                    previousOrigins = saved; _classOrigins = next; _classOriginsDamaged = false;
+                    revision = Guid.NewGuid();
+                    await _school.WriteAsync(lease, CountdownClassOrigins.Key, new CountdownClassOrigins(saved, revision, next));
+                    if (context != SelectionContext || Locked) throw new OperationCanceledException();
+                    pending = next;
                 }
             }
-            var library = Countdown with { Automatic = automatic };
+            var library = Countdown with { Automatic = automatic, OriginRevision = revision };
             await _countdownStore.SaveAsync(library);
             Countdown = library; CountdownMessage = null;
+            if (pending is not null && context == SelectionContext && !Locked) { _classOrigins = pending; _classOriginsDamaged = false; }
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            if (previousOrigins is not null)
-                try { await _school.WriteAsync(lease, CountdownClassOrigins.Key, new CountdownClassOrigins(previousOrigins)); _classOrigins = previousOrigins; }
-                catch { /* The origin was saved although the other settings were not; the next evaluation shows it. */ }
             CountdownMessage = Key("カウントダウンを保存できません。前の設定を保持しています。"); return false;
         }
         finally { _countdownEdits.Release(); }
@@ -174,6 +207,9 @@ public sealed partial class AppViewModel
         ? (_sourceObservations.GetValueOrDefault(year) ?? new(_savedSourceStatuses.GetValueOrDefault(year), false))
             .CountdownEvidence(saved, _sourceChecks.ContainsKey(year), _clock.GetUtcNow())
         : (CountdownAvailability.MissingYear, null);
+    private bool AwaitingMigration(MaterialKind kind) => Materials.GetValueOrDefault(kind) is { Source: { } source } item
+        && Takupoke.Infrastructure.Materials.MaterialCoordinator.NeedsMigration(source, item.Analysis, item.ParseAttempt, AnalysisYear);
+
     private CountdownExamSource CountdownExams()
     {
         var expiry = (_displayPeriod ?? SchoolDataPeriod.FromInstant(_clock.GetUtcNow())).EndsAt;
@@ -185,7 +221,7 @@ public sealed partial class AppViewModel
         var failed = exam?.Damaged == true || exam?.AcquisitionAttempt?.Failure is not null || exam?.ParseAttempt?.Failure is not null;
         if (exam?.Analysis?.Special is not { } special) return new(exam?.Source is null && !failed ? CountdownAvailability.NoDocument
             : failed ? CountdownAvailability.AnalysisFailed : CountdownAvailability.NotAnalysed, expiry);
-        if (exam.Analysis.ParserVersion != Takupoke.Infrastructure.Materials.MaterialCoordinator.ParserVersion(MaterialKind.Exam))
+        if (!AwaitingMigration(MaterialKind.Exam) && exam.Analysis.ParserVersion != Takupoke.Infrastructure.Materials.MaterialCoordinator.ParserVersion(MaterialKind.Exam))
             return new(CountdownAvailability.AnalysisFailed, expiry);
         return new(!changesConfirmed ? CountdownAvailability.ChangesUnconfirmed
             : HasCurrentAnalysis(MaterialKind.Exam) && !failed ? CountdownAvailability.Available : CountdownAvailability.PreviousResult,
@@ -235,7 +271,7 @@ public sealed partial class AppViewModel
             {
                 revision = _countdownRevision;
                 var cards = CountdownResult.NotificationCards;
-                var hold = (_displayPeriod is null || !PreferencesReady) && Countdown.Automatic is { Enabled: true, Mode: CountdownExamMode.SelectedClass, Preferences.Notifications: true };
+                var hold = (_displayPeriod is null || !PreferencesReady || AwaitingMigration(MaterialKind.Exam) || AwaitingMigration(MaterialKind.Changes)) && Countdown.Automatic is { Enabled: true, Mode: CountdownExamMode.SelectedClass, Preferences.Notifications: true };
                 statuses = await Task.Run(() => _countdownReservations.Reconcile(cards, hold));
             }
             finally { _countdownNotices.Release(); }

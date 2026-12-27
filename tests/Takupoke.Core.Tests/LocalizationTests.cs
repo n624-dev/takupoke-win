@@ -33,6 +33,14 @@ public sealed class LocalizationTests
     [Fact]
     public void EnglishFillsValuesAndCounts() => InEnglish(() =>
     {
+        Assert.Equal("Monday", DateText.FullWeekday(1));
+        var run = new FileCheckRun([MaterialKind.Timetable], false, DateTimeOffset.UnixEpoch);
+        foreach (var (step, label) in new[] { (FileCheckStep.Acquiring, "downloading"), (FileCheckStep.CheckingDigest, "checking for changes"),
+            (FileCheckStep.Parsing, "reading"), (FileCheckStep.Saving, "saving") })
+        {
+            run.Report(MaterialKind.Timetable, step);
+            Assert.Equal("Regular Timetable: " + label, run.ProgressDetail);
+        }
         Assert.Equal("Settings", Tr("設定")); Assert.Equal("Settings", Tr(Key("設定")));
         Assert.Equal("1 item", Trf($"{1}件")); Assert.Equal("0 items", Trf($"{0}件")); Assert.Equal("2 items", Trf($"{2}件"));
         Assert.Equal("1,234 bytes", Trf($"{1234L:N0}バイト"));
@@ -66,6 +74,8 @@ public sealed class LocalizationTests
     [Fact]
     public void DatesFollowTheLanguageInJapanTime()
     {
+        Assert.Equal("08:50\n〜\n09:35", DisplayText.PeriodTime(new("08:50", "09:35")));
+        InEnglish(() => Assert.Equal("08:50\n–\n09:35", DisplayText.PeriodTime(new("08:50", "09:35"))));
         var day = new DateOnly(2032, 4, 5); var instant = DateTimeOffset.Parse("2032-04-04T23:05:00Z", CultureInfo.InvariantCulture);
         string[] Shown() => [DateText.Full(day), DateText.Full("2032-04-05"), DateText.Full("4月ごろ"), DateText.FullWithWeekday(day), DateText.MonthDay(day),
             DateText.MonthDayWithWeekday(day), DateText.Numeric(day) + DateText.NumericWeekday(day), DateText.Weekday(1), DateText.Weekday(7), DateText.WeekdayName(5),

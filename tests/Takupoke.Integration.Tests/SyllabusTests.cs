@@ -74,4 +74,25 @@ public sealed class SyllabusTests
         foreach (var row in Rows("links"))
             Assert.Equal(Text(row["expected"]), SyllabusLookup.LinkAddress(new(Text(row["id"]), "fictional", "架空シラバス", Text(row["href"]), "sky", true, 0, false, 0, [], "架空"), Text(row["department"]), Number(row["year"])));
     }
+
+    [Fact]
+    public void EqualSubjectCodesUseOrdinalsAndKeepBothDestinations()
+    {
+        var first = new SyllabusSubject("F1", "subject_code", "架空科目甲", "架空区分", "架空条件", [3], [], 2032);
+        var data = new SyllabusData(1, 1, [new("37", 2032, [first, first with { LinkParameter = "subject_id" }, first])]);
+        var choices = Assert.IsType<SyllabusDestination.Candidates>(SyllabusLookup.Destination(first.Name, "3_IT", "37", 2032, data.Validated()));
+        Assert.Equal(2, choices.Items.Select(choice => choice.Label).Distinct().Count());
+        Assert.Equal(["（1）架空科目甲（3年、2032年度、F1）", "（2）架空科目甲（3年、2032年度、F1）"],
+            choices.Items.Select(choice => choice.Label));
+        Assert.Contains("&subject_code=F1&", choices.Items[0].Url.Query);
+        Assert.Contains("&subject_id=F1&", choices.Items[1].Url.Query);
+        using (Localization.Use(AppLanguage.English))
+        {
+            var english = Assert.IsType<SyllabusDestination.Candidates>(SyllabusLookup.Destination(first.Name, "3_IT", "37", 2032, data));
+            Assert.StartsWith("(1) ", english.Items[0].Label);
+            Assert.StartsWith("(2) ", english.Items[1].Label);
+            Assert.All(english.Items, item => Assert.DoesNotContain("subject_", item.Label));
+            Assert.Equal(choices.Items.Select(item => item.Url), english.Items.Select(item => item.Url));
+        }
+    }
 }

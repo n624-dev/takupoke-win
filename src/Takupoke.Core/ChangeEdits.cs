@@ -91,9 +91,10 @@ public sealed record ChangeColumnLayout(string Sheet, int HeaderRow, IReadOnlyLi
 /// <param name="AmbiguousRows">Rows of the reviewed file for which an earlier correction must be chosen again.</param>
 public sealed record PersonalChangeSettings(int Year, ChangeColumnLayout Layout, ChangeEdits? Rows, IReadOnlyList<ChangeEditEntry> History,
     string? ReviewedDigest = null, IReadOnlyList<int>? AmbiguousRows = null, IReadOnlyList<ChangeOriginalRow>? AmbiguousOriginals = null,
-    ChangeColumnLayout? AmbiguousLayout = null)
+    ChangeColumnLayout? AmbiguousLayout = null, string? ConfirmedLayoutDigest = null, bool NeedsLayoutConfirmation = false)
 {
     public bool Equals(PersonalChangeSettings? other) => other is not null && Year == other.Year && Layout == other.Layout && Rows == other.Rows
+        && ConfirmedLayoutDigest == other.ConfirmedLayoutDigest && NeedsLayoutConfirmation == other.NeedsLayoutConfirmation
         && ReviewedDigest == other.ReviewedDigest && History.SequenceEqual(other.History) && ChangeEditEquality.Same(AmbiguousRows, other.AmbiguousRows)
         && ChangeEditEquality.Same(AmbiguousOriginals, other.AmbiguousOriginals) && AmbiguousLayout == other.AmbiguousLayout;
     public override int GetHashCode() => HashCode.Combine(Year, ReviewedDigest, History.Count);
@@ -158,6 +159,22 @@ public sealed partial record ChangeEditTable(string Sheet, IReadOnlyList<string>
         return new(values, Issues(row), Sources(row), Uses1904 && DateColumn is { } column && column < values.Count && IsNumber(values[column]));
     }
 
+    /// <summary>Stable across row moves. Never use the printable row as an identifier.</summary>
+    internal string? OriginalKey(int row, bool legacy = false)
+    {
+        var original = Original(row);
+        if (original.HasUnresolvedFormula) return null;
+        // Appending columns with no cells in this row does not change its identity.
+        var width = legacy ? int.MaxValue : Math.Max(original.Values.Count,
+            original.Issues.Keys.Concat(original.Sources.Keys).DefaultIfEmpty(-1).Max() + 1);
+        return NotificationDiff.Digest(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Sheet, Headers = (OriginalHeaders ?? Headers).Take(width),
+            HeaderSources = (HeaderSources ?? NoSources).Where(pair => pair.Key < width).OrderBy(pair => pair.Key),
+            original.Values, original.Date1904, Issues = original.Issues.OrderBy(pair => pair.Key), Sources = original.Sources.OrderBy(pair => pair.Key)
+        }));
+    }
+
     /// <summary>The corrections in the form that is stored, tied to the exact rows they were made for.</summary>
     public ChangeEdits? Save(string sourceIdentity, string digest, int schoolYear, IReadOnlyDictionary<int, ChangeRowEdit> edits, CancellationToken token = default)
     {
@@ -188,7 +205,7 @@ public sealed partial record ChangeEditTable(string Sheet, IReadOnlyList<string>
     /// Where each saved column is now. The written columns must keep their positions; a column the editor added
     /// follows its own unique name when the school's file gains a column.
     /// </summary>
-    private Dictionary<int, int>? RestoredColumns(ChangeEdits saved)
+    internal Dictionary<int, int>? RestoredColumns(ChangeEdits saved)
     {
         var previous = saved.OriginalHeaders ?? saved.Headers; var current = OriginalHeaders ?? Headers;
         var before = saved.HeaderSources ?? NoSources; var after = HeaderSources ?? NoSources;

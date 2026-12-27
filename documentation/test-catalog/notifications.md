@@ -1,7 +1,7 @@
-# 通知・差分・実配信
+# 通知の件名と本文・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`8def7a7b1122468bb4f936f7f1c00a46e732641640b258e7776fc7284500dbf2`
+`c63dab59773f37b1d9ef515270769a39f7f10ac231e42684ede5efed6ff6ea02`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -43,6 +43,7 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `OneWorkbookRowForSeveralClassesCountsAsOneChange`
 - `UnconfirmedPlacesAndRowsKeptFromAnEarlierFileDoNotNotify`
 - `AnAppUpdateThatReadsTheSameFileDifferentlyDoesNotNotify`
+- `SameSlotWithdrawalsKeepTheirTargetsAndRetryTagInEitherOrder`
 
 ## [tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs](../../tests/Takupoke.Integration.Tests/NotificationCoordinatorTests.cs)
 
@@ -94,10 +95,14 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`
 - `CorruptRetentionSuspendsPrivateViewsWithoutClearingOsHistoryUntilConfirmedRecovery`
 - `SelectedSpecialWithoutFirstAnalysisRequiresAttentionOnBothScheduleViews`
+- `PastEventYearsStayOutOfAutomaticChecks`
+- `SchoolYearSaveUsesTheParserRulesBeforeChangingPreferences`
+- `OfflineNotificationsRespectRegistrationPermissionAndWindowsTagLength`
 
 ## [tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs](../../tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs)
 
 - `ADeliveredNoticeCarriesItsTargetBackWhenItIsOpened`
+- `NotificationTitleAndBodyIdentifyTheUpdate`
 - `RealDeliverySuccessRemainsInStatusWhileTheOsSettingIsReadAgain`
 - `DeliveryRejectionOrExceptionIsDisplayedAndSuccessReplacesIt`
 - `UnsupportedAndFailedRegistrationStayVisibleAndCannotDeliver`

@@ -1,7 +1,7 @@
 # Strict PDF・文字・罫線・試験・返却
 
 対応関係・宣言名・実行方法のSHA-256：
-`e77be1bb79153ef1f22ecab487d21c9160529486c72cc5039ad16e05b84fb22a`
+`922b45d80c7c7b726f8c805c6ed13a5b5a63fecbe40f1f4190628a33f22df275`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -15,6 +15,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - [src/Takupoke.Infrastructure/Parsing/BoundedXml.cs](../../src/Takupoke.Infrastructure/Parsing/BoundedXml.cs)
 - [src/Takupoke.Infrastructure/Parsing/BoundedZip.cs](../../src/Takupoke.Infrastructure/Parsing/BoundedZip.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfLayout.cs](../../src/Takupoke.Infrastructure/Parsing/PdfLayout.cs)
+- [src/Takupoke.Infrastructure/Parsing/PdfTimetableGrid.cs](../../src/Takupoke.Infrastructure/Parsing/PdfTimetableGrid.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfPathEngine.cs](../../src/Takupoke.Infrastructure/Parsing/PdfPathEngine.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfPigLayoutReader.cs](../../src/Takupoke.Infrastructure/Parsing/PdfPigLayoutReader.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Special.cs](../../src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Special.cs)
@@ -22,6 +23,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - [src/Takupoke.Infrastructure/Parsing/PdfTextEngine.cs](../../src/Takupoke.Infrastructure/Parsing/PdfTextEngine.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfUnicodeMap.cs](../../src/Takupoke.Infrastructure/Parsing/PdfUnicodeMap.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.cs](../../src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.cs)
+- [src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.Dots.cs](../../src/Takupoke.Infrastructure/Parsing/PdfPaintVisibility.Dots.cs)
 - [tests/shared/FictionalTimetablePdf.cs](../../tests/shared/FictionalTimetablePdf.cs)
 - [tests/Takupoke.Integration.Tests/fixtures/fictional-noto.json](../../tests/Takupoke.Integration.Tests/fixtures/fictional-noto.json)
 - [tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json](../../tests/Takupoke.Integration.Tests/fixtures/fictional-noto-special.json)
@@ -52,6 +54,53 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `SavedPdfTextIsReadOnlyForTheRequestedPageEvenWithoutATimetableGrid`
 - `ReaderVerifiesACompleteSyntheticPdfWithExplicitUnicodeAndFontMetrics`
 - `ReaderRejectsMissingMappingAndFormObjects`
+
+## [tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs](../../tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs)
+
+- `ClassRowsCanMeetAtADoubleRule`
+- `ADayStillUnderExaminationCanReplaceItsKomaHeadings`
+- `CombinedRuledTablesMatchEveryPrintedLesson`
+- `OffsetHeadingEdgesRetainTheWholeUpperLesson`
+- `SharedPartSurvivesShortRowsAndNeighbouringDividers`
+- `LastPeriodHeightDeterminesWhetherTheThirdIsShared`
+- `BottomFrameCannotAppendNotesToTheLastFullWidthLesson`
+- `RecoveryKeepsFirstPeriodUpperPartAndBottomExtension`
+- `SharedRecoveryTextIsClaimedOnceAndShownToBothClasses`
+- `ShortBreaksPreserveExamAndReturnPeriodsInBothReaders`
+- `ExamSpacerMustBeEmptyInBothReaders`
+- `DistantReturnDatesCanShareTheirRowWithAClassHeading`
+- `SegmentedKomaBandStopsBeforeTheSharedLessonDivider`
+- `PartialSingleDayKomaBorderIsNotALesson`
+- `ReturnCannotDropAnUnlabelledLessonBetweenBorders`
+- `ThinStrokeUsesItsPrintedWidthAndStillRejectsCoveringInk`
+- `DenseBottomRulesAreBoundedAndGridLookupsCanBeCancelled`
+- `AdjacentThirdsTakePrecedenceOverADisplacedLine`
+- `RecoveryBindsAMergedLowerPartToBothPeriodsOnly`
+- `TimeAndNotesAboveTheFirstReturnClassAreOutsideTheLessons`
+- `LongClassColumnDoesNotTurnTheFollowingFrameIntoLessons`
+- `RecoveryRefusesReplacementCharactersInPrintedFields`
+- `RecoveryRequiresSolidStrokesInTheActiveGraphicsState`
+- `FilledDotsDivideTwoLessonsInBothReaders`
+- `EightVerticalDotsMustShareOneFill`
+- `AdjacentDottedDividersSurviveButUnderlinesAndShadingDoNot`
+- `ShortBreakInTheSavedPdfSurvivesExtractionAndRecovery`
+- `OffsetHalvesOfABrokenSideStillCloseTheMergedBottom`
+- `RecoveryDoesNotClassifyAnEntireUpperTierAsNotes`
+- `MissingFirstPeriodRuleKeepsTheUpperLessonInBothReaders`
+- `OffsetRulesCannotSilentlyDiscardAnAnnotationShapedLesson`
+- `DayTotalsBelowTheCommonBottomStayOutsideBothTimetables`
+- `MajorityThirdsKeepTheSharedLessonInBothReaders`
+- `ReturnDatesUseThePrintedDayDividers`
+- `PaddedDateHeadingsAgreeInBothReaders`
+- `ReturnNotesDistinguishDecemberFromNumberedOrPaddedFebruary`
+- `ReturnNoteCoversEveryOrdinaryColumn`
+- `ReturnClocksFollowTheFirstPrintedColumnAfterRecovery`
+- `SteppedKomaRulesUseEachPeriodsOwnTop`
+- `WideDayGapsStillBoundADividedReturnClass`
+- `MissingReturnSeparatorIsAllowedOnlyAcrossEmptyCells`
+- `BoxedReturnNoteNeedsItsOwnClassColumnLabel`
+- `SteppedExamHeadingKeepsTheFirstDateInBothReaders`
+- `SpecialCellTextDoesNotAllocateAPageSizedSortPerCell`
 
 ## [tests/Takupoke.Integration.Tests/PdfVisibilityTests.cs](../../tests/Takupoke.Integration.Tests/PdfVisibilityTests.cs)
 

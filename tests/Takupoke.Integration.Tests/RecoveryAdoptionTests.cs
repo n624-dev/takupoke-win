@@ -72,6 +72,86 @@ public sealed class RecoveryAdoptionTests : IDisposable
         Assert.Equal(RecoveryCode.DifferentPeriod, await Refusal(() => coordinator.RecoverAsync(Kind, () => true)));
     }
 
+    // Hand-transcribed schema from 5dc8e418 (RecoveryModels, DataCodec,
+    // RecoveryValidator.Accept). One class, five eight-period cells. Hash
+    // the compact camel-case JSON, including nulls and uppercase Unicode escapes.
+    [Fact]
+    public void PublishedRecoveryFingerprintsSurviveDecoding()
+    {
+        var saved = DataCodec.Decode<RecoveryAdopted>(File.ReadAllBytes(Path.Combine(Fixtures, "fictional-recovery-v2.json")));
+        Assert.Equal(saved.Acceptance.ScopeHash, RecoveryValidator.Fingerprint(saved.Document));
+        Assert.Equal(saved.Acceptance.ResultHash, RecoveryValidator.Fingerprint(saved.Result));
+        Assert.Equal(new RecoveryMetadata("rule", "rules", "3", "3", "1", 2, 9, "2"), saved.Result.Metadata);
+        Assert.Equal(saved.Result.Metadata, saved.Acceptance.Metadata);
+        Assert.Equal(["versions"], RecoveryValidator.Validate(saved.Document, saved.Result));
+        Assert.False(RecoveryValidator.CanReuse(saved, saved.Document.PdfHash));
+        var lessons = RecoveryConversion.Timetable(saved.Document, saved.Result).Lessons;
+        Assert.Equal(Enumerable.Range(1, 8), lessons.Select(l => l.Period));
+        Assert.All(lessons, lesson => Assert.Equal("架空甲", lesson.Names.Subject));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedOrUnsavedMigrationRetriesTheLocalCopyAfterRestart(bool cancel)
+    {
+        await using (var store = Store())
+        {
+            var coordinator = await Refused(store);
+            await coordinator.AdoptAsync(await coordinator.RecoverAsync(Kind, () => true), () => true);
+            var saved = (await Read<MaterialAnalysis>(store, "analysis"))!;
+            var old = saved with { ParserVersion = saved.ParserVersion - 1 };
+            await store.WriteAsync(await store.BeginAsync(), "analysis." + Kind, old);
+            File.Delete(_file);
+            if (cancel)
+            {
+                using var stopped = new CancellationTokenSource();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => coordinator.CheckAsync(Kind, 2026,
+                    step => { if (step == FileCheckStep.Saving) stopped.Cancel(); }, stopped.Token));
+            }
+            else
+            {
+                Sql("CREATE TRIGGER reject_save BEFORE INSERT ON entry WHEN NEW.key='analysis.ExamReturn' BEGIN SELECT RAISE(ABORT,'fictional'); END;");
+                var failed = await coordinator.RefreshAsync(Kind, 2026);
+                Assert.True(failed.SaveFailed);
+                Assert.Equal("解析結果を保存できません。", failed.Error);
+                Sql("DROP TRIGGER reject_save");
+            }
+            Assert.Equal(DataCodec.Encode(old), DataCodec.Encode((await Read<MaterialAnalysis>(store, "analysis"))!));
+            Assert.Null((await Read<MaterialAttempt>(store, "attempt"))!.Failure);
+            Assert.Null((await Read<MaterialAttempt>(store, "acquisition"))?.Failure);
+        }
+        await using var reopened = Store();
+        Assert.True((await Coordinator(reopened).RefreshAsync(Kind, 2026)).Reanalyzed);
+        Assert.Equal(PdfScheduleParser.SpecialVersion, (await Read<MaterialAnalysis>(reopened, "analysis"))!.ParserVersion);
+    }
+
+    [Fact]
+    public async Task RecoveryOnlyUpgradeReadsTheLocalCopyBeforeContactingTheProvider()
+    {
+        await using (var store = Store())
+        {
+            var coordinator = await Refused(store);
+            var preview = await coordinator.RecoverAsync(Kind, () => true);
+            var source = (await Read<SourceRecord>(store, "selection"))!;
+            var result = preview.Result with { Metadata = preview.Result.Metadata with { ValidatorVersion = 10 } };
+            var saved = RecoveryConversion.Analysis(source, new(preview.Document, result, RecoveryValidator.Accept(preview.Document, result, _clock.Now)));
+            await store.SaveAnalysisAsync(await store.BeginAsync(), saved);
+        }
+        File.Delete(_file);
+        await using var reopened = Store();
+        var next = Coordinator(reopened);
+        var sourceAfter = (await Read<SourceRecord>(reopened, "selection"))!;
+        var previous = (await Read<MaterialAnalysis>(reopened, "analysis"))!;
+        Assert.True(MaterialCoordinator.NeedsMigration(sourceAfter, previous, await Read<MaterialAttempt>(reopened, "attempt"), 2026));
+        Assert.False((await next.RefreshAsync(Kind, 2026)).Parsed);
+        var attempt = (await Read<MaterialAttempt>(reopened, "attempt"))!;
+        Assert.Equal("P03", attempt.Failure);
+        Assert.False(MaterialCoordinator.NeedsMigration(sourceAfter, previous, attempt, 2026));
+        Assert.Equal(DataCodec.Encode(previous), DataCodec.Encode((await Read<MaterialAnalysis>(reopened, "analysis"))!));
+        Assert.Equal(RecoveryMetadata.Rules, (await next.RecoverAsync(Kind, () => true)).Result.Metadata);
+    }
+
     [Fact]
     public async Task AdoptedResultIsUsedAndKeptWhileTheSameFileIsSelected()
     {
@@ -106,6 +186,58 @@ public sealed class RecoveryAdoptionTests : IDisposable
         Assert.False((await next.RefreshAsync(Kind, 2026)).Parsed);
         Assert.Equal("P15", (await Read<MaterialAttempt>(reopened, "attempt"))!.Failure);
         Assert.Equal(renewed.SourceDigest, (await Read<MaterialAnalysis>(reopened, "analysis"))!.SourceDigest);
+    }
+
+    [Theory]
+    [InlineData(false, 13)]
+    [InlineData(true, 13)]
+    [InlineData(false, 14)]
+    [InlineData(true, 14)]
+    [InlineData(false, 15)]
+    [InlineData(true, 15)]
+    [InlineData(false, 16)]
+    [InlineData(true, 16)]
+    public async Task EarlierGridRulesRequireFreshConfirmationAfterRestart(bool manual, int parserVersion)
+    {
+        Assert.Equal(17, PdfScheduleParser.TimetableVersion);
+        Assert.Equal(17, PdfScheduleParser.SpecialVersion);
+        var oldRules = parserVersion == 13 ? new RecoveryMetadata("rule", "rules", "3", "3", "1", 2, 9, "2")
+            : parserVersion == 14 ? new RecoveryMetadata("rule", "rules", "4", "4", "1", 3, 10, "3")
+            : new RecoveryMetadata("rule", "rules", "4", "4", "1", 3, parserVersion == 15 ? 11 : 12, "4");
+        await using (var store = Store())
+        {
+            var coordinator = await Refused(store);
+            var preview = await coordinator.RecoverAsync(Kind, () => true);
+            var oldResult = preview.Result with { Metadata = oldRules };
+            var acceptance = RecoveryValidator.Accept(preview.Document, oldResult, _clock.Now);
+            var source = (await Read<SourceRecord>(store, "selection"))!;
+            var saved = RecoveryConversion.Analysis(source, new(preview.Document, oldResult, acceptance)) with { ParserVersion = parserVersion };
+            await store.SaveAnalysisAsync(await store.BeginAsync(), saved);
+        }
+        await using var reopened = Store();
+        var next = Coordinator(reopened);
+        var previous = (await Read<MaterialAnalysis>(reopened, "analysis"))!;
+        Assert.Equal(oldRules, previous.Recovery!.Result.Metadata);
+        Assert.False(RecoveryValidator.CanReuse(previous.Recovery, previous.SourceDigest));
+        var check = manual ? await next.ReparseAsync(Kind, 2026) : await next.RefreshAsync(Kind, 2026);
+        Assert.False(check.Parsed);
+        Assert.Equal("P03", (await Read<MaterialAttempt>(reopened, "attempt"))!.Failure);
+        var fresh = await next.RecoverAsync(Kind, () => true);
+        Assert.NotEqual(oldRules, fresh.Result.Metadata);
+        using var stopped = new CancellationTokenSource();
+        stopped.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => next.AdoptAsync(fresh, () => true, stopped.Token));
+        Sql("CREATE TRIGGER fictional_reject BEFORE INSERT ON entry WHEN NEW.key='analysis.ExamReturn' BEGIN SELECT RAISE(ABORT,'fictional'); END;");
+        Assert.Equal(RecoveryCode.NotSaved, await Refusal(() => next.AdoptAsync(fresh, () => true)));
+        Sql("DROP TRIGGER fictional_reject");
+        Assert.Equal(DataCodec.Encode(previous), DataCodec.Encode((await Read<MaterialAnalysis>(reopened, "analysis"))!));
+        await next.AdoptAsync(fresh, () => true);
+        var current = (await Read<MaterialAnalysis>(reopened, "analysis"))!;
+        Assert.Equal(PdfScheduleParser.SpecialVersion, current.ParserVersion);
+        Assert.True(RecoveryValidator.CanReuse(current.Recovery!, current.SourceDigest));
+        _clock.Now = _clock.Now.AddMonths(manual ? 12 : 6);
+        Assert.Equal(RecoveryCode.NeedsAnalysis, await Refusal(() => next.AdoptAsync(fresh, () => true)));
+        Assert.Null(await Read<MaterialAnalysis>(reopened, "analysis"));
     }
 
     [Theory]

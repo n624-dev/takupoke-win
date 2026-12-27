@@ -151,6 +151,7 @@ public sealed partial class AppViewModel
                 {
                     _sourceChecks.Remove(year);
                     RefreshCountdown();
+                    StatusChanged?.Invoke();
                     if (followUp) ScheduleEventSourceFollowUp(year, target, remaining);
                 }
                 cancellation.Dispose(); completion.TrySetResult();

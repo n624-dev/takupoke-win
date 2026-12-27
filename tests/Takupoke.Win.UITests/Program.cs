@@ -52,7 +52,7 @@ internal static partial class Program
             if (Environment.GetEnvironmentVariable("TAKUPOKE_OFFLINE_TEST_MODE") == "1")
                 Console.Error.WriteLine("Synthetic native window: " + _window?.Current.BoundingRectangle);
             if (Environment.GetEnvironmentVariable("TAKUPOKE_OFFLINE_TEST_MODE") == "1")
-                foreach (var id in new[] { "page-scroller", "status-bar", "timetable-grid-scroller", "page-timetable", "synthetic-lesson" })
+                foreach (var id in new[] { "page-scroller", "operation-status", "operation-progress", "dismiss-status", "cancel-operation", "timetable-grid-scroller", "page-timetable", "synthetic-lesson" })
                 {
                     try
                     {

@@ -1,7 +1,7 @@
-# WinUI画面・行選択・表示領域・実操作・再起動
+# WinUIの表示と操作・リンクの列とTab順・設定とステータス・使い方とアプリ情報・ファイルとPDFの復旧・時間割の右ペインと変更のプレビュー・行選択・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`80fbe2bd71b70aafb43da8baf736dd7e715dddbacc605531debc2607fae9f821`
+`cc0010b98765f06ad96953f6240fc451f9f570d7ca95256820ecb3b92f62af96`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -31,6 +31,7 @@
 - [src/Takupoke.Win/MainWindow.PublicStatus.cs](../../src/Takupoke.Win/MainWindow.PublicStatus.cs)
 - [src/Takupoke.Win/MainWindow.Settings.cs](../../src/Takupoke.Win/MainWindow.Settings.cs)
 - [src/Takupoke.Win/MainWindow.Timetable.cs](../../src/Takupoke.Win/MainWindow.Timetable.cs)
+- [src/Takupoke.Win/MainWindow.WeekPane.cs](../../src/Takupoke.Win/MainWindow.WeekPane.cs)
 - [src/Takupoke.Win/MainWindow.xaml](../../src/Takupoke.Win/MainWindow.xaml)
 - [src/Takupoke.Win/MainWindow.xaml.cs](../../src/Takupoke.Win/MainWindow.xaml.cs)
 - [src/Takupoke.Win/Platform/BrowserAuthenticator.cs](../../src/Takupoke.Win/Platform/BrowserAuthenticator.cs)
@@ -47,11 +48,18 @@
 - [tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs](../../tests/Takupoke.Integration.Tests/CSharpMethodProbe.cs)
 - [tests/Takupoke.Win.UITests/Program.Controls.cs](../../tests/Takupoke.Win.UITests/Program.Controls.cs)
 - [tests/Takupoke.Win.UITests/Program.Fixture.cs](../../tests/Takupoke.Win.UITests/Program.Fixture.cs)
+- [tests/Takupoke.Win.UITests/Program.WeekPointer.cs](../../tests/Takupoke.Win.UITests/Program.WeekPointer.cs)
 - [tests/Takupoke.Win.UITests/Program.cs](../../tests/Takupoke.Win.UITests/Program.cs)
-- [tests/Takupoke.Win.UITests/ScreenReview.cs](../../tests/Takupoke.Win.UITests/ScreenReview.cs)
 - [tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj](../../tests/Takupoke.Win.UITests/Takupoke.Win.UITests.csproj)
 - [tests/Takupoke.Win.UITests/startup-smoke.ps1](../../tests/Takupoke.Win.UITests/startup-smoke.ps1)
 - [src/Takupoke.Win/MainWindow.Recovery.cs](../../src/Takupoke.Win/MainWindow.Recovery.cs)
+
+## [tests/Takupoke.Win.UITests/ScreenReview.cs](../../tests/Takupoke.Win.UITests/ScreenReview.cs)
+
+- `CheckTimetableColumns`
+- `CheckLinkGlyph`
+- `CheckLinkColumns`
+- `CheckWeekPane`
 
 ## [tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs](../../tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs)
 
@@ -111,6 +119,9 @@
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`
 - `CorruptRetentionSuspendsPrivateViewsWithoutClearingOsHistoryUntilConfirmedRecovery`
 - `SelectedSpecialWithoutFirstAnalysisRequiresAttentionOnBothScheduleViews`
+- `PastEventYearsStayOutOfAutomaticChecks`
+- `SchoolYearSaveUsesTheParserRulesBeforeChangingPreferences`
+- `OfflineNotificationsRespectRegistrationPermissionAndWindowsTagLength`
 
 ## [tests/Takupoke.Win.UITests/Program.RetentionRecovery.cs](../../tests/Takupoke.Win.UITests/Program.RetentionRecovery.cs)
 
@@ -151,6 +162,7 @@
 - `CheckNavigationDuringWrites`
 - `CheckPersonalCalendar`
 - `CheckSyllabusAndDataSelection`
+- `CheckSyllabusChoices`
 - `CheckStatusDetails`
 - `CheckWeekEvents`
 - `CheckPersonalEventColumns`

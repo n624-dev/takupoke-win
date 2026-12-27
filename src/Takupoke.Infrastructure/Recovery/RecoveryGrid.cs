@@ -15,19 +15,11 @@ internal sealed class RecoveryGrid(PdfPageLayout page, CancellationToken token)
         if (_visits > 64_000_000) throw new RecoveryException(RecoveryCode.Limit, "P08");
         if (old / 128 != _visits / 128) token.ThrowIfCancellationRequested();
     }
+    public PdfGrid Geometry { get; } = new(page, token);
     public PdfBox Box(double x, double y)
     {
-        token.ThrowIfCancellationRequested(); Visit(page.Lines.Count * 2);
-        double left = double.NegativeInfinity, top = double.NegativeInfinity, right = double.PositiveInfinity, bottom = double.PositiveInfinity;
-        foreach (var line in page.Lines)
-        {
-            if (line.Vertical && line.Y1 - 0.8 <= y && y <= line.Y2 + 0.8)
-            { if (line.X1 < x - 0.5) left = Math.Max(left, line.X1); if (line.X1 > x + 0.5) right = Math.Min(right, line.X1); }
-            if (line.Horizontal && line.X1 - 0.8 <= x && x <= line.X2 + 0.8)
-            { if (line.Y1 < y - 0.5) top = Math.Max(top, line.Y1); if (line.Y1 > y + 0.5) bottom = Math.Min(bottom, line.Y1); }
-        }
-        return double.IsFinite(left) && double.IsFinite(top) && double.IsFinite(right) && double.IsFinite(bottom)
-            ? new(left, top, right, bottom) : throw new RecoveryException(RecoveryCode.Unsupported, "P08");
+        try { return Geometry.Box(x, y); }
+        catch (PdfParseException error) { throw RecoveryException.From(error); }
     }
     /// <summary>The glyphs whose centre lies inside the cell, in the order of the file.</summary>
     public IReadOnlyList<PdfGlyph> Glyphs(PdfBox box)
@@ -59,27 +51,6 @@ internal sealed class RecoveryGrid(PdfPageLayout page, CancellationToken token)
         token.ThrowIfCancellationRequested();
         try { return PdfGrid.TimetableText(glyphs); }
         catch (PdfParseException error) { throw RecoveryException.From(error); }
-    }
-    /// <summary>Every lesson cell inside the identified class rows and period columns; notes elsewhere cannot set the field positions.</summary>
-    public IReadOnlyList<PdfBox> LessonBoxes(IEnumerable<PdfBox> rows, IReadOnlyList<double> columns)
-    {
-        var boxes = new HashSet<PdfBox>();
-        foreach (var row in rows)
-            foreach (var x in columns)
-            {
-                Visit(page.Lines.Count + 1);
-                var edges = page.Lines.Where(l => l.Horizontal && l.X1 - 0.5 <= x && x <= l.X2 + 0.5 && row.Top + 1 < l.Y1 && l.Y1 < row.Bottom - 1)
-                    .Select(l => l.Y1).Distinct().Order().Prepend(row.Top).Append(row.Bottom).ToArray();
-                for (var i = 0; i + 1 < edges.Length; i++)
-                {
-                    if (edges[i + 1] - edges[i] < 2) continue;
-                    var cell = Box(x, (edges[i] + edges[i + 1]) / 2);
-                    if (cell.Top < row.Top - 0.8 || cell.Bottom > row.Bottom + 0.8) throw new RecoveryException(RecoveryCode.Ambiguous, "P08");
-                    boxes.Add(cell);
-                    if (boxes.Count > 10_000) throw new RecoveryException(RecoveryCode.Limit);
-                }
-            }
-        return [.. boxes];
     }
     /// <summary>
     /// Subject, teacher and room of a cell. A missing row must not move the next one into its place: with fewer than

@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -46,6 +47,8 @@ public sealed partial class MainWindow : Window
         // Poll only the display setting; native ThemeResources still follow Windows.
         _lastHighContrast = _accessibility.HighContrast;
         KeepPageScroll();
+        if (_model.OfflineTest) ObserveWeekInput();
+        PageColumns.SizeChanged += (_, _) => ResizeWeekPane();
         _themeTimer = DispatcherQueue.CreateTimer(); _themeTimer.Interval = TimeSpan.FromSeconds(15);
         _themeTimer.Tick += (_, _) => { var current = _accessibility.HighContrast; if (current != _lastHighContrast) { _lastHighContrast = current; ApplyWindowChrome(); if (_ready) RebuildForm(); } };
         _themeTimer.Start();
@@ -58,14 +61,16 @@ public sealed partial class MainWindow : Window
         {
             if (_model.OfflineTest)
                 try { File.WriteAllText(Path.Combine(_model.Root, "offline-clock-ticks.txt"), (++_offlineClockTicks).ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch { }
-            if (_page == "timetable" && !_model.Busy && !_selectingMaterial) Render();
+            if (_page == "timetable" && !_selectingMaterial) Render();
         };
-        _model.HomeClockChanged += () => { if (_page == "home" && !_model.Busy && !_selectingMaterial) Render(); };
+        _model.HomeClockChanged += () => { if (_page == "home" && !_selectingMaterial) Render(); };
         _model.PropertyChanged += (_, _) => UpdateStatus();
-        _model.PrivateDataCleared += () => { ClosePrivatePopups(); if (_activeDialog is { } active) { active.Content = null; active.Hide(); } CloseBrowser(); ClearPdfPage(); _pdfDialog?.Hide(); Render(); };
+        _model.PrivateDataCleared += () => { _selectedDetail = _reboundDetail = null; WeekPane.Content = null; ClosePrivatePopups(); if (_activeDialog is { } active) { active.Content = null; active.Hide(); } CloseBrowser(); ClearPdfPage(); _pdfDialog?.Hide(); Render(); };
         _model.CountdownActivated += OpenCountdownNotice;
         _model.NotificationActivated += () =>
         {
+            _selectedDetail = null;
+            _weekDialog?.Hide();
             if (ReferenceEquals(Navigation.SelectedItem, Navigation.MenuItems[2])) { _page = "timetable"; Render(); }
             else Navigation.SelectedItem = Navigation.MenuItems[2];
             ShowWindow();
@@ -160,20 +165,61 @@ public sealed partial class MainWindow : Window
     }
     private void Cancel_Click(object sender, RoutedEventArgs args) => _model.Cancel();
     private void DismissStatus_Click(object sender, RoutedEventArgs args) => _model.DismissStatus();
+    private TextBlock? _inlineStatus;
+    private bool _statusInView;
+    private string? _announcedWarning;
+
+    private TextBlock SharedWarning(string message) => InlineStatus(ScheduleWarning(message));
+
+    private TextBlock InlineStatus(TextBlock text)
+    {
+        _inlineStatus = text;
+        _statusInView = false;
+        AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
+        text.Loaded += (_, _) => { if (ReferenceEquals(text, _inlineStatus)) UpdateStatus(); };
+        text.EffectiveViewportChanged += (_, args) =>
+        {
+            if (!ReferenceEquals(text, _inlineStatus)) return;
+            var viewport = args.EffectiveViewport;
+            _statusInView = viewport.Y <= 0 && viewport.Y + viewport.Height >= text.ActualHeight
+                && text.ActualHeight > 0 && viewport.Width > 0;
+            UpdateStatus();
+        };
+        return text;
+    }
+
     private void UpdateStatus()
     {
-        StatusText.Text = _model.Busy ? _model.OperationStatus : _model.Status;
-        StatusBar.Visibility = _model.Busy || _model.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        DismissStatusButton.Visibility = !_model.Busy && _model.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var status = _model.Status;
+        if (_model.Busy || status != _announcedWarning) _announcedWarning = null;
+        var inline = !_model.Busy && !_dialogOpen && _statusInView && _inlineStatus is { IsLoaded: true } text
+            && AutomationProperties.GetName(text) == status;
+        var showResult = !inline && status.Length > 0;
+        StatusBar.Visibility = _model.Busy || showResult ? Visibility.Visible : Visibility.Collapsed;
+        StatusText.Text = _model.Busy ? _model.OperationStatus : showResult ? status : "";
+        DismissStatusButton.Visibility = !_model.Busy && showResult ? Visibility.Visible : Visibility.Collapsed;
+        var source = inline ? _inlineStatus : StatusText;
+        if (!_model.Busy && status.Length > 0 && status == _model.SharedUpdateMessage
+            && _announcedWarning is null && source is { IsLoaded: true }
+            && FrameworkElementAutomationPeer.CreatePeerForElement(source) is { } peer)
+        {
+            _announcedWarning = status;
+            peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
         Activity.Visibility = CancelButton.Visibility = _model.Busy ? Visibility.Visible : Visibility.Collapsed;
-        PageHost.IsEnabled = !_model.Locked;
-        foreach (var control in _operationControls) control.IsEnabled = !_model.Busy && _model.PreferencesReady && !_model.Locked;
+        PageHost.IsEnabled = WeekPane.IsEnabled = !_model.Locked;
+        foreach (var control in _operationControls)
+            control.IsEnabled = !_model.Busy && _model.PreferencesReady && !_model.Locked &&
+                (_selectedData.Count > 0 || AutomationProperties.GetAutomationId(control) is not ("setup-account" or "update-account"));
         foreach (var control in _preferenceControls) control.IsEnabled = _model.PreferencesReady && !_model.Locked;
     }
+    private (bool, bool, bool, bool) _renderedRecovery;
     private void Render()
     {
-        if (_dialogOpen || _selectingMaterial || DeferRenderForPopups()) { UpdateStatus(); return; }
+        if (_dialogOpen || DeferRenderForPopups()) { UpdateStatus(); return; }
         _popupRenderPending = false;
+        var recoveryState = (_model.PeriodChangedNotice, _model.RetentionReadFailed, _model.RetentionRecoveryNeeded, _model.Locked);
+        if (_renderedRecovery != recoveryState) { _formPage = null; _renderedRecovery = recoveryState; }
         if (RefreshForm()) return;
         var pageChanged = _renderedPage != _page;
         if (!pageChanged && _page == "timetable" && !_restoringTimetableScroll && _timetableScroller is { } previousScroller)
@@ -187,7 +233,7 @@ public sealed partial class MainWindow : Window
         if (_model.Preferences.MainColor != "default")
             foreach (var theme in new[] { "Light", "Dark" })
             {
-                var tint = MainAccentColor(); var dark = theme == "Dark"; var tintText = TextOnTint(tint);
+                var dark = theme == "Dark"; var tint = MainAccentColor(dark); var tintText = TextOnTint(tint);
                 var resources = new ResourceDictionary();
                 resources["AccentFillColorDefaultBrush"] = new SolidColorBrush(tint);
                 resources["AccentFillColorSecondaryBrush"] = new SolidColorBrush(tint) { Opacity = ReadableFillOpacity(tint, tintText, dark, 0.9) };
@@ -205,7 +251,9 @@ public sealed partial class MainWindow : Window
             RootGrid.Resources.ThemeDictionaries["HighContrast"] = highContrast;
         }
         foreach (var theme in new[] { "Light", "Dark" })
-            ((SolidColorBrush)((ResourceDictionary)Navigation.Resources.ThemeDictionaries[theme])["NavigationViewSelectionIndicatorForeground"]).Color = MainAccentColor();
+            ((SolidColorBrush)((ResourceDictionary)Navigation.Resources.ThemeDictionaries[theme])["NavigationViewSelectionIndicatorForeground"]).Color = MainAccentColor(theme == "Dark");
+        _inlineStatus = null; _statusInView = false;
+        ResetWeekPane(pageChanged);
         PageContent.Children.Clear(); _operationControls.Clear(); _preferenceControls.Clear();
         UpdatePageLayout();
         PageContent.Spacing = 24;
@@ -232,10 +280,20 @@ public sealed partial class MainWindow : Window
         else if (_page == "countdown.pick") BuildCountdownPicker();
         else if (_page == "countdown.edit") BuildCountdownEditor();
         else switch (_page) { case "links": BuildLinks(); break; case "timetable": BuildTimetable(); break; case "settings": BuildSettings(); break; default: BuildHome(); break; }
-        if (_model.RetentionRecoveryNeeded)
+        if (_model.PeriodChangedNotice && !_model.Locked)
         {
-            var recovery = Panel(Text(Tr("保存期間の管理情報が破損しているため、学校データを利用できません。")));
-            recovery.Children.Add(Button(Tr("保存期間の管理情報を復旧"), async () =>
+            PageContent.Children.Insert(0, Card(Panel(SettingsSectionTitle(Tr("保存データを削除しました")),
+                Text(Tr("保存期間が切り替わりました。ファイルを選び直し、学校アカウントでデータを再取得してください。")),
+                PreferenceControl(Button(Tr("設定する"), () => { _model.DismissPeriodNotice(); return InitialSetup(); }, "period-setup")),
+                Button(Tr("あとで"), () => { _model.DismissPeriodNotice(); Render(); return Task.CompletedTask; }, "period-later"))));
+        }
+        if (_model.RetentionReadFailed || _model.RetentionRecoveryNeeded)
+        {
+            var recovery = Panel(ScheduleWarning(_model.RetentionRecoveryNeeded ? Tr("保存期間の管理情報が破損しているため、学校データを利用できません。") : Tr("保存期間の管理情報を読み込めません。")),
+                Button(Tr("再試行"), _model.RetryScheduleReadAsync, "retention-retry"),
+                Button(Tr("公開の学校行事"), () => OpenPage("events"), "retention-events"),
+                Button(Tr("カウントダウン"), () => OpenPage("countdown"), "retention-countdown"));
+            if (_model.RetentionRecoveryNeeded) recovery.Children.Add(Button(Tr("保存期間の管理情報を復旧"), async () =>
             {
                 if (await Dialog(Tr("学校データを初期化して復旧しますか？"),
                     Text(Tr("破損した管理情報を隔離し、保存済みの学校データを削除して保存期間を設定し直します。個人設定・公開行事・OneDriveなどの元ファイルは保持します。")),
@@ -251,6 +309,7 @@ public sealed partial class MainWindow : Window
             var page = _page;
             DispatcherQueue.TryEnqueue(() => { if (_page == page) PageScroller.ChangeView(0, 0, null, true); });
         }
+        if (_weekFocus is { } requestedFocus) { focusId = requestedFocus; _weekFocus = null; }
         if (focusId.Length > 0)
         {
             var focusPage = _page;
@@ -259,17 +318,17 @@ public sealed partial class MainWindow : Window
                 if (_page != focusPage || _dialogOpen || _activePopups.Count > 0 || _model.Locked) return;
                 // New controls need to enter the visual tree before accepting focus.
                 PageContent.UpdateLayout();
-                FindById(PageContent, focusId)?.Focus(FocusState.Programmatic);
+                (FindById(PageContent, focusId) ?? FindById(WeekPane, focusId))?.Focus(FocusState.Programmatic);
             });
         }
         UpdateStatusVisibility();
     }
-    private Windows.UI.Color MainAccentColor() => _model.Preferences.MainColor == "default"
-        ? _uiSettings.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent) : LinkColor(_model.Preferences.MainColor);
+    private Windows.UI.Color MainAccentColor(bool? dark = null) => _model.Preferences.MainColor == "default"
+        ? _uiSettings.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent) : LinkColor(_model.Preferences.MainColor, dark);
     private Brush ActionBrush => _accessibility.HighContrast
         ? (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] : new SolidColorBrush(ReadableTextColor(MainAccentColor(), RootGrid.ActualTheme == ElementTheme.Dark));
     private Brush WarningBrush => _accessibility.HighContrast
-        ? (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] : new SolidColorBrush(ReadableTextColor(LinkColor("orange"), RootGrid.ActualTheme == ElementTheme.Dark));
+        ? (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] : new SolidColorBrush(ReadableTextColor(Windows.UI.Color.FromArgb(255, 0xEA, 0x58, 0x0C), RootGrid.ActualTheme == ElementTheme.Dark));
     private Button AccentButton(string label, Func<Task> action, string? id = null)
     { var button = Button(label, action, id); button.Foreground = ActionBrush; return button; }
     private static Control? FindById(DependencyObject root, string id)
@@ -294,6 +353,19 @@ public sealed partial class MainWindow : Window
     private void Add(UIElement element) { RegisterPopupTree(element); PageContent.Children.Add(element); }
     private T OperationControl<T>(T control) where T : Control { _operationControls.Add(control); control.IsEnabled = !_model.Busy && _model.PreferencesReady; return control; }
     private T PreferenceControl<T>(T control) where T : Control { _preferenceControls.Add(control); control.IsEnabled = _model.PreferencesReady; return control; }
+    private Button WrappingButton(string label, Func<Task> action, string id)
+    {
+        var button = Button(label, action, id);
+        var caption = Text(label); caption.IsTextSelectionEnabled = false;
+        button.Content = caption;
+        return button;
+    }
+    private Button MaterialButton(string label, Func<Task> action, string id)
+    {
+        var button = WrappingButton(label, action, id);
+        button.IsEnabled = _model.PreferencesReady && !_model.Locked;
+        return button;
+    }
     private Button OperationButton(string label, Func<Task> action, string? id = null) => OperationControl(Button(label, action, id));
     private void TitleText(string title, string id) { var heading = Text(title, 30); heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; AutomationProperties.SetAutomationId(heading, id); Add(heading); }
     private static Border Card(UIElement content) => new() { Child = content, Padding = new Thickness(20), CornerRadius = new CornerRadius(12),
@@ -328,6 +400,7 @@ public sealed partial class MainWindow : Window
     private Task Message(string title, string message) => Dialog(title, Text(message));
     private async Task SelectMaterial(MaterialKind kind)
     {
+        var context = _model.SelectionContext;
         _selectingMaterial = true;
         try
         {
@@ -338,7 +411,7 @@ public sealed partial class MainWindow : Window
             {
                 if (string.IsNullOrWhiteSpace(file.Path))
                     await Message(Tr("原本の場所を確認できません"), Tr("OneDriveの同期フォルダーにあるPDF・XLSXを選択してください。選択情報は変更していません。"));
-                else await _model.SelectAsync(kind, file.Path);
+                else { _selectingMaterial = false; await _model.SelectAsync(kind, file.Path, context); }
             }
         }
         finally { _selectingMaterial = false; Render(); }

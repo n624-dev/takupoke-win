@@ -23,10 +23,46 @@ public sealed record SourceContent(byte[] Bytes, string Identity, DateTimeOffset
 public sealed class FileSourceReader(IFileIdentityProvider identity)
 {
     public const int MaximumBytes = 50 * 1024 * 1024;
-    // Opening an online-only OneDrive file can block before the first async read.
-    // Keep metadata queries, hydration and handle creation away from the WinUI thread.
-    public Task<SourceContent> ReadAsync(string path, MaterialKind kind, string? expectedIdentity, CancellationToken token = default) =>
-        Task.Run(() => ReadOnWorkerAsync(path, kind, expectedIdentity, token), token);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<MaterialKind, Task> _reads = new();
+    public bool Reading(MaterialKind kind) => _reads.TryGetValue(kind, out var read) && !read.IsCompleted;
+    public event Action<MaterialKind>? ReadStateChanged;
+
+    // A provider can block even before a cancellable operation is available. Only the worker owns the handles.
+    public async Task<SourceContent> ReadAsync(string path, MaterialKind kind, string? expectedIdentity, CancellationToken token = default)
+    {
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (!_reads.TryAdd(kind, finished.Task))
+            if (_reads.TryGetValue(kind, out var prior)) await prior.WaitAsync(token);
+        var worker = Task.Run(() => ReadOnWorkerAsync(path, kind, expectedIdentity, token), token);
+        try
+        {
+            ReadStateChanged?.Invoke(kind);
+            return await worker.WaitAsync(token);
+        }
+        catch (OperationCanceledException)
+        {
+            _ = DiscardLateResultAsync(worker);
+            throw;
+        }
+        finally
+        {
+            if (worker.IsCompleted) Release();
+            else _ = worker.ContinueWith(_ => Release(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        void Release()
+        {
+            _reads.TryRemove(kind, out _);
+            finished.TrySetResult();
+            ReadStateChanged?.Invoke(kind);
+        }
+    }
+
+    private static async Task DiscardLateResultAsync(Task<SourceContent> operation)
+    {
+        try { (await operation.ConfigureAwait(false)).Dispose(); }
+        catch { /* The caller already stopped waiting for this provider. */ }
+    }
     private async Task<SourceContent> ReadOnWorkerAsync(string path, MaterialKind kind, string? expectedIdentity, CancellationToken token)
     {
         try

@@ -43,16 +43,18 @@ public sealed partial record ChangeEditTable
     private bool CanDeriveWeekday(int row, int column) =>
         Issue(row, column) is null or ChangeErrorCode.Formula or ChangeErrorCode.FormulaCache or ChangeErrorCode.WeekdayMismatch;
 
-    private bool IsWeekdayOnly(IReadOnlyList<string> values, int row, int column)
+    private bool IsWeekdayOnly(IReadOnlyList<string> values, int row, int column, ChangeRowEdit edit)
     {
         var issue = Issue(row, column);
-        bool OthersEmpty(IReadOnlyList<string> cells) => !cells.Where((value, index) => index != column && ChangeNormalizer.Text(value).Length > 0).Any();
+        bool Ignored(int index) => index == column || index < Headers.Count && ChangeNormalizer.IsUpdatedHeader(Headers[index])
+            && Issue(row, index) != ChangeErrorCode.MergedCells && Timestamp(row, index, ChangeRowEdit.None) is null && Timestamp(row, index, edit) is null;
+        bool OthersEmpty(IReadOnlyList<string> cells) => !cells.Where((value, index) => ChangeNormalizer.Text(value).Length > 0 && !Ignored(index)).Any();
         return issue is null or ChangeErrorCode.Formula or ChangeErrorCode.FormulaCache or ChangeErrorCode.WeekdayOnly
             && (ChangeNormalizer.Text(values[column]).Length > 0 || issue is not null) && OthersEmpty(Rows[row - 1]) && OthersEmpty(values)
-            && Issues(row).Keys.All(key => key == column) && Sources(row).Keys.All(key => key == column);
+            && Issues(row).Keys.All(Ignored) && Sources(row).Keys.All(Ignored);
     }
     public bool IsWrittenWeekdayOnly(int row, int schoolYear) => WeekdayColumn is { } column
-        && Values(row, ChangeRowEdit.None, schoolYear) is { } values && column < values.Count && IsWeekdayOnly(values, row, column);
+        && Values(row, ChangeRowEdit.None, schoolYear) is { } values && column < values.Count && IsWeekdayOnly(values, row, column, ChangeRowEdit.None);
 
     /// <summary>Exclusions that an earlier version of the app stored by row number, for the same file.</summary>
     public IReadOnlyDictionary<int, ChangeRowEdit> LegacyExclusions(IEnumerable<int> excluded)
@@ -98,7 +100,7 @@ public sealed partial record ChangeEditTable
         bool Reported(int column) => issues.Any(issue => issue.Column == column);
         void Report(ChangeErrorCode code, int column, string? printed = null, string? calculated = null, ChangePendingScope? scope = null)
         { if (!Reported(column)) issues.Add(new(code, row, column, printed, calculated, Scope: scope)); }
-        if (at.Weekday is { } only && IsWeekdayOnly(values, row, only)) return [new(ChangeErrorCode.WeekdayOnly, row, only, values[only])];
+        if (at.Weekday is { } only && IsWeekdayOnly(values, row, only, edit)) return [new(ChangeErrorCode.WeekdayOnly, row, only, values[only])];
         var normalized = NormalizedDate(values, row, edit, schoolYear);
         var day = normalized is null ? null : ChangeNormalizer.Weekday(normalized);
         foreach (var (column, code) in Issues(row).OrderBy(pair => pair.Key))

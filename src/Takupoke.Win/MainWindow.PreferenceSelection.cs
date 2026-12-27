@@ -10,6 +10,8 @@ public sealed partial class MainWindow
     private void SetSchoolYearDraft(string value) { _schoolYearDraft = value; _schoolYearDraftVersion++; }
     private async Task SaveSchoolYearAsync(string selectedYear)
     {
+        if (ChangeNormalizer.EffectiveSchoolYear(selectedYear, _model.Today) is not { } year) return;
+        selectedYear = string.IsNullOrWhiteSpace(selectedYear) ? "" : year.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var submitted = _schoolYearDraftVersion;
         var saved = await _model.SavePreferencesWithResultAsync(current => current with { DefaultSchoolYear = selectedYear.Length == 0 ? null : selectedYear });
         if (saved && submitted == _schoolYearDraftVersion) _schoolYearDraft = null;

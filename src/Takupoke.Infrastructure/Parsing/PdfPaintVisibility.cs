@@ -4,7 +4,7 @@ namespace Takupoke.Infrastructure.Parsing;
 /// Special documents can prove partial backgrounds by checking all exposed
 /// colours. Ordinary timetables retain their prior complete-background checks.
 /// No extracted letters are silently removed or replaced.</summary>
-public sealed class PdfPaintVisibility(CancellationToken token = default, bool partialBackgrounds = false)
+public sealed partial class PdfPaintVisibility(CancellationToken token = default, bool partialBackgrounds = false)
 {
     private readonly record struct Colour(double R, double G, double B)
     {
@@ -137,7 +137,7 @@ public sealed class PdfPaintVisibility(CancellationToken token = default, bool p
             if (Thin(rectangle)) _rules.Add(item);
         }
         if (!paint.Stroke) return;
-        var radius = Math.Max(1, _state.Width) * paint.StrokeScale / 2;
+        var radius = (_state.Width == 0 ? 1 : _state.Width) * paint.StrokeScale / 2;
         foreach (var path in paint.Paths)
             for (var index = 1; index < path.Count; index++)
             {
