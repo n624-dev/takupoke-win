@@ -30,7 +30,7 @@ public sealed class ApiClientTests
         foreach (var pair in headers) response.Headers.TryAddWithoutValidation(pair.Name, pair.Value);
         return response;
     }
-    private static ApiClient Client(HttpClient http) => new(http, new("https://example.invalid/"));
+    private static ApiClient Client(HttpClient http, TimeProvider? clock = null) => new(http, new("https://example.invalid/"), clock);
     private sealed class WaitingHandler : HttpMessageHandler
     {
         internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -174,6 +174,51 @@ public sealed class ApiClientTests
         Assert.Same(payload, (await Client(http).DownloadEventsAsync(2032, saved)).Payload);
         await Assert.ThrowsAsync<ApiException>(() => Client(http).DownloadEventsAsync(2032, null));
     }
+    private sealed class EventClock : TimeProvider
+    {
+        public DateTimeOffset Now = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task EventChecksPreserveKnownAndUnknownChangeDatesUntilTheVersionChanges()
+    {
+        var clock = new EventClock();
+        var title = "架空行事";
+        var unchanged = false;
+        using var http = new HttpClient(new Handler(_ =>
+        {
+            var bytes = DataCodec.Encode(EventsPayload.WithIds(2032, new string('a', 64), null,
+                [new("fake-event", title, "行事", [new("2032-04-05", "2032-04-05")])]));
+            var tag = "\"" + NotificationDiff.Digest(bytes) + "\"";
+            return unchanged ? Response(HttpStatusCode.NotModified, headers: [("ETag", tag)])
+                : Response(HttpStatusCode.OK, Encoding.UTF8.GetString(bytes), headers: [("ETag", tag)]);
+        }));
+        var client = Client(http, clock);
+        var first = await client.DownloadEventsAsync(2032, null);
+        Assert.Equal(clock.Now, first.UpdatedAt);
+        var known = DataCodec.Decode<SavedEvents>(DataCodec.Encode(first));
+        var legacy = DataCodec.Decode<SavedEvents>(DataCodec.Encode(new { first.FetchedAt, first.Payload, first.ApiETag }));
+        Assert.Null(legacy.UpdatedAt);
+        foreach (var use304 in new[] { true, false })
+        {
+            unchanged = use304;
+            clock.Now = clock.Now.AddHours(1);
+            known = await client.DownloadEventsAsync(2032, known);
+            legacy = await client.DownloadEventsAsync(2032, legacy);
+            Assert.Equal(first.UpdatedAt, known.UpdatedAt);
+            Assert.Null(legacy.UpdatedAt);
+            Assert.Equal(clock.Now, known.FetchedAt);
+            Assert.Equal(clock.Now, legacy.FetchedAt);
+        }
+        var withoutVersion = await client.DownloadEventsAsync(2032, legacy with { ApiETag = null, ResponseDataVersion = null });
+        Assert.Null(withoutVersion.UpdatedAt);
+        title = "架空行事変更";
+        clock.Now = clock.Now.AddHours(1);
+        Assert.Equal(clock.Now, (await client.DownloadEventsAsync(2032, legacy)).UpdatedAt);
+        Assert.Equal(clock.Now, (await client.DownloadEventsAsync(2032, known)).UpdatedAt);
+    }
+
     [Fact]
     public async Task EventsFirstDownloadThenRepeatedWeakEtagChecksReachTheServer()
     {

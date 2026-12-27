@@ -22,7 +22,7 @@
 
 ## 照合の方法
 
-`scripts/check-ios-parity.py` が、固定したiOSのソースをコンパイルして架空の入力を処理し、`tests/Takupoke.Core.Tests/fixtures/ios-parity.json` と比べます。期待値をWindows版の結果から作ってはいけません。
+`scripts/check-ios-parity.py` が、固定したiOSのソースのハッシュを検証してからコンパイルし、架空の入力に対する結果を`tests/Takupoke.Core.Tests/fixtures/ios-parity.json` と比べます。期待値をWindows版の結果から作ってはいけません。取得時のHTTP 429・5xx、接続の切断、時間切れだけ、2、5、15、30秒の間隔で再試行します。ハッシュが一致しなければその場で中止します。
 
 ```sh
 python3 scripts/check-ios-parity.py                             # 照合

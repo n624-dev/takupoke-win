@@ -21,7 +21,8 @@ $redistRoot = Join-Path $studio 'VC/Redist/MSVC'
 $redist = Get-ChildItem -LiteralPath $redistRoot -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+' } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 if (-not $redist) { throw 'No redistributable native runtime was found.' }
 $bootstrapper = Join-Path $taskRoot 'MicrosoftEdgeWebview2Setup.exe'
-Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrapper -TimeoutSec 90
+python "$PSScriptRoot/download.py" 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' $bootstrapper
+if ($LASTEXITCODE -ne 0) { throw 'Package download failed.' }
 $signature = Get-AuthenticodeSignature -LiteralPath $bootstrapper
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(?:,|$)') { throw 'WebView2 bootstrapper signature could not be verified.' }
 

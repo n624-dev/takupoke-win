@@ -815,6 +815,7 @@
     "行事ID付きの学校行事は未取得です。": "School events with event IDs haven’t been downloaded.",
     "行事ID付きの学校行事を取得してください。": "Download School Events with event IDs.",
     "行事の内容レビュー": "School Event Review",
+    "行事データの最終更新": "School Events Last Updated",
     "行事データの更新確認": "School Events Update Check",
     "行事データを取得中": "Downloading School Events…",
     "行事データを確認中": "Checking School Events…",

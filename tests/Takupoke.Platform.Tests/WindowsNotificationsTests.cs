@@ -9,6 +9,50 @@ public sealed class WindowsNotificationsTests : IDisposable
 {
     public WindowsNotificationsTests() => AppNotificationManager.Reset();
     private static readonly ScheduleNotice Target = ScheduleNotice.Create("changes", new('a', 64), new('b', 64), [new(2032, 4, 6)]);
+    private sealed class Clock : TimeProvider
+    {
+        public long Seconds;
+        public override long TimestampFrequency => 1;
+        public override long GetTimestamp() => Seconds;
+    }
+
+    [Theory]
+    [InlineData(false, 60)]
+    [InlineData(true, 10)]
+    public async Task FailedRegistrationRecoversOnceAfterCooldownAndStopsAtDisposal(bool userRequested, int delay)
+    {
+        var manager = AppNotificationManager.Default;
+        var clock = new Clock();
+        using var sink = new WindowsNotifications(clock);
+        var opened = 0;
+        sink.Activated += _ => opened++;
+        manager.RegistrationFails = true;
+        sink.Initialize();
+        Assert.True(sink.RegistrationPending);
+        Assert.False(sink.IsRegistered);
+        manager.Invoke(Target.Arguments().ToDictionary(pair => pair.Key, pair => pair.Value));
+        Assert.Equal(0, opened);
+        clock.Seconds = delay - 1;
+        sink.Initialize(userRequested);
+        Assert.Equal(1, manager.Attempts);
+        clock.Seconds++;
+        manager.RegistrationFails = false;
+        Parallel.For(0, 8, _ => { sink.Initialize(userRequested); });
+        Assert.Equal(2, manager.Attempts);
+        Assert.False(sink.RegistrationPending);
+        Assert.True(sink.IsRegistered);
+        Assert.Contains("有効です。", sink.Status);
+        Assert.True(await sink.IsAllowedAsync(default));
+        Assert.True(await sink.ShowAsync("changes", "fictional-fingerprint", 1, Target, default));
+        manager.Invoke(Assert.Single(manager.Delivered).Arguments);
+        Assert.Equal(1, opened);
+        sink.Dispose();
+        clock.Seconds += 60;
+        sink.Initialize();
+        Assert.False(manager.Registered);
+        Assert.Equal(2, manager.Attempts);
+    }
+
     [Fact]
     public async Task ADeliveredNoticeCarriesItsTargetBackWhenItIsOpened()
     {

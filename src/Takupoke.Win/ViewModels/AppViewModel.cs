@@ -71,7 +71,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private readonly MaterialCoordinator _materials;
     private readonly SourceWatcher _watcher = new();
     private readonly BrowserAuthenticator _authentication;
-    private readonly WindowsNotifications _notificationSink = new();
+    private readonly WindowsNotifications _notificationSink;
     private readonly NotificationCoordinator _notifications;
     private readonly DispatcherQueueTimer _timer;
     private SchoolDataPeriod? _displayPeriod;
@@ -94,7 +94,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private long _notificationReset;
     private long _clearedNotificationReset;
     public bool RetentionRecoveryNeeded { get; private set; }
-    private bool _notificationsInitialized;
+    internal Task NotificationRecovery { get; private set; } = Task.CompletedTask;
     private bool _protocolRegistered;
     private enum RefreshPause { None, Temporary, Retention, User }
     private RefreshPause _refreshPause;
@@ -194,6 +194,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _authentication = new(new OidcClient(_http), offline is null ? null : offline.OpenBrowser);
         _authentication.ProgressChanged += value => OperationStatus = value;
         NavigationAnchor = Today; WeekStart = Today.DisplayWeekStart();
+        _notificationSink = new(_clock);
         _notifications = new(_school, _notificationSink);
         _personalStore = new(Root, protector); _calendarFeeds = new(_http, _clock);
         _countdownStore = new(Root); _countdownReservations = new(new WindowsCountdownScheduler(OfflineTest), _clock);
@@ -223,6 +224,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private void TimerTick(DispatcherQueueTimer sender, object args)
     {
         var now = _clock.GetUtcNow();
+        TryRegisterNotifications();
         if (!Busy && Status.Length > 0 && now >= _statusUntil) DismissStatus();
         if (_displayPeriod is { } displayed && displayed != SchoolDataPeriod.FromInstant(now))
         {
@@ -293,7 +295,27 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             try { BrowserAuthenticator.RegisterProtocol(); _protocolRegistered = true; PlatformMessage = null; }
             catch { PlatformMessage = Key("ブラウザから認証結果を受け取る設定を登録できませんでした。アプリを起動し直してください。保存済みの資料は利用できます。"); }
         }
-        if (!_notificationsInitialized) { _notificationSink.Initialize(); _notificationsInitialized = true; }
+        if (!_statusLifetime.IsCancellationRequested && !_notificationSink.RegistrationPending) _notificationSink.Initialize();
+    }
+    private bool RetryRegistration(bool userRequested) => !_statusLifetime.IsCancellationRequested
+        && _notificationSink.RegistrationPending && _notificationSink.Initialize(userRequested);
+
+    internal void TryRegisterNotifications(bool userRequested = false)
+    {
+        if (!RetryRegistration(userRequested)) return;
+        NotificationRecovery = RecoverNotificationsAsync();
+        StatusChanged?.Invoke();
+    }
+    private async Task RecoverNotificationsAsync()
+    {
+        try
+        {
+            if (!Locked && _displayPeriod == SchoolDataPeriod.FromInstant(_clock.GetUtcNow()))
+                await CheckNotificationsAsync(OperationToken());
+        }
+        catch (OperationCanceledException) { }
+        catch { _notificationCheckFailed = true; }
+        if (!_statusLifetime.IsCancellationRequested) StatusChanged?.Invoke();
     }
     private int ParserYear => ChangeNormalizer.EffectiveSchoolYear(Preferences.DefaultSchoolYear, Today)
         ?? throw new ChangeParseException(ChangeErrorCode.DefaultYear);
@@ -632,8 +654,11 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             Preferences = next;
             if (next.Language != previous.Language) { DisplayLanguage.Apply(next.Language); DismissStatus(); }
             if (applyPlatform is not null) PlatformPreferenceMessage = null;
-            if (!Locked && _displayPeriod is not null)
-                try { await CheckNotificationsAsync(_session.Token); }
+            // The preference check below also handles recovery after enabling notices.
+            var enabled = (!previous.NotifyChanges && next.NotifyChanges) || (!previous.NotifySpecials && next.NotifySpecials);
+            var recovered = enabled && RetryRegistration(userRequested: true);
+            if (!Locked && _displayPeriod is not null && !_statusLifetime.IsCancellationRequested)
+                try { await CheckNotificationsAsync(recovered ? OperationToken() : _session.Token); }
                 catch (OperationCanceledException) { }
                 catch { Status = Tr("設定は保存しましたが、通知の確認を完了できませんでした。"); }
             return true;
@@ -749,7 +774,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private async Task CheckNotificationsAsync(CancellationToken token)
     {
         // Without the settings nobody knows which notices are wanted, so the pending ones stay as they are.
-        if (!PreferencesReady) return;
+        if (!PreferencesReady || !_notificationSink.IsRegistered) return;
         var eligible = Materials.Where(p => HasCurrentAnalysis(p.Key)).ToDictionary(p => p.Key, p => p.Value.Analysis!.SourceDigest);
         var availability = new[] { MaterialKind.Changes, MaterialKind.Exam, MaterialKind.ExamReturn }.ToDictionary(
             kind => kind == MaterialKind.Changes ? "changes" : kind == MaterialKind.Exam ? "exam" : "examReturn",
@@ -897,7 +922,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         var sourceTasks = _sourceChecks.Values.Concat(_sourceFollowUps.Values).Select(v => v.Task).ToArray();
         _statusLifetime.Cancel(); Cancel(); _personalSession.Cancel(); _timer.Stop(); _watcher.Dispose(); _authentication.Dispose();
-        await Task.WhenAll(sourceTasks); await _servicesRefresh;
+        await Task.WhenAll(sourceTasks); await _servicesRefresh; await NotificationRecovery;
         if (_idle is { } idle) await idle.Task;
         await _operations.WaitAsync(); await _preferenceOperations.WaitAsync(); await _countdownEdits.WaitAsync(); await _countdownWork; await _personalRefresh; await _personalEdits.WaitAsync();
         await _school.DisposeAsync(); _notificationSink.Dispose(); _http.Dispose(); _session.Dispose(); _operations.Dispose(); _preferenceOperations.Dispose(); _notificationResets.Dispose(); _countdownEdits.Dispose(); _countdownNotices.Dispose();

@@ -1,7 +1,7 @@
 # 通知の件名と本文・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`c63dab59773f37b1d9ef515270769a39f7f10ac231e42684ede5efed6ff6ea02`
+`820dc603f65b4d72ba7586a6f511d910a2fbaf347fbe20779bcc10fba30d3415`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -88,6 +88,8 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume`
 - `QueuedUnlockUsesTheNewRetentionLeaseAndKeepsTheOriginalFile`
 - `SamePeriodStartupReconcilesPendingWithoutClearingAcceptedOsHistory`
+- `RegistrationFailureKeepsExamBaselineAndRecoveryNotifiesOnce`
+- `ClosingWithRegistrationPendingStopsRetries`
 - `AcceptedNoticeWithFailedPendingSaveIsAcknowledgedOnRestartWithoutResending`
 - `ActualRetentionChangeClearsOsHistoryAndOldPending`
 - `RetentionClearStillRunsWhenTheOldOperationIsCancelledBeforeReload`
@@ -101,6 +103,7 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 
 ## [tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs](../../tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs)
 
+- `FailedRegistrationRecoversOnceAfterCooldownAndStopsAtDisposal`
 - `ADeliveredNoticeCarriesItsTargetBackWhenItIsOpened`
 - `NotificationTitleAndBodyIdentifyTheUpdate`
 - `RealDeliverySuccessRemainsInStatusWhileTheOsSettingIsReadAgain`

@@ -78,13 +78,15 @@ function Get-LegacyInstaller {
     $base = 'https://github.com/n624-dev/takupoke-win/releases/download/v0.1.0-dev.5'
     $checksums = Join-Path $directory 'SHA256SUMS.txt'
     $installer = Join-Path $directory $name
-    Invoke-WebRequest -Uri "$base/SHA256SUMS.txt" -OutFile $checksums
+    python "$PSScriptRoot/download.py" "$base/SHA256SUMS.txt" $checksums
+    if ($LASTEXITCODE -ne 0) { throw 'Package download failed.' }
     $checksumEntries = @(Get-Content -LiteralPath $checksums | Where-Object { $_ -cmatch ('^[0-9a-f]{64}  ' + [regex]::Escape($name) + '$') })
     if ($checksumEntries.Count -ne 1) { throw 'The historical installer checksum is missing or ambiguous.' }
     $hash = $checksumEntries[0].Substring(0, 64)
     # Pin the original release checksum as well as checking its published file.
     if ($hash -cne '70e3c8be8a18c04ec40d88f1753e7727fcf2d594d638436f10bc210a295c2d03') { throw 'The historical release checksum changed.' }
-    Invoke-WebRequest -Uri "$base/$name" -OutFile $installer
+    python "$PSScriptRoot/download.py" "$base/$name" $installer
+    if ($LASTEXITCODE -ne 0) { throw 'Package download failed.' }
     if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) { throw 'The historical installer failed checksum verification.' }
     return $installer
 }

@@ -117,7 +117,7 @@ namespace Takupoke.Win.Platform
     {
         public static WindowsNotifications? Latest { get; private set; }
         public static HashSet<(string Kind, string Fingerprint)> Delivered { get; } = [];
-        public WindowsNotifications() => Latest = this;
+        public WindowsNotifications(TimeProvider? clock = null) => Latest = this;
         public string Status => "架空のOS通知";
         public event Action<ScheduleNotice?>? Activated;
         public void Activate(ScheduleNotice? notice) => Activated?.Invoke(notice);
@@ -129,7 +129,16 @@ namespace Takupoke.Win.Platform
         public Action? AfterAccepted { get; set; }
         public bool Enabled { get; set; } = true;
         private bool _registered;
-        public void Initialize() => _registered = true;
+        public bool IsRegistered => _registered;
+        public bool RegistrationPending { get; private set; }
+        public bool? UserRequested { get; private set; }
+        public void FailRegistration() { _registered = false; RegistrationPending = true; UserRequested = null; }
+        public bool Initialize(bool userRequested = false)
+        {
+            UserRequested = userRequested;
+            RegistrationPending = false;
+            return _registered = true;
+        }
         public async Task<bool> IsAllowedAsync(CancellationToken token)
         { if (BeforeAllowed is not null) await BeforeAllowed(token); token.ThrowIfCancellationRequested(); return WindowsNotice.Allowed(_registered, Enabled); }
         public Task<bool> ContainsAsync(string kind, string fingerprint, CancellationToken token)

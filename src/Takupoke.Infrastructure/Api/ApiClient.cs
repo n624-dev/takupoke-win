@@ -122,13 +122,18 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
         if (response.StatusCode == HttpStatusCode.NotModified)
         {
             if (saved?.ApiETag is not { } old || etag is null || ApiPayloads.OpaqueETag(old) != ApiPayloads.OpaqueETag(etag)) throw new ApiException(ApiFailure.InvalidResponse);
-            return new SavedEvents(_clock.GetUtcNow(), saved.Payload, etag, saved.ResponseDataVersion);
+            return saved with { FetchedAt = _clock.GetUtcNow(), ApiETag = etag };
         }
         Success(response, "application/json");
         var payload = ApiPayloads.Events(bytes, schoolYear);
         var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
         if (payload.IdentifiedEvents is null || etag is null || ApiPayloads.OpaqueETag(etag) != '"' + hash + '"') throw new ApiException(ApiFailure.InvalidResponse);
-        return new SavedEvents(_clock.GetUtcNow(), payload, etag, "sha256-" + hash);
+        var version = "sha256-" + hash;
+        var now = _clock.GetUtcNow();
+        // Older caches can lack a digest. Compare the complete decoded payload, including IDs and ranges.
+        var unchanged = saved is not null && (saved.DataVersion is { } previous
+            ? previous == version : DataCodec.Encode(saved.Payload).AsSpan().SequenceEqual(DataCodec.Encode(payload)));
+        return new SavedEvents(now, payload, etag, version, unchanged ? saved?.UpdatedAt : now);
     }, token);
     public Task<EventSourceStatus> DownloadEventSourceStatusAsync(int schoolYear, bool identified, CancellationToken token = default) => Guard(async requestToken =>
     {

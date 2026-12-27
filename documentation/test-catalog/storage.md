@@ -1,7 +1,7 @@
 # 暗号化DB・原子保存・設定・年度期限
 
 対応関係・宣言名・実行方法のSHA-256：
-`317bde5d9eec22c8404598f0b43daf40370151db2e1db43fe5373cb2bc5a421e`
+`6e8f86af4a1dd93099f9baf2ed4a7dd77838d64891cb7fd3a58665d1342bf717`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -101,6 +101,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ExplicitStopDiscardsTheQueuedUnlockRefreshUntilExplicitResume`
 - `QueuedUnlockUsesTheNewRetentionLeaseAndKeepsTheOriginalFile`
 - `SamePeriodStartupReconcilesPendingWithoutClearingAcceptedOsHistory`
+- `RegistrationFailureKeepsExamBaselineAndRecoveryNotifiesOnce`
+- `ClosingWithRegistrationPendingStopsRetries`
 - `AcceptedNoticeWithFailedPendingSaveIsAcknowledgedOnRestartWithoutResending`
 - `ActualRetentionChangeClearsOsHistoryAndOldPending`
 - `RetentionClearStillRunsWhenTheOldOperationIsCancelledBeforeReload`
