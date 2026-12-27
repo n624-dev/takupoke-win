@@ -190,6 +190,12 @@ public sealed partial class MainWindow
         caption.IsTextSelectionEnabled = false;
         var button = PreferenceControl(Button(label, () => save(!enabled), id));
         button.Content = caption;
+        if (_model.OfflineTest && id == "timetable-layer-changes")
+        {
+            // UI Automation can stop at the native host pane. Observe WinUI's own hit test.
+            button.PointerEntered += (_, _) => AutomationProperties.SetItemStatus(button, "pointer-over");
+            button.PointerExited += (_, _) => AutomationProperties.SetItemStatus(button, "");
+        }
         AutomationProperties.SetName(button, label + Tr("、") + (enabled ? Tr("オン") : Tr("オフ")));
         button.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         button.BorderBrush = ActionBrush;

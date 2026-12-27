@@ -526,7 +526,12 @@ internal static partial class Program
         Invoke("start-pdf-recovery");
         Wait(() => Find("adopt-pdf-recovery")?.Current.IsEnabled == true && Find("recovery-class") is not null, "the rules read the refused PDF"); Capture("New-recovery-preview");
         Require(Shows("年度") && Shows("対象"), "The adoption preview identifies the year and scope.");
-        Invoke("adopt-pdf-recovery"); Invoke(ByName("キャンセル"));
+        Require(FooterHidden() && Shows("選択クラスだけでなく、以下の資料全体を採用します。元のPDFと読み取り結果を確認してください。"),
+            "The preview card asks for a source check without a duplicate footer.");
+        Invoke("adopt-pdf-recovery");
+        Wait(() => Shows("採用前に元のPDFと資料全体の内容を確認してください。"), "Adoption still asks for a full document check");
+        Capture("New-recovery-confirm");
+        Invoke(ByName("キャンセル"));
         Wait(() => Find("PrimaryButton") is null && Find("adopt-pdf-recovery")?.Current.IsEnabled == true, "declining keeps the preview unused");
         Invoke("adopt-pdf-recovery"); Confirm();
         Wait(() => Find("recovered-analysis") is not null, "the confirmed result is adopted");

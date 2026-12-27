@@ -251,12 +251,17 @@ internal static partial class Program
             observation += $";point={point};moved={moved};cursor={cursor};target={string.Join(',', button.GetRuntimeId())}";
             if (!viewport.Contains(point) || !moved || cursor != new System.Drawing.Point(x, y)) return false;
             var hit = AutomationElement.FromPoint(point);
-            observation += ";hit=";
+            var over = button.Current.ItemStatus == "pointer-over";
+            observation += $";winuiOver={over};hit=";
+            // Only accept the native host when WinUI routed the pointer to this exact button.
+            var hostPane = hit is not null && hit.Current.ControlType == ControlType.Pane
+                && hit.Current.ProcessId == button.Current.ProcessId && hit.Current.BoundingRectangle.Contains(point);
             for (var depth = 0; hit is not null && depth < 32; depth++)
             {
                 var runtime = hit.GetRuntimeId();
                 observation += $" {hit.Current.ControlType.ProgrammaticName}(pid={hit.Current.ProcessId},id={string.Join(',', runtime)},bounds={hit.Current.BoundingRectangle})";
-                if (runtime.SequenceEqual(button.GetRuntimeId())) return true;
+                if (runtime.SequenceEqual(button.GetRuntimeId())) return over;
+                if (depth == 0 && hostPane) return over;
                 hit = TreeWalker.RawViewWalker.GetParent(hit);
             }
             return false;

@@ -108,6 +108,7 @@ public sealed partial class AppLifecycleTests
 
         await model.SavePreferencesAsync(p => p with { RecoverPdfs = true });
         await model.RecoverPdfAsync(kind);
+        Assert.Empty(model.Status);
         var preview = model.PdfRecovery(kind)!; Assert.NotNull(preview); Assert.Null(model.PdfRecoveryFailure(kind)); Assert.Null(model.PdfRecovery(MaterialKind.Exam));
         Assert.Null(model.Materials[kind].Analysis); Assert.Empty(model.Data.Specials ?? []);
 

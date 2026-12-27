@@ -57,7 +57,7 @@ public sealed partial class AppViewModel
             SlowRecovery = null; _recoveryStop = null;
             await watch;
         }
-        Status = Tr("採用前に元のPDFと資料全体の内容を確認してください。");
+        DismissStatus();
     }), Tr("端末内で読み取り、原文を検証しています…"));
 
     /// <returns>Whether the whole result is now in use.</returns>
