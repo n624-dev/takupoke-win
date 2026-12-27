@@ -94,6 +94,31 @@ public sealed partial class AppLifecycleTests
     }
 
     [Fact]
+    public async Task EncodedNamesAreFilteredBeforeValidationSaveAndOfflineReload()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true);
+        var encoded = FictionalFeed;
+        for (var i = 0; i < 8; i++) encoded = Uri.EscapeDataString(encoded);
+        var calendar = await f.Add(name: encoded);
+        var store = new PersonalCalendarStore(f.App.Root, f.App.Protector);
+        Assert.Equal("calendar.example.invalid", calendar.Name);
+        Assert.Equal(calendar.Name, Assert.Single((await store.LoadAsync()).Calendars).Name);
+        Assert.True(await f.Model.EditPersonalCalendarAsync(calendar.Id, item => item with { Name = "確認 " + encoded }));
+        Assert.Equal("確認 calendar.example.invalid", Assert.Single((await store.LoadAsync()).Calendars).Name);
+        f.App.Protector.BeforeUnprotect = () => throw new IOException("Fictional write failure");
+        try { Assert.False(await f.Model.EditPersonalCalendarAsync(calendar.Id, item => item with { Name = "変更 " + encoded })); }
+        finally { f.App.Protector.BeforeUnprotect = null; }
+        Assert.Equal("確認 calendar.example.invalid", Assert.Single(f.Model.PersonalCalendars.Calendars).Name);
+        f.Server.Offline = true; f.Clock.Now = DateTimeOffset.Parse("2032-10-02T08:00:00+09:00");
+        await f.Start();
+        Assert.Equal("確認 calendar.example.invalid", Assert.Single(f.Model.PersonalCalendars.Calendars).Name);
+        var old = Uri.EscapeDataString("https://calendar.example.invalid/架");
+        await store.SaveAsync(f.Model.PersonalCalendars with { Calendars = [calendar with { Name = old }] });
+        await f.Start();
+        Assert.Equal("calendar.example.invalid", Assert.Single(f.Model.PersonalItems(new(2032, 4, 6))).Event.CalendarTitle);
+    }
+
+    [Fact]
     public async Task ForwardedSubscriptionStaysHiddenAfterOfflineRestart()
     {
         await using var f = new PersonalFixture(); await f.Start(enable: true);
@@ -101,15 +126,15 @@ public sealed partial class AppLifecycleTests
         var link = prefix + Uri.EscapeDataString(FictionalFeed);
         f.Server.Body = Feed($"予定 ({link})").Replace("架空の予定表", link);
         var calendar = await f.Add();
-        Assert.Equal("…", calendar.Name);
+        Assert.Equal("f.invalid", calendar.Name);
         var store = new PersonalCalendarStore(f.App.Root, f.App.Protector);
         var shortened = (prefix + FictionalFeed)[..(PersonalCalendar.MaximumName - 1)] + "…";
         await store.SaveAsync(f.Model.PersonalCalendars with { Calendars = [calendar with { Name = shortened }] });
         f.Server.Offline = true;
         await f.Start();
         var item = Assert.Single(f.Model.PersonalItems(new(2032, 4, 6))).Event;
-        Assert.Equal("予定 (…)", item.Title);
-        Assert.Equal("…", item.CalendarTitle);
+        Assert.Equal("予定 (f.invalid)", item.Title);
+        Assert.Equal("f.invalid", item.CalendarTitle);
     }
 
     [Fact]
@@ -120,14 +145,14 @@ public sealed partial class AppLifecycleTests
         const string echo = "https://calendar.example.invalid/%E9%83%A8活/calendar";
         f.Server.Body = Feed($"予定 {echo}と{address}は4/1まで").Replace("架空の予定表", echo + "は4/1まで");
         var calendar = await f.Add(address);
-        Assert.Equal("…", calendar.Name);
+        Assert.Equal("calendar.example.invalid", calendar.Name);
         var store = new PersonalCalendarStore(f.App.Root, f.App.Protector);
         await store.SaveAsync(f.Model.PersonalCalendars with { Calendars = [calendar with { Name = echo + "は4/1まで" }] });
         f.Server.Offline = true;
         await f.Start();
         var item = Assert.Single(f.Model.PersonalItems(new(2032, 4, 6))).Event;
-        Assert.Equal("予定 …", item.Title);
-        Assert.Equal("…", item.CalendarTitle);
+        Assert.Equal("予定 calendar.example.invalid", item.Title);
+        Assert.Equal("calendar.example.invalid", item.CalendarTitle);
     }
 
     [Fact]
@@ -140,24 +165,24 @@ public sealed partial class AppLifecycleTests
         f.Server.Body = Feed($"会議（{echo}） {other}").Replace("架空の予定表", "架空の予定表の名前 " + echo)
             .Replace("DURATION:", $"LOCATION:架空室 {address}。\r\nDURATION:");
         var calendar = await f.Add(address);
-        Assert.Equal("架空の予定表の名前 …", calendar.Name);
+        Assert.Equal("架空の予定表の名前 c.example.invalid", calendar.Name);
         Assert.Equal("このカレンダーは登録済みです。", await f.Model.AddPersonalAddressAsync(echo, ""));
         Assert.Single(f.Server.Requests);
         void Check()
         {
             var item = Assert.Single(f.Model.PersonalItems(new(2032, 4, 6))).Event;
-            Assert.Equal("会議（…） " + other, item.Title); Assert.Equal("架空室 …。", item.Location);
+            Assert.Equal("会議（c.example.invalid） c.example.invalid", item.Title); Assert.Equal("架空室 c.example.invalid。", item.Location);
             Assert.DoesNotContain("fiction", item.CalendarTitle);
         }
         Check();
         var store = new PersonalCalendarStore(f.App.Root, f.App.Protector);
         await store.SaveAsync(f.Model.PersonalCalendars with { Calendars = [calendar with { Name = echo }] });
         f.Server.Offline = true; await f.Start(); Check(); await f.Refresh();
-        Assert.Equal("…", Assert.Single(f.Model.PersonalFailures).Name);
+        Assert.Equal("c.example.invalid", Assert.Single(f.Model.PersonalFailures).Name);
         var error = f.Model.PersonalStatus(calendar.Id).Failure;
         Assert.Contains("接続できません", error); Assert.DoesNotContain("fiction", error);
         Assert.True(await f.Model.EditPersonalCalendarAsync(calendar.Id, item => item with { Name = "確認 " + address }));
-        Assert.Equal("確認 …", Assert.Single((await store.LoadAsync()).Calendars).Name);
+        Assert.Equal("確認 c.example.invalid", Assert.Single((await store.LoadAsync()).Calendars).Name);
     }
 
     [Theory]
@@ -227,7 +252,7 @@ public sealed partial class AppLifecycleTests
         };
         try
         {
-            var reason = await f.Model.AddPersonalAddressAsync(FictionalFeed, "", stop.Token);
+            var reason = await f.Model.AddPersonalAddressAsync(FictionalFeed, Uri.EscapeDataString(FictionalFeed), stop.Token);
             Assert.Contains(cancel ? "中止" : "保存できません", reason);
         }
         finally { f.App.Protector.BeforeUnprotect = null; }

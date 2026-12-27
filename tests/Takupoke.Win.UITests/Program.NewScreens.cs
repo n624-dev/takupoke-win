@@ -208,9 +208,22 @@ internal static partial class Program
         Invoke("personal-add-address"); Wait(() => Find("page-personal-add") is not null, "a calendar can be added by address");
         Enter("personal-address", "http://calendar.invalid/fictional.ics"); Invoke("personal-add");
         Wait(() => Find("personal-add")?.Current.IsEnabled == true && Find("page-personal-add") is not null, "an address that is not encrypted is refused on the page");
-        Capture("New-personal-address"); Invoke("back-personal");
+        Capture("New-personal-address");
+        const string feed = "https://calendar.example.invalid/fictional/fictional-calendar.ics";
+        Enter("personal-address", feed);
+        var field = (ValuePattern)WaitElement("personal-name").GetCurrentPattern(ValuePattern.Pattern);
+        field.SetValue(Uri.EscapeDataString(feed));
+        Wait(() => field.Current.Value == "calendar.example.invalid", "the name field hides an encoded address before adding");
+        Invoke("back-personal");
+        InvokeFirst(() => Identified("personal-calendar-"), "the calendar to rename");
+        EnterOnce("personal-name", "  架空の新しい名前  ");
+        Invoke("personal-save-name");
+        Wait(() => ((ValuePattern)WaitElement("personal-name").GetCurrentPattern(ValuePattern.Pattern)).Current.Value == "架空の新しい名前"
+            && !WaitElement("personal-save-name").Current.IsEnabled, "the name field reflects the saved value");
+        Invoke("back-personal");
         OpenLessonWeek();
         Wait(() => Identified("personal-event-box-").Length > 0 && Identified("personal-events-").Length > 0, "the timetable shows timed boxes and the events of the day");
+        Require(!Shows("架空の部屋"), "The timetable omits the location.");
         Capture("New-timetable-personal");
         var lesson = Read(() => FindLessons("架空科目甲").FirstOrDefault()?.Current.Name, "a lesson of the week");
         Require(lesson.Contains("重なる個人予定、架空の面談", StringComparison.Ordinal), "A lesson names the personal event over it.");
@@ -222,6 +235,7 @@ internal static partial class Program
         Wait(() => Shows("今日の個人予定") && Shows("架空の面談") && Shows("架空の終日予定")
             && Identified($"lesson-home-{today.Iso()}-3_IT-1-1-normal-").Length == 1,
             "Home shows today's personal events and first-period lesson after a restart");
+        Require(!Shows("架空の部屋"), "Home omits the location even after restart.");
         OpenSetting("personal"); RemovePersonalCalendar(capture: true);
         Require(File.Exists(path), "Removing the calendar keeps the user's own file.");
         Navigate("home"); Require(!Shows("今日の個人予定"), "A removed calendar leaves no event behind.");

@@ -13,7 +13,7 @@ namespace Takupoke.Win;
 /// <summary>The user's own events: settings, the day's list, and the boxes over the lessons.</summary>
 public sealed partial class MainWindow
 {
-    private static string PersonalNote => Tr("予定は読み取るだけで、変更や送信はしません。休講や変更の判定、通知にも使いません。");
+    private static string PersonalNote => Tr("予定は変更・送信せず、休講や変更の判定、通知にも使いません。場所は日付の詳細だけに表示します。題名・場所・カレンダー名では、登録先と同じサイトのURLはサイト名だけを表示します。そのURLを含むリンクも外側のサイト名だけを表示し、ほかのリンクはそのまま表示します。");
     private Guid _personalItem;
     private string _personalAddress = "", _personalName = "";
     private string? _personalError;
@@ -49,15 +49,15 @@ public sealed partial class MainWindow
 
     // MARK: Lists
 
-    private StackPanel PersonalEventRow(PersonalEventItem item, bool showsCalendar)
+    private StackPanel PersonalEventRow(PersonalEventItem item, bool dayDetails)
     {
         var title = Text(item.Event.Title, 16); title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         var heading = new Grid { ColumnSpacing = 8 };
         heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); heading.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         heading.Children.Add(PersonalDot(item.Event.Color, 10)); Grid.SetColumn(title, 1); heading.Children.Add(title);
         var row = Identified(Panel(heading, SettingsDescription(item.Time)), "personal-event-row"); row.Spacing = 4;
-        if (item.Event.Location is { } location) row.Children.Add(SettingsDescription(location));
-        if (showsCalendar) row.Children.Add(SettingsDescription(item.Event.CalendarTitle));
+        if (dayDetails && item.Event.Location is { } location) row.Children.Add(SettingsDescription(location));
+        if (dayDetails) row.Children.Add(SettingsDescription(item.Event.CalendarTitle));
         return row;
     }
     private void AddPersonalHome(DateOnly day)
@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         var items = _model.PersonalItems(day); var failed = _model.PersonalFailures.Count > 0;
         if (items.Count == 0 && !failed) return;
         var panel = Panel(ScheduleHeading(Tr("今日の個人予定"), "person"));
-        foreach (var item in items) panel.Children.Add(PersonalEventRow(item, showsCalendar: false));
+        foreach (var item in items) panel.Children.Add(PersonalEventRow(item, dayDetails: false));
         if (failed) panel.Children.Add(PersonalFailureNote());
         Add(Identified(Card(panel), "home-personal-events"));
     }
@@ -75,7 +75,7 @@ public sealed partial class MainWindow
     private async Task PersonalDay(DateOnly day)
     {
         var items = _model.PersonalItems(day);
-        var panel = Panel(items.Count == 0 ? [SettingsDescription(Tr("個人予定はありません。"))] : items.Select(item => (UIElement)PersonalEventRow(item, showsCalendar: true)).ToArray());
+        var panel = Panel(items.Count == 0 ? [SettingsDescription(Tr("個人予定はありません。"))] : items.Select(item => (UIElement)PersonalEventRow(item, dayDetails: true)).ToArray());
         panel.Spacing = 16;
         if (_model.PersonalFailures.Count > 0) panel.Children.Add(PersonalFailureNote());
         await Dialog(Trf($"{DateText.MonthDayWithWeekday(day)}の個人予定"), panel);
@@ -307,11 +307,16 @@ public sealed partial class MainWindow
     }
     private void BuildPersonalAdd()
     {
-        TitleText(Tr("カレンダーをURLで追加"), "page-personal-add"); Add(IconButton(Tr("戻る"), "back", () => { _personalAddress = ""; _personalError = null; return OpenPage("personal"); }, "back-personal"));
+        TitleText(Tr("カレンダーをURLで追加"), "page-personal-add"); Add(IconButton(Tr("戻る"), "back", () => { _personalAddress = _personalName = ""; _personalError = null; return OpenPage("personal"); }, "back-personal"));
         var address = Identified(new TextBox { Text = _personalAddress, PlaceholderText = "https://…/basic.ics", IsSpellCheckEnabled = false, MaxLength = CalendarAddress.MaximumLength }, "personal-address");
-        address.TextChanged += (_, _) => _personalAddress = address.Text;
-        var name = Identified(new TextBox { Text = _personalName, PlaceholderText = Tr("空欄ならカレンダーの名前"), MaxLength = PersonalCalendar.MaximumName }, "personal-name");
-        name.TextChanged += (_, _) => _personalName = name.Text;
+        var name = Identified(new TextBox { Text = _personalName, PlaceholderText = Tr("空欄ならカレンダーの名前"), IsSpellCheckEnabled = false }, "personal-name");
+        void UpdateName()
+        {
+            _personalName = CalendarAddress.Hide(name.Text, address.Text);
+            if (name.Text != _personalName) name.Text = _personalName;
+        }
+        address.TextChanged += (_, _) => { _personalAddress = address.Text; UpdateName(); };
+        name.TextChanged += (_, _) => UpdateName();
         var result = Panel();
         var add = AccentButton(Tr("追加"), async () =>
         {
@@ -353,8 +358,15 @@ public sealed partial class MainWindow
         bool Current() => visit == _pageVersion && _page == "personal.item" && _personalItem == id;
         var shown = Identified(Switch(Tr("このカレンダーを表示"), calendar.Shown), "personal-shown");
         shown.Toggled += async (_, _) => { if (shown.IsLoaded && !await _model.EditPersonalCalendarAsync(id, current => current with { Shown = shown.IsOn }) && Current()) RebuildForm(); };
-        var name = Identified(new TextBox { Text = calendar.Name, MaxLength = PersonalCalendar.MaximumName }, "personal-name");
-        var save = Button(Tr("名前を保存"), () => _model.EditPersonalCalendarAsync(id, current => current with { Name = name.Text.Trim() }), "personal-save-name");
+        var name = Identified(new TextBox { Text = calendar.Name, IsSpellCheckEnabled = false }, "personal-name");
+        var save = Button(Tr("名前を保存"), async () =>
+        {
+            var draft = name.Text;
+            var proposed = draft.Trim();
+            await _model.EditPersonalCalendarAsync(id, current => current with { Name = proposed });
+            if (Current() && name.Text == draft && _model.PersonalCalendars.Calendars.FirstOrDefault(item => item.Id == id) is { } saved)
+                name.Text = saved.Name;
+        }, "personal-save-name");
         var keys = new List<(string Key, string Label)>();
         if (_model.HasOwnColor(id) || calendar.Color == PersonalCalendar.OwnColor) keys.Add((PersonalCalendar.OwnColor, Tr("カレンダーの色")));
         keys.AddRange(PersonalCalendar.Colors.Select(item => (item.Key, item.Label)));
@@ -377,7 +389,7 @@ public sealed partial class MainWindow
         {
             if (_model.PersonalCalendars.Calendars.FirstOrDefault(item => item.Id == id) is not { } current)
             { DispatcherQueue.TryEnqueue(() => { if (Current()) { _formPage = null; Render(); } }); return; }
-            save.IsEnabled = PersonalCalendar.ValidName(name.Text.Trim()) && name.Text.Trim() != current.Name;
+            save.IsEnabled = PersonalCalendar.ValidName(name.Text.Trim()) && name.Text != current.Name;
             Refill(problem, _model.PersonalMessage is { } message ? [CountdownWarning(message)] : []);
             var status = _model.PersonalStatus(id);
             var rows = new List<UIElement> { DataField(current.Address is not null ? Tr("取得元のサービス") : Tr("ファイル名"), current.Source),
@@ -387,7 +399,12 @@ public sealed partial class MainWindow
             if (status.Updating) rows.Add(SettingsDescription(Tr("更新中です。"))); else if (current.Shown && status.Failure is { } failure) rows.Add(CountdownWarning(failure));
             Refill(state, rows);
         };
-        name.TextChanged += (_, _) => _formRefresh?.Invoke();
+        name.TextChanged += (_, _) =>
+        {
+            var safe = CalendarAddress.Hide(name.Text, calendar.Address);
+            if (safe != name.Text) name.Text = safe;
+            _formRefresh?.Invoke();
+        };
         _formRefresh();
     }
 }

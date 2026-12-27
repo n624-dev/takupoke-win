@@ -7,7 +7,11 @@ public sealed record PersonalEventColor(double Red, double Green, double Blue);
 
 /// <summary>An event read from the user's calendars. It is shown over the timetable and never sent
 /// or used to judge lessons, cancellations or changes.</summary>
-public sealed record PersonalEvent(string Id, string Title, string CalendarTitle, string? Location, PersonalEventSpan Span, PersonalEventColor? Color = null);
+public sealed record PersonalEvent(string Id, string Title, string CalendarTitle, string? Location, PersonalEventSpan Span, PersonalEventColor? Color = null)
+{
+    // For ordering only. Keep the unabridged value out of public properties and record output.
+    internal string OriginalTitle { get; init; } = Title;
+}
 public abstract record PersonalEventSpan
 {
     private PersonalEventSpan() { }
@@ -58,7 +62,7 @@ public static class PersonalEventDay
         }
         return events.Select(Item).OfType<PersonalEventItem>()
             .OrderBy(item => item.Minutes?.Start ?? -1).ThenBy(item => item.Minutes?.End ?? -1)
-            .ThenBy(item => item.Event.Title, TextOrder).ThenBy(item => item.Event.Id, TextOrder).ToArray();
+            .ThenBy(item => item.Event.OriginalTitle, TextOrder).ThenBy(item => item.Event.Id, TextOrder).ToArray();
     }
 
     /// <summary>Whether a timed event overlaps any of the minutes a lesson is in session.</summary>
@@ -67,8 +71,8 @@ public static class PersonalEventDay
 
     /// <summary>Unicode order of the normalized text, independent of the PC's language.</summary>
     private static readonly Comparer<string> TextOrder = Comparer<string>.Create((left, right) =>
-        Encoding.UTF8.GetBytes(Normalized(left)).AsSpan().SequenceCompareTo(Encoding.UTF8.GetBytes(Normalized(right))));
-    private static string Normalized(string value) { try { return value.Normalize(NormalizationForm.FormC); } catch (ArgumentException) { return value; } }
+        ReferenceEquals(left, right) ? 0 : Encoding.UTF8.GetBytes(Normalized(left)).AsSpan().SequenceCompareTo(Encoding.UTF8.GetBytes(Normalized(right))));
+    internal static string Normalized(string value) { try { return value.Normalize(NormalizationForm.FormC); } catch (ArgumentException) { return value; } }
 }
 
 /// <summary>How an event from exactly a lesson's start to a lesson's end is drawn.</summary>

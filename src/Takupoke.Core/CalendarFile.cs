@@ -18,7 +18,7 @@ public sealed class CalendarFile
     public const int MaximumListed = 3_000;
     // Bound the work before resolving versions, separately from the number of live events.
     private const int MaximumComponents = 4 * MaximumEvents;
-    private const int MaximumTitle = 200;
+    private const int MaximumText = 4_000;
     private static readonly TimeSpan MaximumTime = TimeSpan.FromSeconds(5);
 
     private sealed record Property(string Name, IReadOnlyDictionary<string, string> Parameters, string Value);
@@ -51,6 +51,8 @@ public sealed class CalendarFile
     {
         public required string Uid { get; init; }
         public bool Anonymous { get; init; }
+        public string OriginalTitle { get; init; } = "";
+        public string? OriginalLocation { get; init; }
         public required string Title { get; init; }
         public string? Location { get; init; }
         public required Moment Start { get; init; }
@@ -92,7 +94,7 @@ public sealed class CalendarFile
         if (bytes.Length > MaximumBytes) throw new CalendarFileException("カレンダーのサイズが上限（10MB）を超えています。");
         var file = new CalendarFile();
         var calendars = Components(Text(bytes), token);
-        file.Name = calendars.Select(calendar => (calendar.First("X-WR-CALNAME") ?? calendar.First("NAME"))?.Value).Select(value => Line(value, PersonalCalendar.MaximumName, address)).FirstOrDefault(value => value.Length > 0);
+        file.Name = calendars.Select(calendar => (calendar.First("X-WR-CALNAME") ?? calendar.First("NAME"))?.Value).Select(value => Display(Line(value), PersonalCalendar.MaximumName, address)).FirstOrDefault(value => value.Length > 0);
         file.Color = calendars.Select(calendar => calendar.First("X-APPLE-CALENDAR-COLOR")?.Value).Select(HexColor).FirstOrDefault(value => value is not null);
         var entries = new List<Entry>();
         foreach (var calendar in calendars) file.Read(calendar, entries, address, token);
@@ -122,7 +124,7 @@ public sealed class CalendarFile
                 span = new PersonalEventSpan.Timed(begins, ends); key = begins.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
             }
             if (events.Count >= MaximumListed) { complete = false; return; }
-            events.Add(new(calendarId + "|" + entry.Uid + "|" + key, entry.Title, calendarTitle, entry.Location, span, color));
+            events.Add(new(calendarId + "|" + entry.Uid + "|" + key, entry.Title, calendarTitle, entry.Location, span, color) { OriginalTitle = entry.OriginalTitle });
         }
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         foreach (var entry in _entries)
@@ -237,8 +239,8 @@ public sealed class CalendarFile
             var order = (left.Replaces is not null).CompareTo(right.Replaces is not null);
             if (order == 0) order = left.Anonymous.CompareTo(right.Anonymous);
             if (order == 0 && left.Anonymous) order = left.Start.Local.CompareTo(right.Start.Local);
-            if (order == 0 && left.Anonymous) order = string.CompareOrdinal(left.Title, right.Title);
-            if (order == 0 && left.Anonymous) order = string.CompareOrdinal(left.Location, right.Location);
+            if (order == 0 && left.Anonymous) order = string.CompareOrdinal(left.OriginalTitle, right.OriginalTitle);
+            if (order == 0 && left.Anonymous) order = string.CompareOrdinal(left.OriginalLocation, right.OriginalLocation);
             if (order == 0) order = string.CompareOrdinal(left.Uid, right.Uid);
             if (order == 0) order = Nullable.Compare(left.Replaces?.Local, right.Replaces?.Local);
             return order;
@@ -293,12 +295,14 @@ public sealed class CalendarFile
             rule = CalendarRecurrence.Parse(rules[0].Value, start.Local);
             if (rule.Until is { } until) ended = End(until, start);
         }
-        var location = Line(component.First("LOCATION")?.Value, MaximumTitle, address);
-        var title = Line(component.First("SUMMARY")?.Value, MaximumTitle, address);
+        var location = Line(component.First("LOCATION")?.Value);
+        var title = Line(component.First("SUMMARY")?.Value);
+        if (title.Length == 0) title = Tr("（タイトルなし）");
         var entry = new Entry
         {
             Uid = string.IsNullOrEmpty(uid) ? fallback : uid, Anonymous = string.IsNullOrEmpty(uid),
-            Title = title.Length == 0 ? Tr("（タイトルなし）") : title, Location = location.Length == 0 ? null : location,
+            OriginalTitle = PersonalEventDay.Normalized(title), OriginalLocation = PersonalEventDay.Normalized(location),
+            Title = Display(title, MaximumText, address), Location = location.Length == 0 ? null : Display(location, MaximumText, address),
             Start = start, Length = length, Replaces = replaces, Rule = rule, Ended = ended,
             Sequence = sequence
         };
@@ -489,7 +493,7 @@ public sealed class CalendarFile
         return index >= line.Length ? null : new(name, parameters ?? (IReadOnlyDictionary<string, string>)System.Collections.ObjectModel.ReadOnlyDictionary<string, string>.Empty, line[(index + 1)..]);
     }
     /// <summary>One line of display text without escapes or control characters.</summary>
-    private static string Line(string? value, int maximum, string? address)
+    private static string Line(string? value)
     {
         if (value is null) return "";
         var text = new StringBuilder();
@@ -502,8 +506,17 @@ public sealed class CalendarFile
             else if (letter is '\u200E' or '\u200F' or >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069') continue;
             if (letter != ' ' || text.Length > 0 && text[^1] != ' ') text.Append(letter);
         }
-        var result = CalendarAddress.Hide(text.ToString().Trim(), address); var elements = new StringInfo(result.Length > maximum * 20 ? result[..(maximum * 20)] : result);
-        return elements.LengthInTextElements > maximum ? elements.SubstringByTextElements(0, maximum - 1) + "…" : result;
+        return text.ToString().Trim();
+    }
+    private static string Display(string value, int maximum, string? address)
+    {
+        var result = CalendarAddress.Hide(value, address);
+        if (result.Length <= maximum) return result;
+        var elements = StringInfo.GetTextElementEnumerator(result);
+        for (var count = 0; count < maximum; count++)
+            if (!elements.MoveNext()) return result;
+        var last = elements.ElementIndex;
+        return elements.MoveNext() ? result[..last] + "…" : result;
     }
     private static PersonalEventColor? HexColor(string? value)
     {

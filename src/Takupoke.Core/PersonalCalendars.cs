@@ -49,12 +49,11 @@ public sealed record PersonalCalendarSettings
 public static class CalendarAddress
 {
     public const int MaximumLength = 4096;
-    // Only compare complete addresses, never individual words or keys.
-    private static readonly Regex SubscriptionStart = new(@"(?:https|webcals?)://",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
-    private static readonly Regex Links = new("""[a-z][a-z0-9+.\-]*://[^\s<>"\u300c-\u300f\uff08\uff09\u3002\u3001\uff0c\uff01\uff1f]+""",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    // Keep commas inside a path or query, but split adjacent links.
+    private static readonly Regex Tokens = new("""(?:[^\s<>"\u300c-\u300f\uff08\uff09\u3001\u3002\uff0c\uff01\uff1f,]|,(?!(?:[a-zA-Z]+:)?[a-zA-Z][a-zA-Z0-9+.\-]*(?:://|%3[aA]|%25)))+""");
+    private static readonly Regex Scheme = new(@"[a-zA-Z][a-zA-Z0-9+.\-]*://", RegexOptions.NonBacktracking);
 
+    // Registration still compares complete destinations, independently of display.
     private static string Canonical(string path, char separator) =>
         string.Join(separator.ToString(), path.Split(separator).Select(part => Uri.EscapeDataString(Uri.UnescapeDataString(part))));
     private static string Target(Uri uri)
@@ -72,70 +71,46 @@ public static class CalendarAddress
         TryRead(left, out var source, out _) && TryRead(right, out var other, out _) &&
         SameHost(source, other) && Target(source) == Target(other);
 
-    public static string Hide(string text, string? address, bool savedName = false)
+    public static string Hide(string text, string? address)
     {
-        if (address is null || !text.Contains("://", StringComparison.Ordinal) || !TryRead(address, out var source, out _)) return text;
-        var target = Target(source);
-        var parameters = source.PathAndQuery.Count(c => c == '&');
-        var shortened = savedName && text.Length == PersonalCalendar.MaximumName;
-        bool Matches(string candidate, bool prefix = false)
+        if (address is null || (!text.Contains("://", StringComparison.Ordinal) && !text.Contains('%'))
+            || !TryRead(address, out var source, out _)) return text;
+        var registered = source.IdnHost.TrimEnd('.');
+        return Tokens.Replace(text, match =>
         {
-            // The length limit applies to registration, not to surrounding prose.
-            if (candidate.Length > MaximumLength) candidate = candidate[..MaximumLength];
-            if (!TryRead(candidate, out var uri, out _) || !SameHost(source, uri)) return false;
-            var value = Target(uri);
-            if (prefix) return target.StartsWith(value, StringComparison.Ordinal);
-            if (!value.StartsWith(target, StringComparison.Ordinal)) return false;
-            // A Japanese sentence can immediately follow the address. Match
-            // the canonical UTF-8 spelling, then hide the entire token.
-            return value.Length == target.Length || !char.IsAscii(Uri.UnescapeDataString(value[target.Length..])[0]);
-        }
-        bool ContainsSubscription(string link)
-        {
-            // Inspect each level separately. Escaped delimiters in an inner
-            // address still belong to its components at that level.
-            var body = link[(link.IndexOf("://", StringComparison.Ordinal) + 3)..];
-            for (var level = 0; ; level++)
+            var original = match.Value;
+            var link = original.TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '\'');
+            var decoded = link;
+            for (var level = 0; level <= 8; level++)
             {
-                foreach (var start in SubscriptionStart.EnumerateMatches(body))
+                string? outer = null;
+                var prefix = "";
+                foreach (var scheme in Scheme.EnumerateMatches(decoded))
                 {
-                    var length = Math.Min(MaximumLength + 1, body.Length - start.Index);
-                    var nested = body.AsSpan(start.Index, length);
-                    var remaining = parameters;
-                    for (var i = start.Length; i < length; i++)
+                    // Only parse the authority. A long path or Japanese text after it
+                    // must not prevent recognition of the host.
+                    var rest = decoded.AsSpan(scheme.Index + scheme.Length);
+                    var end = rest.IndexOfAny("/?#&\\ \t\r\n".AsSpan());
+                    var authority = end < 0 ? rest : rest[..end];
+                    if (authority.Length > MaximumLength || !Uri.TryCreate("https://" + authority.ToString(), UriKind.Absolute, out var uri)) continue;
+                    var host = uri.IdnHost.TrimEnd('.');
+                    if (outer is null)
                     {
-                        if (nested[i] == '&' && remaining-- == 0 || char.IsWhiteSpace(nested[i]))
-                        {
-                            nested = nested[..i];
-                            break;
-                        }
+                        outer = host;
+                        // An encoded outer URL can precede an already readable inner one.
+                        // Never copy an undecoded URL back as a label.
+                        if (!decoded.AsSpan(0, scheme.Index).Contains('%') && link.StartsWith(decoded[..scheme.Index], StringComparison.Ordinal))
+                            prefix = decoded[..scheme.Index];
                     }
-                    var candidate = nested.ToString();
-                    if (Matches(candidate) || Matches(candidate.TrimEnd(')', ']', '}', ',', ';', '.', '!', '?'))) return true;
-                    if (shortened && candidate.EndsWith('…') && Matches(candidate[..^1], prefix: true)) return true;
+                    if (host.Equals(registered, StringComparison.OrdinalIgnoreCase))
+                        return prefix + outer + original[link.Length..];
                 }
-                if (level == 3 || !body.Contains('%')) return false;
-                // An already visible scheme has been checked with its
-                // original component boundaries. Do not reinterpret %2F
-                // in that address as a path separator on the next pass.
-                var decoded = Uri.UnescapeDataString(SubscriptionStart.Replace(body, " "));
-                if (decoded == body) return false;
-                body = decoded;
+                if (level == 8 || !decoded.Contains('%')) break;
+                var next = Uri.UnescapeDataString(decoded);
+                if (next == decoded) break;
+                decoded = next;
             }
-        }
-
-        return Links.Replace(text, match =>
-        {
-            var link = match.Value;
-            var trimmed = link.TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '…');
-            foreach (var candidate in new[] { trimmed, link })
-            {
-                if (Matches(candidate)) return "…" + link[candidate.Length..];
-                // Older automatic names could have been shortened before the address was hidden.
-                if (shortened && link.EndsWith('…') && candidate == trimmed && Matches(candidate, prefix: true)) return "…";
-            }
-            if (!ContainsSubscription(link)) return link;
-            return shortened && link.EndsWith('…') ? "…" : "…" + link[trimmed.Length..];
+            return original;
         });
     }
 

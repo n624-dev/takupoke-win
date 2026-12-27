@@ -64,7 +64,7 @@ public sealed class CalendarFileTests
         Assert.Equal("04-01 09:00/04-01 09:00", Text(value));
         var untitled = Events(Calendar("DTSTART;VALUE=DATE:20320401\nSUMMARY:  \nLOCATION:")).Events[0];
         Assert.Equal(("（タイトルなし）", null), (untitled.Title, untitled.Location));
-        Assert.Equal(200, new StringInfo(Events(Calendar("DTSTART:20320401T090000\nSUMMARY:" + new string('架', 5000))).Events[0].Title).LengthInTextElements);
+        Assert.Equal(4000, new StringInfo(Events(Calendar("DTSTART:20320401T090000\nSUMMARY:" + new string('架', 5000))).Events[0].Title).LengthInTextElements);
     }
 
     [Theory]
@@ -138,18 +138,18 @@ public sealed class CalendarFileTests
     [InlineData("https://c.example.invalid?key=a@b", "https://C.example.invalid:443/?key=a%40b#part")]
     [InlineData("https://c.example.invalid/a%40b", "webcals://C.example.invalid/%61@b")]
     [InlineData("https://c.example.invalid/Tokyo", "https://c.example.invalid/Tokyo")]
-    public void OnlyUrlsForTheSameDestinationAreHidden(string address, string equivalent)
+    public void AllLinksOnTheRegisteredHostShowOnlyItsName(string address, string equivalent)
     {
         const string keep = "Tokyo Asia/Tokyo https://d.example.invalid/Tokyo https://c.example.invalid/Tokyo/next";
         var text = $"BEGIN:VCALENDAR\nNAME:架空「{equivalent}」\nBEGIN:VEVENT\nUID:a\nDTSTART;TZID=Asia/Tokyo:20320401T090000\n"
             + $"SUMMARY:{keep} ({equivalent}), {address}\nLOCATION:前 {equivalent} 後\nEND:VEVENT\nEND:VCALENDAR";
         var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address);
-        Assert.Equal("架空「…」", file.Name);
+        Assert.Equal("架空「c.example.invalid」", file.Name);
         var item = Assert.Single(Events(file).Events);
-        Assert.Equal(keep + " (…), …", item.Title); Assert.Equal("前 … 後", item.Location);
+        Assert.Equal("Tokyo Asia/Tokyo https://d.example.invalid/Tokyo c.example.invalid (c.example.invalid), c.example.invalid", item.Title); Assert.Equal("前 c.example.invalid 後", item.Location);
         Assert.Equal("04-01 09:00/04-01 09:00", Text(item));
         var distinct = "https://c.example.invalid/a/b?x=1&y=2";
-        Assert.Equal(distinct, CalendarAddress.Hide(distinct, "https://c.example.invalid/a%2Fb?x=1%26y=2"));
+        Assert.Equal("c.example.invalid", CalendarAddress.Hide(distinct, "https://c.example.invalid/a%2Fb?x=1%26y=2"));
     }
 
     [Fact]
@@ -316,10 +316,10 @@ public sealed class CalendarFileTests
         var text = $"BEGIN:VCALENDAR\nNAME:({address})\nBEGIN:VEVENT\nUID;VALUE=TEXT:{address}\nDTSTART:20320401T090000\n"
             + $"SUMMARY:前 ({address}) 後\nLOCATION:{address}\nEND:VEVENT\nEND:VCALENDAR";
         var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address);
-        Assert.Equal("(…)", file.Name);
+        Assert.Equal("(feed.example.invalid)", file.Name);
         var item = Assert.Single(Events(file).Events);
-        Assert.Equal("前 (…) 後", item.Title);
-        Assert.Equal("…", item.Location);
+        Assert.Equal("前 (feed.example.invalid) 後", item.Title);
+        Assert.Equal("feed.example.invalid", item.Location);
         Assert.Contains("|" + address + "|", item.Id);
     }
 
@@ -336,45 +336,97 @@ public sealed class CalendarFileTests
         var source = $"BEGIN:VCALENDAR\nNAME:{link}\nBEGIN:VEVENT\nUID:a\nDTSTART:20320401T090000\n"
             + $"SUMMARY:前 {link} 後\nLOCATION:{link}\nEND:VEVENT\nEND:VCALENDAR";
         var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(source), address: address);
-        Assert.Equal("…", file.Name);
+        Assert.Equal("feed.example.invalid", file.Name);
         var item = Assert.Single(Events(file).Events);
-        Assert.Equal("前 … 後", item.Title);
-        Assert.Equal("…", item.Location);
+        Assert.Equal("前 feed.example.invalid 後", item.Title);
+        Assert.Equal("feed.example.invalid", item.Location);
     }
 
     [Theory]
     [InlineData("%5B2032%5Drooms.pdf")]
     [InlineData("架空資料.pdf")]
     [InlineData("【2032】架空資料.pdf")]
-    public void ChildDocumentsKeepTheirWholeAddress(string file)
+    public void ChildDocumentsShowOnlyTheRegisteredHost(string file)
     {
         const string address = "https://feed.example.invalid/calendar";
         var link = address + "/" + file;
-        Assert.Equal(link, CalendarAddress.Hide(link, address));
+        Assert.Equal("feed.example.invalid", CalendarAddress.Hide(link, address));
     }
 
     [Fact]
-    public void ForwardingLinksHideOnlyCompleteNestedSubscriptions()
+    public void ForwardingLinksShowTheirHostForAnyNestedRegisteredPath()
     {
         const string address = "https://feed.example.invalid/key-a/?one=key-b&two=key-c";
         const string keep = "key-a https://other.example.invalid/key-a/?one=key-b&two=key-c";
         const string prefix = "https://forward.example.invalid/go?next=";
         var value = "webcal://FEED.example.invalid:443/key-a/?one=key-b&two=key-c";
-        for (var level = 0; level < 3; level++)
+        for (var level = 0; level <= 8; level++)
         {
             var link = prefix + value + "&lang=ja";
             var text = $"BEGIN:VCALENDAR\nNAME:{link}\nBEGIN:VEVENT\nUID;a=b:entry\nDTSTART:20320401T090000\n"
                 + $"SUMMARY:{keep} ({link})\nLOCATION:{link}\nEND:VEVENT\nEND:VCALENDAR";
             var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address);
-            Assert.Equal("…", file.Name);
+            Assert.Equal("forward.example.invalid", file.Name);
             var item = Assert.Single(Events(file).Events);
-            Assert.Equal(keep + " (…)", item.Title);
-            Assert.Equal("…", item.Location);
+            Assert.Equal(keep + " (forward.example.invalid)", item.Title);
+            Assert.Equal("forward.example.invalid", item.Location);
             value = Uri.EscapeDataString(value);
         }
         var distinct = prefix + Uri.EscapeDataString(address + "x");
-        Assert.Equal(distinct, CalendarAddress.Hide(distinct, address));
+        Assert.Equal("forward.example.invalid", CalendarAddress.Hide(distinct, address));
         var differentPath = prefix + "https://feed.example.invalid/a%2Fb";
-        Assert.Equal(differentPath, CalendarAddress.Hide(differentPath, "https://feed.example.invalid/a/b"));
+        Assert.Equal("forward.example.invalid", CalendarAddress.Hide(differentPath, "https://feed.example.invalid/a/b"));
+    }
+
+    [Theory]
+    [InlineData("、")]
+    [InlineData(",")]
+    [InlineData("。")]
+    public void AdjacentMeetingLinksKeepTheirEmailAndJapanesePath(string separator)
+    {
+        const string address = "https://feed.example.invalid/a%40b.invalid/calendar";
+        const string meeting = "https://meet.example.invalid/架空会議?authuser=a@b.invalid";
+        const string other = "https://feed.example.invalid.other.invalid/会議?authuser=a%40b.invalid";
+        var value = "Zoom:" + meeting + separator + "http://FEED.example.invalid:8080/架空の鍵を確認" + separator + other;
+        Assert.Equal("Zoom:" + meeting + separator + "feed.example.invalid" + separator + other, CalendarAddress.Hide(value, address));
+        Assert.Equal("Zoom:feed.example.invalid", CalendarAddress.Hide("Zoom:" + address, address));
+        Assert.Equal("feed.example.invalid" + separator + "Zoom:" + meeting,
+            CalendarAddress.Hide(address + separator + "Zoom:" + meeting, address));
+    }
+
+    [Fact]
+    public void LongMeetingLinksSurviveInBothFieldsToFourThousandCharacters()
+    {
+        const string prefix = "https://meeting.example.invalid/";
+        var link = prefix + new string('a', 3999 - prefix.Length) + "会";
+        var file = Calendar($"DTSTART:20320401\nSUMMARY:{link}\nLOCATION:{link}");
+        var item = Assert.Single(Events(file).Events);
+        Assert.Equal(link, item.Title); Assert.Equal(link, item.Location);
+        var longer = Assert.Single(Events(Calendar($"DTSTART:20320401\nSUMMARY:{link}追加\nLOCATION:{link}追加")).Events);
+        Assert.Equal(link[..3999] + "…", longer.Title); Assert.Equal(longer.Title, longer.Location);
+        var combined = link[..3999] + "カ\u3099";
+        Assert.Equal(combined, Assert.Single(Events(Calendar($"DTSTART:20320401\nSUMMARY:{combined}")).Events).Title);
+    }
+
+    [Fact]
+    public void OriginalTitlesAndLocationsOrderEventsBeforeDisplayLimits()
+    {
+        const string address = "https://feed.example.invalid/calendar";
+        static string Row(string uid, string title, string room) =>
+            $"BEGIN:VEVENT\n{uid}DTSTART:20320401\nSUMMARY:{title}\nLOCATION:{room}\nEND:VEVENT\n";
+        var longTitle = new string('a', 4000);
+        var source = "BEGIN:VCALENDAR\n" + Row("UID:a\n", address + "/z", "甲") + Row("UID:z\n", address + "/a", "乙")
+            + Row("UID:b\n", longTitle + "z", "丙") + Row("UID:y\n", longTitle + "a", "丁")
+            + Row("", "カ\u3099", address + "/z") + Row("", "ガ", address + "/a") + "END:VCALENDAR";
+        var events = Events(CalendarFile.Parse(Encoding.UTF8.GetBytes(source), address: address)).Events;
+        Assert.Equal(6, events.Count);
+        Assert.Equal("ガ", events[4].Title);
+        var day = PersonalEventDay.Items(events, Day("2032-04-01"));
+        Assert.Equal(new[] { "丁", "丙", "乙", "甲" }, day.Take(4).Select(item => item.Event.Location));
+        Assert.All(day.Skip(2).Take(2), item =>
+        {
+            Assert.Equal("feed.example.invalid", item.Event.Title);
+            Assert.DoesNotContain(address, item.Event.ToString());
+        });
     }
 }

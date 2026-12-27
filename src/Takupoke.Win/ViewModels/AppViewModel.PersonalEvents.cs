@@ -66,7 +66,7 @@ public sealed partial class AppViewModel
     {
         Calendars = settings.Calendars.Select(calendar => calendar with
         {
-            Name = CalendarAddress.Hide(calendar.Name, calendar.Address, savedName: true)
+            Name = CalendarAddress.Hide(calendar.Name, calendar.Address)
         }).ToArray()
     };
     private static string DeletionWarning => Key("保存済みの予定の一部を削除できませんでした。次の起動時または設定変更時に、もう一度削除します。");
@@ -141,7 +141,7 @@ public sealed partial class AppViewModel
         {
             if (PersonalStorage != PersonalCalendarStorage.Ready || Locked) return false;
             previous = PersonalCalendars; var next = edit(previous);
-            if (next.Valid) next = SafeNames(next);
+            next = SafeNames(next);
             // Do not adopt files left over from an earlier failed disable.
             if (!previous.Enabled && next.Enabled && !await Task.Run(() => _personalStore.DeleteContents([])))
             { PersonalMessage = DeletionWarning; return false; }

@@ -1,7 +1,7 @@
 # 個人予定・カレンダーの読み取り・重ね表示
 
 対応関係・宣言名・実行方法のSHA-256：
-`3b51dfda979f262e66c685276e27ae35352f4b74f9df8855f4bb7798290d1aed`
+`9eebf76311015f703fb212f342f07b568ba0390fc0147c43f6c0471d3755f715`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -34,7 +34,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AnUnreadableRepetitionOmitsTheStartAndExtraDates`
 - `TheStartBelongsToTheEventAndDaysCanNameAnExceptionOfATimedEvent`
 - `TheNewestVersionAndMovedEventsReplaceOlderOnes`
-- `OnlyUrlsForTheSameDestinationAreHidden`
+- `AllLinksOnTheRegisteredHostShowOnlyItsName`
 - `AllDayExceptionsAndUntilUseTheParentZone`
 - `CancellationsNeedOnlyTheUidAndOccurrence`
 - `CancellingASeriesSuppressesOnlyOlderOrEqualMoves`
@@ -51,8 +51,11 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `TooManyOrEndlessEventsAreReportedAsIncomplete`
 - `SubscriptionIsHiddenBeforeTruncationWithoutChangingParameterizedUid`
 - `JapaneseSubscriptionSpellingsAreHiddenThroughoutTheCalendar`
-- `ChildDocumentsKeepTheirWholeAddress`
-- `ForwardingLinksHideOnlyCompleteNestedSubscriptions`
+- `ChildDocumentsShowOnlyTheRegisteredHost`
+- `ForwardingLinksShowTheirHostForAnyNestedRegisteredPath`
+- `AdjacentMeetingLinksKeepTheirEmailAndJapanesePath`
+- `LongMeetingLinksSurviveInBothFieldsToFourThousandCharacters`
+- `OriginalTitlesAndLocationsOrderEventsBeforeDisplayLimits`
 
 ## [tests/Takupoke.Core.Tests/PersonalEventsTests.cs](../../tests/Takupoke.Core.Tests/PersonalEventsTests.cs)
 
@@ -64,6 +67,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 - `DisablingCalendarsPublishesEmptyWeekBeforeDeletingFiles`
 - `PersonalEventsStartOffAndAreStoredEncryptedAcrossRestarts`
+- `EncodedNamesAreFilteredBeforeValidationSaveAndOfflineReload`
 - `ForwardedSubscriptionStaysHiddenAfterOfflineRestart`
 - `MixedJapaneseSubscriptionStaysHiddenAfterOfflineRestart`
 - `SharedAddressIsHiddenBeforeShorteningAndOnLegacyReload`

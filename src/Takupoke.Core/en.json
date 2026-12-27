@@ -389,7 +389,7 @@
     "予定の何日前": "Days before the event",
     "予定の名前": "Event Name",
     "予定の詳細": "Event Details",
-    "予定は読み取るだけで、変更や送信はしません。休講や変更の判定、通知にも使いません。": "Events are only read and are never changed or sent. They are not used to detect cancellations or changes or to notify you.",
+    "予定は変更・送信せず、休講や変更の判定、通知にも使いません。場所は日付の詳細だけに表示します。題名・場所・カレンダー名では、登録先と同じサイトのURLはサイト名だけを表示します。そのURLを含むリンクも外側のサイト名だけを表示し、ほかのリンクはそのまま表示します。": "Events are never changed, sent, or used for lesson changes, cancellations or notifications. Locations appear only in day details. In titles, locations and calendar names, links to the registered site show only its host name. Links containing such a URL show only the outer host name. Other links are unchanged.",
     "予定を削除できませんでした": "Unable to Delete the Event",
     "予定を追加": "Add Event",
     "予約済みのカウントダウン通知を取り消しました。元のファイルは保持しています。": "Scheduled Countdown notifications were canceled. The original file was kept.",
