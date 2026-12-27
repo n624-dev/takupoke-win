@@ -181,7 +181,7 @@ public sealed partial class MainWindow
             if (_model.DamagedData.Contains(kind) && state.Detail is { } damaged) errors.Children.Add(DataField(title, damaged));
             if (SharedFailure(kind) is { } failure && failure != _model.SharedUpdateMessage) errors.Children.Add(DataField(title, failure));
         }
-        if (_model.SharedUpdateMessage is { } message) errors.Children.Add(Identified(ScheduleWarning(message), "account-update-error"));
+        if (_model.SharedUpdateMessage is { } message) errors.Children.Add(Identified(SharedWarning(message), "account-update-error"));
         if (errors.Children.Count > 0) { Add(SettingsSectionTitle(Tr("取得・確認のエラー"))); Add(Card(errors)); }
     }
 

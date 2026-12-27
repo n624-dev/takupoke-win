@@ -13,7 +13,6 @@ namespace Takupoke.Win;
 /// <summary>The user's own events: settings, the day's list, and the boxes over the lessons.</summary>
 public sealed partial class MainWindow
 {
-    private static string PersonalNote => Tr("予定は変更・送信せず、休講や変更の判定、通知にも使いません。場所は日付の詳細だけに表示します。題名・場所・カレンダー名では、登録先と同じサイトのURLはサイト名だけを表示します。そのURLを含むリンクも外側のサイト名だけを表示し、ほかのリンクはそのまま表示します。");
     private Guid _personalItem;
     private string _personalAddress = "", _personalName = "";
     private string? _personalError;
@@ -148,6 +147,10 @@ public sealed partial class MainWindow
 
     /// <summary>The margin of a lesson card inside its cell.</summary>
     private const double CardMargin = 3, CardRadius = 10;
+    private const double PersonalStripHeight = 16;
+    // Keep the existing overflow summary for crowded frames instead of growing a row for every event.
+    private static double PersonalFramePadding(int count, double scale) =>
+        Math.Min(100 * scale, (count * (PersonalStripHeight + 1) + 5) * scale + count * 2);
     private void DrawPersonalBoxes(Canvas canvas, DateOnly day, IReadOnlyList<PersonalEventBox> boxes, double scale)
     {
         canvas.Children.Clear();
@@ -179,7 +182,7 @@ public sealed partial class MainWindow
                 {
                     double thickness = frame.Count > 2 ? 1.5 : 2, step = frame.Count > 2 ? 1.5 : 2.5;
                     // The names lie slightly under the innermost line, so that no gap shows between them.
-                    double inset = frame.Index * step, inner = (frame.Count - 1) * step + thickness - 0.5, stripHeight = 16 * scale;
+                    double inset = frame.Index * step, inner = (frame.Count - 1) * step + thickness - 0.5, stripHeight = PersonalStripHeight * scale;
                     // The last strip that fits inside the frame also names the events that have none.
                     var strips = Math.Max(1, (int)((height - inner * 2 + scale) / (stripHeight + scale)));
                     if (frame.Index < strips)
@@ -284,7 +287,7 @@ public sealed partial class MainWindow
         if (_model.PersonalStorage != PersonalCalendarStorage.Ready) { Add(SettingsDescription(Tr("読み込み中です。"))); return; }
         var settings = _model.PersonalCalendars;
         Add(Card(Panel(PersonalToggle(Tr("カレンダーを表示"), settings.Enabled, "personal-enabled", (current, value) => current with { Enabled = value }),
-            SettingsDescription(Trf($"自分のカレンダーの予定を時間割に重ねて表示します。{PersonalNote}オフにすると、読み取った予定をこのPCから削除します。")))));
+            SettingsDescription(Tr("オフにすると、読み取った予定をこのPCから削除します。")))));
         if (!settings.Enabled) return;
 
         Add(SettingsSectionTitle(Tr("表示する場所")));

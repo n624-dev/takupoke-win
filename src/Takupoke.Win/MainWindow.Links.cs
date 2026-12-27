@@ -31,6 +31,7 @@ public sealed partial class MainWindow
     private void PopulateLinks(StackPanel panel)
     {
         if (DeferRenderForPopups()) return;
+        _sharedWarning = null; _warningInView = false;
         panel.Children.Clear();
         if (_model.Links is not { } links)
         {
@@ -40,13 +41,13 @@ public sealed partial class MainWindow
             {
                 var failure = SharedFailure(DataSet.Links);
                 var message = _model.ScheduleReadFailed || _model.DamagedData.Contains(DataSet.Links) ? Tr("保存したリンクを読み込めません。取得し直してください。") : failure;
-                panel.Children.Add(Card(Panel(message is null ? SettingsDescription(Tr("一覧はまだ取得されていません。")) : ScheduleWarning(message),
+                panel.Children.Add(Card(Panel(message is null ? SettingsDescription(Tr("一覧はまだ取得されていません。")) : SharedWarning(message),
                     WrappingIconButton(Tr("リンク一覧を取得"), "download", () => OpenPage("account"), "links-fetch"))));
             }
             return;
         }
         if (SharedFailure(DataSet.Links) is { } error)
-            panel.Children.Add(Card(Panel(ScheduleWarning(error),
+            panel.Children.Add(Card(Panel(SharedWarning(error),
                 WrappingIconButton(Tr("リンク一覧の更新を確認"), "download", () => OpenPage("account"), "links-retry"))));
         if (LinkSearch.Normalize(_linkQuery).Length > 0)
         {
@@ -98,7 +99,7 @@ public sealed partial class MainWindow
         button.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
         button.Padding = new Thickness(12); button.MinHeight = 64;
         var color = _model.Preferences.LinkColor(link);
-        var icon = FluentIcon("link", 20); icon.Foreground = new SolidColorBrush(TextOnTint(LinkColor(color)));
+        var icon = FluentIcon("link", 20); icon.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 255, 255));
         var badge = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Child = icon,
             Background = _accessibility.HighContrast ? (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] : new SolidColorBrush(LinkColor(color)) };
         if (_accessibility.HighContrast) icon.Foreground = (Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"];

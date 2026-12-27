@@ -30,6 +30,6 @@ python3 scripts/test_catalog.py check --base <元のコミット>  # 変更に�
 | [Strict PDF・文字・罫線・試験・返却](test-catalog/pdf.md) | 107 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [PDFの復旧・原文検証・採用](test-catalog/pdf-recovery.md) | 65 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [固定iOS参照・独立期待値](test-catalog/parity.md) | 44 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [WinUIの表示と操作・リンクの列とTab順・設定とステータス・使い方とアプリ情報・ファイルとPDFの復旧・時間割の右ペインと変更のプレビュー・行選択・再起動](test-catalog/app-ui.md) | 71 | Windows WinUI x64。Linuxクロスビルドは操作成功に数えない |
+| [WinUIの表示と操作・リンクの列とTab順・設定とステータス・使い方とアプリ情報・ファイルとPDFの復旧・時間割の右ペインと変更のプレビュー・行選択・再起動](test-catalog/app-ui.md) | 72 | Windows WinUI x64。Linuxクロスビルドは操作成功に数えない |
 | [配布パッケージ・ライセンス・公開情報](test-catalog/release.md) | 22 | Linux Python／Windows包装・導入検証 |
 | [テスト一覧・対象検索・宣言整合性・CI接続](test-catalog/test-catalog.md) | 14 | Linux Python（隔離Gitリポジトリ） |

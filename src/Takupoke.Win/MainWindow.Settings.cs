@@ -358,8 +358,9 @@ public sealed partial class MainWindow
             var excluded = changes.Entries.Count(entry => entry.Edit.Excluded);
             if (excluded > 0) body.Children.Add(SettingsDescription(Trf($"{excluded}行を除外して読み込んでいます。")));
         }
-        body.Children.Add(MaterialButton(source is null ? Tr("ファイルを選ぶ") : Tr("ファイルを選び直す"), () => SelectMaterial(kind), "select-material-" + kind));
-        body.Children.Add(Button(Tr("詳細を見る"), () => OpenPage("material." + kind), "material-details-" + kind));
+        body.Children.Add(TimetableControlRow(
+            MaterialButton(source is null ? Tr("ファイルを選ぶ") : Tr("ファイルを選び直す"), () => SelectMaterial(kind), "select-material-" + kind),
+            WrappingButton(Tr("詳細を見る"), () => OpenPage("material." + kind), "material-details-" + kind)));
         return Card(body);
     }
     private Task ShowAnalysis(MaterialKind kind) => OpenPage("analysis." + kind);

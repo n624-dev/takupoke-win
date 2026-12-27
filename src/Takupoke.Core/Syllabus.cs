@@ -100,13 +100,19 @@ public static class SyllabusLookup
             var labels = items.Select(Label).ToArray();
             var counts = labels.CountBy(label => label).ToDictionary();
             var used = new HashSet<string>(labels.Where(label => counts[label] == 1));
+            var ordinals = new Dictionary<string, int>();
             for (var index = 0; index < items.Length; index++)
             {
                 if (counts[labels[index]] == 1) continue;
-                var label = $"{labels[index]} [{items[index].LinkParameter}]";
-                var unique = label;
-                for (var suffix = 2; !used.Add(unique); suffix++) unique = $"{label} {suffix}";
-                labels[index] = unique;
+                var label = labels[index];
+                var ordinal = ordinals.GetValueOrDefault(label);
+                // Keep the distinction visible even when a long name is truncated.
+                do
+                {
+                    ordinal++;
+                    labels[index] = Trf($"（{ordinal}）{label}");
+                } while (!used.Add(labels[index]));
+                ordinals[label] = ordinal;
             }
             return items.Select((item, index) => new SyllabusCandidate(item.Name,
                 new($"{Pages}PublicSyllabus?school_id={school}&department_id={departmentId}&{item.LinkParameter}={item.SubjectCode}&year={item.LinkYear}&lang=ja"))

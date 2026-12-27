@@ -1,7 +1,7 @@
 # WinUIの表示と操作・リンクの列とTab順・設定とステータス・使い方とアプリ情報・ファイルとPDFの復旧・時間割の右ペインと変更のプレビュー・行選択・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`d57628a04d3bedf31fd8a6456a8854d46ad83f6af0eb5c06fb9304da25094e59`
+`ef44be6df7c94b7be867cbba38654e4b92f5f299debfb9056550ad34977da193`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -56,6 +56,7 @@
 ## [tests/Takupoke.Win.UITests/ScreenReview.cs](../../tests/Takupoke.Win.UITests/ScreenReview.cs)
 
 - `CheckTimetableColumns`
+- `CheckLinkGlyph`
 - `CheckLinkColumns`
 - `CheckWeekPane`
 

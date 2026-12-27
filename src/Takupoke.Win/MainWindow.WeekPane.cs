@@ -14,8 +14,12 @@ public sealed partial class MainWindow
     private bool _wideWeek;
     private string? _weekFocus;
     private double _listOffset;
-    private double PaneWidth => Math.Clamp(PageColumns.ActualWidth * 0.34, 352, 560);
-    private bool CanShowPane => PageColumns.ActualWidth >= 530 + PaneWidth + 120 * (Math.Max(1, _uiSettings.TextScaleFactor) - 1);
+    // Keep room for the measured clock, every weekday lane and both page margins.
+    private const double WeekClockWidth = 84, WeekLaneWidth = 128;
+    private double _weekGridMinimum;
+    private double PaneWidth => Math.Clamp(Math.Min(PageColumns.ActualWidth * 0.34,
+        PageColumns.ActualWidth - _weekGridMinimum - 64), 352, 560);
+    private bool CanShowPane => PageColumns.ActualWidth >= _weekGridMinimum + 64 + PaneWidth;
 
     private void ResizeWeekPane()
     {
@@ -40,8 +44,15 @@ public sealed partial class MainWindow
             _selectedDetail = null; _weekFocus = null; _listOffset = 0;
         }
         _reboundDetail = null;
-        _wideWeek = _page == "timetable" && CanShowPane;
+        _weekGridMinimum = (WeekClockWidth + 5 * WeekLaneWidth) * Math.Max(1, _uiSettings.TextScaleFactor);
+        _wideWeek = false;
+        WeekPane.Visibility = Visibility.Collapsed;
         WeekPane.Content = null;
+    }
+
+    private void ArrangeWeekPane()
+    {
+        _wideWeek = CanShowPane;
         WeekPane.Visibility = _wideWeek ? Visibility.Visible : Visibility.Collapsed;
         if (_wideWeek) WeekPane.Width = PaneWidth;
     }
@@ -63,6 +74,7 @@ public sealed partial class MainWindow
 
     private void ShowWeekPane(Expander list)
     {
+        ArrangeWeekPane();
         _selectedDetail = _reboundDetail;
         var detail = _selectedDetail;
         if (!_wideWeek)

@@ -18,6 +18,10 @@ if (!$navigationPassed) {
         Select-Object -First 4 -ExpandProperty Message | Write-Output
     Write-Output 'Windows UI automation failed; collecting isolated synthetic screens before reporting the failure.'
 }
+if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    powershell.exe -NoProfile -NonInteractive -Command "Set-DisplayResolution -Width 1920 -Height 1080 -Force"
+    if ($LASTEXITCODE -ne 0) { throw 'Preparing the ephemeral screen review desktop failed.' }
+}
 $env:TAKUPOKE_DATA_ROOT = Join-Path $env:TAKUPOKE_CI_TEMP 'synthetic-screen-review'
 dotnet run --project (Join-Path $PSScriptRoot 'Takupoke.Win.UITests.csproj') --configuration Release --no-build -- --capture $executable $env:TAKUPOKE_DATA_ROOT
 if ($LASTEXITCODE -ne 0) { throw 'Isolated synthetic screen review failed.' }

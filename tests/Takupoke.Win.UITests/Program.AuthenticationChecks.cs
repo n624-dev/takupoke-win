@@ -50,14 +50,21 @@ internal static partial class Program
             Wait(() => Find("update-account")?.Current.IsEnabled == true && !Visible("cancel-operation"), "Legacy raw-URI launch ends authentication after token failure");
             Require(ReadProbe(tokenRequests) == "1" && !File.Exists(privateRequests), "Token failure cannot download school data.");
             Wait(() => _window!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "学校アカウントの認証を完了できませんでした。")) is not null, "authentication failure is visible on the account screen");
-            Wait(() => !Visible("status-bar"), "failure footer disappears after a short interval");
-            Require(Find("account-update-error")?.Current.Name == "学校アカウントの認証を完了できませんでした。", "The account failure remains available after the transient footer disappears.");
-            Wait(() => Find("shared-details-Links")?.Current.IsEnabled == true, "The account screen stays usable after the footer disappears.");
+            Invoke("back-settings");
+            Wait(() => Find("page-settings") is not null && Visible("status-bar")
+                && Find("operation-status")?.Current.Name == "学校アカウントの認証を完了できませんでした。",
+                "An error outside the current page still appears in the footer");
+            Capture("New-offscreen-failure");
             Navigate("links");
             Wait(() => Find("links-retry") is not null && Find("link-fake-study") is not null, "The link warning and the saved links remain visible together");
             RequireOrder("Link update failure", "links-retry", "link-fake-study");
+            Wait(() => Shows("学校アカウントの認証を完了できませんでした。") && !Visible("status-bar"),
+                "The visible link warning replaces the duplicate footer");
             Capture("New-links-failed-update");
             Invoke("links-retry"); WaitElement("page-account");
+            Wait(() => !Visible("status-bar"), "failure footer disappears after a short interval");
+            Require(Find("account-update-error")?.Current.Name == "学校アカウントの認証を完了できませんでした。", "The account failure remains available after the transient footer disappears.");
+            Wait(() => Find("shared-details-Links")?.Current.IsEnabled == true, "The account screen stays usable after the footer disappears.");
             WriteProbe(mode, "hold"); File.Delete(state);
             Invoke("update-account");
             Wait(() => File.Exists(state) && Visible("cancel-operation"), "retry creates a fresh authentication attempt");

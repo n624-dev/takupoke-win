@@ -76,6 +76,25 @@ internal static partial class Program
         }
     }
 
+    private static void CheckLinkGlyph()
+    {
+        var bounds = WaitElement("link-fake-study").Current.BoundingRectangle;
+        // The tile starts after 12 logical pixels of padding and measures 40 square.
+        var scale = bounds.Height / 64;
+        var centerX = bounds.Left + 32 * scale;
+        var centerY = bounds.Top + bounds.Height / 2;
+        var half = (int)Math.Round(11 * scale);
+        Require(half > 0 && _window!.Current.BoundingRectangle.Contains(bounds), "The fictional link tile is on screen");
+        using var image = new Bitmap(2 * half, 2 * half);
+        using (var graphics = Graphics.FromImage(image))
+            graphics.CopyFromScreen((int)centerX - half, (int)centerY - half, 0, 0, image.Size);
+        var white = 0;
+        for (var y = 0; y < image.Height; y++)
+            for (var x = 0; x < image.Width; x++)
+                if (image.GetPixel(x, y) is { R: > 200, G: > 200, B: > 200 }) white++;
+        Require(white >= 5, "The blue link tile contains a white glyph");
+    }
+
     private static void CheckLinkColumns(string theme)
     {
         var original = _window!.Current.BoundingRectangle;
@@ -107,6 +126,13 @@ internal static partial class Program
         Wait(() => !Shows("検索結果"), "Clearing the search restores categories");
     }
 
+    private static bool SameButtonRow(string first, string second)
+    {
+        if (Find(first) is not { } left || Find(second) is not { } right) return false;
+        var a = left.Current.BoundingRectangle; var b = right.Current.BoundingRectangle;
+        return !a.IsEmpty && !b.IsEmpty && a.Right < b.Left && Math.Abs(a.Top - b.Top) < 2;
+    }
+
     private static void CheckWeekPane(string theme, DateOnly monday)
     {
         var original = _window!.Current.BoundingRectangle;
@@ -116,8 +142,8 @@ internal static partial class Program
                 "Resize the synthetic timetable window");
             Wait(() => Math.Abs(_window!.Current.BoundingRectangle.Width - width) < 3, "The window is arranged");
         }
-        // At this width the standard navigation is compact, leaving room for both columns.
-        Resize(1000);
+        const int wide = 1500;
+        Resize(wide);
         Wait(() => Find("timetable-change-list") is { } list && list.Current.BoundingRectangle.Left >= VisiblePageBounds().Right - 1,
             "The changes are beside the grid");
         Require(WaitElement("timetable-week-range").Current.Name == DateText.Numeric(monday) + "〜" + DateText.Numeric(monday.AddDays(6)),
@@ -127,6 +153,7 @@ internal static partial class Program
         Wait(() => IsChecked("class-3_IT") && Shows("1クラス選択中（上限30クラス）"), "The inherited class starts checked");
         Toggle("class-1_1");
         Wait(() => Shows("2クラス選択中（上限30クラス）"), "The class count updates before applying");
+        Wait(() => SameButtonRow("class-group-select-1年 ホームルーム", "class-group-clear-1年 ホームルーム"), "Group actions share a row");
         Capture(theme + "-change-class-picker"); Invoke(ByName("キャンセル"));
         Wait(() => Find("class-selection-count") is null, "Cancel returns to the changes");
         RevealTimetable();
@@ -135,12 +162,19 @@ internal static partial class Program
         Invoke(lesson);
         Wait(() => Find("timetable-side-pane-close")?.Current.HasKeyboardFocus == true && Shows("通常の授業")
             && Find(lesson)?.Current.Name.Contains("選択中") == true, "The pane identifies the selected lesson and takes keyboard focus");
+        Wait(() => !((ScrollPattern)WaitElement("timetable-grid-scroller").GetCurrentPattern(ScrollPattern.Pattern)).Current.HorizontallyScrollable,
+            "The week fits beside the selected lesson");
+        CheckTimetableColumns();
         Capture(theme + "-week-pane-lesson");
+        Resize(1000);
+        Wait(() => Find("timetable-side-pane-close") is null && Shows("授業詳細") && Shows("架空科目甲（正式名称）"),
+            "A 1000 pixel window keeps the lesson in a dialog");
+        Capture(theme + "-week-dialog-1000");
         Resize(680);
         Wait(() => Find("timetable-side-pane-close") is null && Shows("授業詳細") && Shows("架空科目甲（正式名称）"),
             "Narrowing the window transfers the selected lesson to a dialog");
         Capture(theme + "-week-dialog-lesson");
-        Resize(1000);
+        Resize(wide);
         Wait(() => Find("timetable-side-pane-close") is not null && Shows("架空科目甲（正式名称）"), "Widening restores the detail pane");
         Invoke("timetable-side-pane-close");
         Wait(() => Find(lesson)?.Current.HasKeyboardFocus == true && Find("timetable-change-list") is not null, "Close restores focus and the list");
@@ -149,7 +183,14 @@ internal static partial class Program
         Capture(theme + "-week-pane-change-detail");
         Invoke("timetable-side-pane-close");
         WaitElement("timetable-change-list");
-        Invoke("timetable-layer-changes");
+        RevealTimetable();
+        var layer = WaitElement("timetable-layer-changes").Current.BoundingRectangle;
+        Require(!layer.IsEmpty && VisiblePageBounds().IntersectsWith(layer)
+            && SetCursorPos((int)(layer.Left + layer.Width / 2), (int)(layer.Top + layer.Height / 2)), "Point to the enabled change layer");
+        Capture(theme + "-week-layer-hover");
+        MouseEvent(0x0002, 0, 0, 0, 0);
+        try { Capture(theme + "-week-layer-pressed"); }
+        finally { MouseEvent(0x0004, 0, 0, 0, 0); }
         Wait(() => Find("timetable-layer-changes")?.Current.Name.Contains("オフ") == true && Find("timetable-change-0") is not null,
             "The layer can be hidden without losing the list");
         Capture(theme + "-week-layer-off");
@@ -179,7 +220,7 @@ internal static partial class Program
             try
             {
                 Capture(theme + "-home");
-                Navigate("links"); Capture(theme + "-links"); CheckLinkColumns(theme);
+                Navigate("links"); Capture(theme + "-links"); CheckLinkGlyph(); CheckLinkColumns(theme);
                 Invoke(WaitElement("link-menu-fake-study")); Capture(theme + "-link-menu");
                 // Invoke an action that safely closes the menu without visiting a URL.
                 Invoke(ByName("お気に入りに追加", ControlType.MenuItem));
@@ -194,6 +235,8 @@ internal static partial class Program
                     if (child == "materials")
                     {
                         WaitElement("files-summary");
+                        Wait(() => SameButtonRow("select-material-Timetable", "material-details-Timetable"), "File actions share a row");
+                        Capture(theme + "-material-actions");
                         Invoke("suspend-automatic-refresh"); WaitElement("automatic-refresh-paused");
                         Capture(theme + "-materials-paused");
                         Invoke("suspend-automatic-refresh"); WaitElement("files-automatic-checks");
@@ -313,7 +356,7 @@ internal static partial class Program
                 Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)window.Left, (int)window.Top, 680, 680, 0x0044), "Resize the enlarged review window");
                 Navigate("settings"); Capture(theme + "-" + percent + "-settings-narrow");
                 OpenSetting("status"); WaitElement("status-events"); Capture(theme + "-" + percent + "-status-narrow");
-                OpenSetting("materials"); Invoke("material-details-Changes"); WaitElement("materials-school-year");
+                OpenSetting("materials"); Capture(theme + "-" + percent + "-materials-narrow"); Invoke("material-details-Changes"); WaitElement("materials-school-year");
                 Capture(theme + "-" + percent + "-changes-narrow");
                 OpenSetting("about"); WaitElement("about-privacy"); Capture(theme + "-" + percent + "-about-narrow");
                 Navigate("timetable"); Capture(theme + "-" + percent + "-timetable-narrow");

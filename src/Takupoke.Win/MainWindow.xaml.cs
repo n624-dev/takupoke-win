@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -163,11 +164,46 @@ public sealed partial class MainWindow : Window
     }
     private void Cancel_Click(object sender, RoutedEventArgs args) => _model.Cancel();
     private void DismissStatus_Click(object sender, RoutedEventArgs args) => _model.DismissStatus();
+    private TextBlock? _sharedWarning;
+    private bool _warningInView;
+    private string? _announcedWarning;
+
+    private TextBlock SharedWarning(string message)
+    {
+        var warning = ScheduleWarning(message);
+        _sharedWarning = warning;
+        _warningInView = false;
+        AutomationProperties.SetLiveSetting(warning, AutomationLiveSetting.Polite);
+        warning.Loaded += (_, _) => { if (ReferenceEquals(warning, _sharedWarning)) UpdateStatus(); };
+        warning.EffectiveViewportChanged += (_, args) =>
+        {
+            if (!ReferenceEquals(warning, _sharedWarning)) return;
+            var viewport = args.EffectiveViewport;
+            _warningInView = viewport.Y <= 0 && viewport.Y + viewport.Height >= warning.ActualHeight
+                && warning.ActualHeight > 0 && viewport.Width > 0;
+            UpdateStatus();
+        };
+        return warning;
+    }
+
     private void UpdateStatus()
     {
-        StatusText.Text = _model.Busy ? _model.OperationStatus : _model.Status;
-        StatusBar.Visibility = _model.Busy || _model.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        DismissStatusButton.Visibility = !_model.Busy && _model.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var status = _model.Status;
+        if (_model.Busy || status != _announcedWarning) _announcedWarning = null;
+        var inline = !_model.Busy && !_dialogOpen && _warningInView && _sharedWarning is { IsLoaded: true } warning
+            && AutomationProperties.GetName(warning) == status;
+        var showResult = !inline && status.Length > 0;
+        StatusBar.Visibility = _model.Busy || showResult ? Visibility.Visible : Visibility.Collapsed;
+        StatusText.Text = _model.Busy ? _model.OperationStatus : showResult ? status : "";
+        DismissStatusButton.Visibility = !_model.Busy && showResult ? Visibility.Visible : Visibility.Collapsed;
+        var source = inline ? _sharedWarning : StatusText;
+        if (!_model.Busy && status.Length > 0 && status == _model.SharedUpdateMessage
+            && _announcedWarning is null && source is { IsLoaded: true }
+            && FrameworkElementAutomationPeer.CreatePeerForElement(source) is { } peer)
+        {
+            _announcedWarning = status;
+            peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
         Activity.Visibility = CancelButton.Visibility = _model.Busy ? Visibility.Visible : Visibility.Collapsed;
         PageHost.IsEnabled = WeekPane.IsEnabled = !_model.Locked;
         foreach (var control in _operationControls)
@@ -214,6 +250,7 @@ public sealed partial class MainWindow : Window
         }
         foreach (var theme in new[] { "Light", "Dark" })
             ((SolidColorBrush)((ResourceDictionary)Navigation.Resources.ThemeDictionaries[theme])["NavigationViewSelectionIndicatorForeground"]).Color = MainAccentColor(theme == "Dark");
+        _sharedWarning = null; _warningInView = false;
         ResetWeekPane(pageChanged);
         PageContent.Children.Clear(); _operationControls.Clear(); _preferenceControls.Clear();
         UpdatePageLayout();

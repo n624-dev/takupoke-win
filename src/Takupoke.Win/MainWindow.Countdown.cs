@@ -140,7 +140,11 @@ public sealed partial class MainWindow
         var plan = CountdownContent(card, list: false);
         if (card.Dates is { } dates)
         {
-            plan.Children.Add(DataField(Tr("開始日"), CountdownDay(dates.Start))); plan.Children.Add(DataField(Tr("終了日"), CountdownDay(dates.End)));
+            if (dates.Start != dates.End)
+            {
+                plan.Children.Add(DataField(Tr("開始日"), CountdownDay(dates.Start)));
+                plan.Children.Add(DataField(Tr("終了日"), CountdownDay(dates.End)));
+            }
             if (dates.Ranges.Count > 1) for (var index = 0; index < dates.Ranges.Count; index++) plan.Children.Add(DataField(Trf($"実施区間 {index + 1}"), CountdownSpan(dates.Ranges[index])));
             if (card.Progress(_model.Today).State == CountdownProgressState.Invalid) plan.Children.Add(CountdownWarning(Tr("進捗の起点日は、開始日より前に設定してください。")));
         }

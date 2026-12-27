@@ -153,7 +153,10 @@ internal static partial class Program
         Wait(() => Find("countdown-home-card-0")?.Current.Name.Contains(name, StringComparison.Ordinal) == true, "Home shows the countdown after a restart");
         Capture("New-home-countdown"); RequireOrder("Home", "home-timetable", "lesson-home-", "countdown-all");
         Invoke("countdown-home-card-0");
-        Wait(() => Find("page-countdown-item") is not null, "the countdown's details open from Home"); Capture("New-countdown-item");
+        Wait(() => Find("page-countdown-item") is not null, "the countdown's details open from Home");
+        Require(!Shows("開始日") && !Shows("終了日") && Shows(DateText.Full(SchoolDate.InJapan(DateTimeOffset.UtcNow))),
+            "The one-day plan keeps its date without repeated endpoints.");
+        Capture("New-countdown-item");
         Invoke("countdown-delete"); Confirm();
         Wait(() => Find("page-countdown") is not null && Find("countdown-list-card-0") is null, "deleting removes the countdown");
     }
@@ -223,6 +226,7 @@ internal static partial class Program
         Require(!IsChecked("personal-home"), "Home does not show personal events unless the user wants it.");
         Toggle("personal-home"); Wait(() => Find("personal-home")?.Current.IsEnabled == true && Checked(WaitElement("personal-home")), "Home may show personal events");
         RequireOrder("Personal events", "personal-enabled", "personal-timetable", "personal-calendar-", "personal-exact-style");
+        Require(Shows("オフにすると、読み取った予定をこのPCから削除します。"), "The calendar switch explains local deletion in one sentence.");
         Capture("New-personal");
         Invoke("personal-add-address"); Wait(() => Find("page-personal-add") is not null, "a calendar can be added by address");
         Enter("personal-address", "http://calendar.invalid/fictional.ics"); Invoke("personal-add");
@@ -313,13 +317,13 @@ internal static partial class Program
         SeedChoices().GetAwaiter().GetResult();
         Start(executable); OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson with two syllabus destinations");
         WaitElement("syllabus-open");
-        foreach (var parameter in new[] { "subject_code", "subject_id" })
+        foreach (var (parameter, ordinal) in new[] { ("subject_code", 1), ("subject_id", 2) })
         {
             Invoke("syllabus-open");
             WaitElement("syllabus-choices");
             Require(Shows("開く科目を選択"), "The subject chooser has a short heading");
             if (parameter == "subject_code") Capture("New-syllabus-choices");
-            Invoke(ByName($"{name}（3年、{year}年度、F1） [{parameter}]", ControlType.MenuItem));
+            Invoke(ByName($"（{ordinal}）{name}（3年、{year}年度、F1）", ControlType.MenuItem));
             Wait(() => Find("syllabus-open")?.Current.HelpText == $"?school_id=1&department_id=37&{parameter}=F1&year={year}&lang=ja",
                 "The selected syllabus label opens its own destination in offline mode");
         }
@@ -456,7 +460,11 @@ internal static partial class Program
         OpenLessonWeek(monday); Capture("English-timetable");
         Navigate("settings"); Capture("English-settings");
         foreach (var page in new[] { "materials", "events", "account", "countdown", "personal", "notifications", "status", "help", "about" })
-        { OpenSetting(page); Capture("English-" + page); }
+        {
+            OpenSetting(page);
+            if (page == "personal") Wait(() => Shows("Turning this off deletes imported events from this PC."), "The deletion notice is translated");
+            Capture("English-" + page);
+        }
         OpenSetting("status"); Invoke("status-service-Api"); WaitElement("status-monitor-current");
         Require(Shows("Takupoke API"), "Service names follow the current display language.");
         Capture("English-service");

@@ -193,9 +193,17 @@ public sealed partial class MainWindow
         button.BorderBrush = ActionBrush;
         if (enabled && !_accessibility.HighContrast)
         {
+            var white = Windows.UI.Color.FromArgb(255, 255, 255, 255);
+            var black = Windows.UI.Color.FromArgb(255, 0, 0, 0);
             var tint = MainAccentColor();
+            while (ContrastRatio(white, tint) < 4.5) tint = CompositeTint(black, tint, 0.04);
+            caption.Foreground = button.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(white);
             button.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(tint);
-            button.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(TextOnTint(tint));
+            foreach (var (state, amount) in new[] { ("PointerOver", 0.08), ("Pressed", 0.16) })
+            {
+                button.Resources["ButtonBackground" + state] = new Microsoft.UI.Xaml.Media.SolidColorBrush(CompositeTint(black, tint, amount));
+                button.Resources["ButtonForeground" + state] = caption.Foreground;
+            }
         }
         return button;
     }
@@ -219,10 +227,10 @@ public sealed partial class MainWindow
         var classes = _model.Preferences.SelectedClasses; var engine = _model.Engine;
         var days = engine.DisplayedDays(start, classes); var grid = new Grid { ColumnSpacing = 0, RowSpacing = 0 };
         var scale = Math.Max(1, _uiSettings.TextScaleFactor);
-        var timeWidth = 84.0 * scale;
+        var timeWidth = WeekClockWidth * scale;
         var layouts = days.Select(day => engine.Layout(day, classes)).ToArray();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(timeWidth) });
-        foreach (var layout in layouts) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 128 * layout.LaneCount * scale });
+        foreach (var layout in layouts) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = WeekLaneWidth * layout.LaneCount * scale });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var allNoClass = days.All(day => engine.FullDayEventTitle(day, classes) is not null);
         // At least 8 periods, and later ones only in a week that has a lesson or change there.
@@ -233,6 +241,23 @@ public sealed partial class MainWindow
         void AddOpening() => grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
         var secondary = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
         var personalDays = PersonalGridDays(days, classes, periodCount, layouts); var personalLayers = new List<Canvas>();
+        // Frame membership depends on times, not on the final measured heights.
+        // Reserve the title strips before measuring even a long, wrapped lesson.
+        var framePadding = new Dictionary<(int Day, int Row), double>();
+        if (!allNoClass && _model.PersonalCalendars.ShowsInTimetable
+            && _model.PersonalCalendars.ExactStyle == PersonalEventExactStyle.Frame
+            && personalDays.Any(day => day.Items.Any(item => item.Minutes is not null)))
+        {
+            var frames = new PersonalEventGrid(personalDays, Enumerable.Repeat(100 * scale, periodCount).ToArray(), 0, scale * 1.4);
+            var origins = frames.RowOrigins.ToList();
+            for (var dayIndex = 0; dayIndex < frames.Days.Count; dayIndex++)
+                foreach (var box in frames.Days[dayIndex])
+                    if (box.Style is PersonalEventBoxStyle.Frame { Index: 0 } frame)
+                    {
+                        var row = origins.IndexOf(box.Y);
+                        framePadding[(dayIndex, row)] = PersonalFramePadding(frame.Count, scale);
+                    }
+        }
         var lessonGrids = new List<Grid>(); var lessonCards = new List<(Button Button, Grid Cells, double Share, Action<double>? Fit)>();
         var fullDayCards = new List<Border>();
         var timeLabels = new List<Border>();
@@ -317,6 +342,8 @@ public sealed partial class MainWindow
             {
                 var place = layout.Placements[index]; var block = place.Card.Block;
                 var button = LessonButton(day, place.Card, out var fitCard, showTime: block.StartPeriod != block.EndPeriod || engine.CommonPeriodTime(block.StartPeriod, days, classes) is null, lane: place.Lane, index: index); button.VerticalAlignment = VerticalAlignment.Stretch;
+                if (framePadding.TryGetValue((dayIndex, block.StartPeriod - 1), out var topPadding))
+                    button.Padding = new Thickness(button.Padding.Left, topPadding, button.Padding.Right, button.Padding.Bottom);
                 NamePersonalOverlaps(button, day, place.Card); lessonCards.Add((button, cellGrid, place.Width / layout.LaneCount, fitCard));
                 var background = LessonBox(); background.IsHitTestVisible = false;
                 AutomationProperties.SetAccessibilityView(background, AccessibilityView.Raw);
@@ -340,6 +367,8 @@ public sealed partial class MainWindow
             AddDayContent(cellGrid, dayIndex + 1);
         }
         grid.ColumnDefinitions[0].Width = new GridLength(timeWidth);
+        double MinimumWidth() => timeWidth + grid.ColumnDefinitions.Skip(1).Sum(column => column.MinWidth);
+        _weekGridMinimum = Math.Ceiling(MinimumWidth());
         void FitRows()
         {
             var heights = Enumerable.Repeat(allNoClass ? 12.5 * scale : 100.0 * scale, periodCount).ToArray();
@@ -409,7 +438,12 @@ public sealed partial class MainWindow
                 timeWidth = Math.Max(timeWidth, Math.Ceiling(label.Child.DesiredSize.Width) + 24);
             }
             grid.ColumnDefinitions[0].Width = new GridLength(timeWidth);
-            var minimum = timeWidth + grid.ColumnDefinitions.Skip(1).Sum(column => column.MinWidth);
+            var minimum = MinimumWidth();
+            if (ReferenceEquals(scroll, _timetableScroller) && Math.Ceiling(minimum) != _weekGridMinimum)
+            {
+                _weekGridMinimum = Math.Ceiling(minimum);
+                ResizeWeekPane();
+            }
             var width = Math.Max(minimum, scroll.ActualWidth);
             if (Math.Abs(grid.Width - width) > 0.5 || double.IsNaN(grid.Width)) grid.Width = width;
         }
@@ -536,16 +570,15 @@ public sealed partial class MainWindow
             if (changes)
             {
                 var groupChecks = group.ToArray();
-                var actions = Panel();
-                actions.Children.Add(Button(Tr("すべて選択"), () =>
+                var select = WrappingButton(Tr("すべて選択"), () =>
                 {
                     var count = checks.Count(check => check.IsChecked == true);
                     foreach (var check in groupChecks.Where(check => check.IsChecked != true))
                     { if (count >= 30) break; check.IsChecked = true; count++; }
                     return Task.CompletedTask;
-                }, "class-group-select-" + group.Key));
-                actions.Children.Add(Button(Tr("すべて解除"), () => { foreach (var check in groupChecks) check.IsChecked = false; return Task.CompletedTask; }, "class-group-clear-" + group.Key));
-                groupHeader.Children.Add(actions);
+                }, "class-group-select-" + group.Key);
+                var clear = WrappingButton(Tr("すべて解除"), () => { foreach (var check in groupChecks) check.IsChecked = false; return Task.CompletedTask; }, "class-group-clear-" + group.Key);
+                groupHeader.Children.Add(TimetableControlRow(select, clear));
             }
             var groupChoices = new Grid { ColumnSpacing = 12 };
             var columns = Math.Clamp((int)(3 / Math.Max(1, _uiSettings.TextScaleFactor)), 1, 3);
