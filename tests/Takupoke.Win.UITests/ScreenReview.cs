@@ -192,10 +192,38 @@ internal static partial class Program
         Invoke("timetable-side-pane-close");
         WaitElement("timetable-change-list");
         RevealTimetable();
-        var layer = WaitElement("timetable-layer-changes").Current.BoundingRectangle;
-        Require(!layer.IsEmpty && VisiblePageBounds().IntersectsWith(layer)
-            && SetCursorPos((int)(layer.Left + layer.Width / 2), (int)(layer.Top + layer.Height / 2)), "Point to the enabled change layer");
+        // The first period may already be visible while the page is still scrolling.
+        var lastBounds = System.Windows.Rect.Empty;
+        double lastScroll = double.NaN;
+        var stableSamples = 0;
+        bool PointAtLayer()
+        {
+            if (Find("timetable-layer-changes") is not { } button || !button.Current.IsEnabled
+                || !button.Current.Name.Contains("オン") || !TryMeasuredPageBounds(out var viewport)) return false;
+            var scroll = ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticalScrollPercent;
+            var bounds = button.Current.BoundingRectangle;
+            if (bounds != lastBounds || scroll != lastScroll)
+            {
+                lastBounds = bounds;
+                lastScroll = scroll;
+                stableSamples = 0;
+            }
+            if (bounds.IsEmpty || !viewport.IntersectsWith(bounds) || ++stableSamples < 3) return false;
+            var x = (int)(bounds.Left + bounds.Width / 2);
+            var y = (int)(bounds.Top + bounds.Height / 2);
+            var point = new System.Windows.Point(x, y);
+            if (!viewport.Contains(point) || !SetCursorPos(x, y) || System.Windows.Forms.Cursor.Position != new System.Drawing.Point(x, y)) return false;
+            var hit = AutomationElement.FromPoint(point);
+            for (var depth = 0; hit is not null && depth < 32; depth++)
+            {
+                if (hit.GetRuntimeId().SequenceEqual(button.GetRuntimeId())) return true;
+                hit = TreeWalker.RawViewWalker.GetParent(hit);
+            }
+            return false;
+        }
+        Wait(PointAtLayer, "Point to the enabled change layer after scrolling stops");
         Capture(theme + "-week-layer-hover");
+        Wait(PointAtLayer, "The pointer still hits the change layer before pressing");
         MouseEvent(0x0002, 0, 0, 0, 0);
         try { Capture(theme + "-week-layer-pressed"); }
         finally { MouseEvent(0x0004, 0, 0, 0, 0); }

@@ -248,6 +248,7 @@ internal static partial class Program
         Wait(() => Identified("personal-event-box-").Length > 0 && Identified("personal-events-").Length > 0, "the timetable shows timed boxes and the events of the day");
         Require(!Shows("架空の部屋"), "The timetable omits the location.");
         Require(WaitElement("timetable-layer-personal").Current.Name.Contains("オン"), "The personal layer is visibly enabled.");
+        Wait(() => AdjacentButtons("timetable-layer-changes", "timetable-layer-personal"), "The two timetable layers sit together");
         Capture("New-timetable-personal");
         var lesson = Read(() => FindLessons("架空科目甲").FirstOrDefault()?.Current.Name, "a lesson of the week");
         Require(lesson.Contains("重なる個人予定、架空の面談", StringComparison.Ordinal), "A lesson names the personal event over it.");
@@ -462,6 +463,7 @@ internal static partial class Program
         foreach (var page in new[] { "materials", "events", "account", "countdown", "personal", "notifications", "status", "help", "about" })
         {
             OpenSetting(page);
+            if (page == "materials") Wait(() => AdjacentButtons("select-material-Timetable", "material-details-Timetable"), "English file actions sit next to each other");
             if (page == "personal") Wait(() => Shows("Turning this off deletes imported events from this PC."), "The deletion notice is translated");
             Capture("English-" + page);
         }
@@ -473,7 +475,11 @@ internal static partial class Program
         var window = _window!.Current.BoundingRectangle;
         Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)window.Left, (int)window.Top, 680, 680, 0x0044), "The English window can be narrowed.");
         foreach (var page in new[] { "materials", "notifications", "status", "events", "account" }) { OpenSetting(page); Capture("English-narrow-" + page); }
-        Navigate("timetable"); Capture("English-narrow-timetable");
+        Navigate("timetable");
+        Wait(() => AdjacentButtons("timetable-layer-changes", "timetable-layer-personal"), "The English layer buttons stay together at narrow width");
+        Require(WaitElement("timetable-layer-changes").Current.Name is "Changes, On" or "Changes, Off",
+            "The English layer is labeled Changes and announces its state.");
+        Capture("English-narrow-timetable");
         Navigate("settings"); Capture("English-narrow-settings");
         Choose("display-language", UserPreferences.LanguageLabel("ja"));
         Wait(() => WaitElement("page-settings").Current.Name == "設定", "Japanese returns at once");

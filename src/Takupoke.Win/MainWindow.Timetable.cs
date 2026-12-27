@@ -130,11 +130,12 @@ public sealed partial class MainWindow
         var displayOptions = new DropDownButton { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { FluentIcon("settings"), displayLabel } }, Flyout = displayMenu, MinHeight = 44, Padding = new Thickness(16, 10, 16, 10) };
         AutomationProperties.SetAutomationId(displayOptions, "timetable-display-options"); AutomationProperties.SetName(displayOptions, Tr("時間割の表示設定"));
         displayOptions.HorizontalAlignment = HorizontalAlignment.Left;
-        FrameworkElement layers = LayerButton(Tr("変更"), _model.Preferences.IncludesChanges, "timetable-layer-changes",
+        var changesLabel = Localization.IsEnglish ? Tr("変更（時間割の切替）") : Tr("変更");
+        FrameworkElement layers = LayerButton(changesLabel, _model.Preferences.IncludesChanges, "timetable-layer-changes",
             enabled => _model.SavePreferencesAsync(value => value with { IncludesChanges = enabled }));
         if (_model.PersonalCalendars.Enabled)
             layers = TimetableControlRow(layers, LayerButton(Tr("個人予定"), _model.PersonalCalendars.ShowsInTimetable, "timetable-layer-personal",
-                enabled => _model.SavePersonalCalendarsAsync(value => value with { ShowsInTimetable = enabled })));
+                enabled => _model.SavePersonalCalendarsAsync(value => value with { ShowsInTimetable = enabled })), adjacent: true);
         controls.Children.Add(TimetableControlRow(layers, displayOptions));
         Add(controls);
         if (_model.NoticeDay is { } noticeDay)
