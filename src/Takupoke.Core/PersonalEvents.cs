@@ -33,7 +33,7 @@ public readonly record struct MinuteRange(int Start, int End)
 /// <summary>The part of an event on one day. No minutes means an all-day event.</summary>
 public sealed record PersonalEventItem(PersonalEvent Event, MinuteRange? Minutes)
 {
-    public string Time => Minutes is not { } minutes ? Tr("終日") : minutes.IsEmpty ? Clock(minutes.Start) : Clock(minutes.Start) + (IsEnglish ? "–" : "～") + Clock(minutes.End);
+    public string Time => Minutes is not { } minutes ? Tr("終日") : minutes.IsEmpty ? Clock(minutes.Start) : DateText.Times(Clock(minutes.Start), Clock(minutes.End));
     /// <summary>The end of a day is 24:00.</summary>
     public static string Clock(int minute) => FormattableString.Invariant($"{minute / 60:00}:{minute % 60:00}");
     /// <summary>Without a leading zero, for narrow places.</summary>

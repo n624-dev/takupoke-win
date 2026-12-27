@@ -22,14 +22,14 @@ python3 scripts/test_catalog.py check --base <元のコミット>  # 変更に�
 | [リンク・検索・名称対応](test-catalog/links.md) | 22 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [シラバス・学科・科目の照合](test-catalog/syllabus.md) | 5 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [個人予定・カレンダーの読み取り・重ね表示](test-catalog/personal-events.md) | 59 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [通知・差分・実配信](test-catalog/notifications.md) | 81 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [通知の件名と本文・差分・実配信](test-catalog/notifications.md) | 82 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [カウントダウン・起点日・通知予約](test-catalog/countdown.md) | 25 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [状況画面・更新の一括確認・サービス稼働状況](test-catalog/status.md) | 28 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [日本語・英語の表示・日時の表記・訳の不足](test-catalog/localization.md) | 16 | Linux／Windows .NET・Python（画面の表示はWindows限定） |
 | [時間割・授業名・時刻・日付](test-catalog/timetable.md) | 58 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [Strict PDF・文字・罫線・試験・返却](test-catalog/pdf.md) | 105 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [PDFの復旧・原文検証・採用](test-catalog/pdf-recovery.md) | 62 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [Strict PDF・文字・罫線・試験・返却](test-catalog/pdf.md) | 107 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [PDFの復旧・原文検証・採用](test-catalog/pdf-recovery.md) | 64 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [固定iOS参照・独立期待値](test-catalog/parity.md) | 44 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [WinUI画面・時間割の右ペイン・変更のプレビュー・行選択・表示領域・実操作・再起動](test-catalog/app-ui.md) | 70 | Windows WinUI x64。Linuxクロスビルドは操作成功に数えない |
+| [WinUIの表示と操作・リンクの列とTab順・設定と取得状況・時間割の右ペインと変更のプレビュー・行選択・再起動](test-catalog/app-ui.md) | 71 | Windows WinUI x64。Linuxクロスビルドは操作成功に数えない |
 | [配布パッケージ・ライセンス・公開情報](test-catalog/release.md) | 22 | Linux Python／Windows包装・導入検証 |
 | [テスト一覧・対象検索・宣言整合性・CI接続](test-catalog/test-catalog.md) | 14 | Linux Python（隔離Gitリポジトリ） |

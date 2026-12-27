@@ -76,7 +76,7 @@ public sealed record CountdownReminder(int DaysBefore, int Hour, int Minute)
     public static IReadOnlyList<CountdownReminder> Defaults { get; } = [new(7, 20, 0), new(1, 20, 0)];
     [JsonIgnore] public bool Valid => DaysBefore is >= 0 and <= MaximumDaysBefore && Hour is >= 0 and < 24 && Minute is >= 0 and < 60;
     [JsonIgnore] public string Key => FormattableString.Invariant($"{DaysBefore}-{Hour}-{Minute}");
-    [JsonIgnore] public string Label => Trf($"{(DaysBefore == 0 ? Tr("当日") : Trf($"{DaysBefore}日前"))} {Hour}:{Minute:00}（日本時間）");
+    [JsonIgnore] public string Label => Trf($"{(DaysBefore == 0 ? Tr("当日") : Trf($"{DaysBefore}日前"))} {Hour:00}:{Minute:00}（日本時間）");
     public DateTimeOffset? FireAt(DateOnly start) => Valid && start.DayNumber >= DaysBefore
         ? start.AddDays(-DaysBefore).AtJapanTime(Hour, Minute) : null;
 

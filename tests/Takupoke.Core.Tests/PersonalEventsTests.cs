@@ -67,9 +67,14 @@ public sealed class PersonalEventsTests
     }
 
     [Theory]
-    [InlineData(540, 600, "09:00～10:00")]
+    [InlineData(540, 600, "09:00〜10:00")]
     [InlineData(540, 540, "09:00")]
-    [InlineData(1380, 1440, "23:00～24:00")]
-    public void TimesUseTheClockOfTheTimetable(int start, int end, string expected) =>
-        Assert.Equal(expected, new PersonalEventItem(Event("a", "予定", new PersonalEventSpan.AllDay(default, default)), new(start, end)).Time);
+    [InlineData(1380, 1440, "23:00〜24:00")]
+    public void TimesUseTheClockOfTheTimetable(int start, int end, string expected)
+    {
+        var item = new PersonalEventItem(Event("a", "予定", new PersonalEventSpan.AllDay(default, default)), new(start, end));
+        Assert.Equal(expected, item.Time);
+        using var english = Localization.Use(AppLanguage.English);
+        Assert.Equal(expected.Replace("〜", "–"), item.Time);
+    }
 }

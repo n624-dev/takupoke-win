@@ -1,7 +1,7 @@
-# WinUI画面・時間割の右ペイン・変更のプレビュー・行選択・表示領域・実操作・再起動
+# WinUIの表示と操作・リンクの列とTab順・設定と取得状況・時間割の右ペインと変更のプレビュー・行選択・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`3fe7a3759f1642bfb66fc9c63da563efac2754a9bedfbe087fe745b006aecc4d`
+`9821e50711751d2a4a5d60673ceead5be88f274283572325ef9bcfbd31c1ee73`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -56,6 +56,7 @@
 ## [tests/Takupoke.Win.UITests/ScreenReview.cs](../../tests/Takupoke.Win.UITests/ScreenReview.cs)
 
 - `CheckTimetableColumns`
+- `CheckLinkColumns`
 - `CheckWeekPane`
 
 ## [tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs](../../tests/Takupoke.Win.UITests/Program.ApplicationChecks.cs)

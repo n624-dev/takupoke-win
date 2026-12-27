@@ -181,7 +181,7 @@ public sealed class CountdownTests
         draft.Reminders[1].Enter("１"); Assert.True(draft.RemindersInvalid);
         draft.Reminders[1].SetTime(7, 5); Assert.False(draft.RemindersInvalid);
         var saved = draft.Registration(); Assert.True(saved.Valid); Assert.Equal(("架空予定", today.AddDays(2)), (saved.Title, saved.Dates.End));
-        Assert.Equal("1日前 7:05（日本時間）", saved.Preferences.Reminders[1].Label);
+        Assert.Equal("1日前 07:05（日本時間）", saved.Preferences.Reminders[1].Label);
 
         var picked = new CountdownDraft(Exam, saved); Assert.Equal((saved.Id, ""), (picked.Id, picked.Title));
         Assert.Equal((Exam.Reference, saved.Preferences), (picked.Registration().Reference, picked.Registration().Preferences));

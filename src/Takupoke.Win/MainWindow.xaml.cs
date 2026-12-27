@@ -170,7 +170,9 @@ public sealed partial class MainWindow : Window
         DismissStatusButton.Visibility = !_model.Busy && _model.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Activity.Visibility = CancelButton.Visibility = _model.Busy ? Visibility.Visible : Visibility.Collapsed;
         PageHost.IsEnabled = WeekPane.IsEnabled = !_model.Locked;
-        foreach (var control in _operationControls) control.IsEnabled = !_model.Busy && _model.PreferencesReady && !_model.Locked;
+        foreach (var control in _operationControls)
+            control.IsEnabled = !_model.Busy && _model.PreferencesReady && !_model.Locked &&
+                (_selectedData.Count > 0 || AutomationProperties.GetAutomationId(control) is not ("setup-account" or "update-account"));
         foreach (var control in _preferenceControls) control.IsEnabled = _model.PreferencesReady && !_model.Locked;
     }
     private void Render()
@@ -190,7 +192,7 @@ public sealed partial class MainWindow : Window
         if (_model.Preferences.MainColor != "default")
             foreach (var theme in new[] { "Light", "Dark" })
             {
-                var tint = MainAccentColor(); var dark = theme == "Dark"; var tintText = TextOnTint(tint);
+                var dark = theme == "Dark"; var tint = MainAccentColor(dark); var tintText = TextOnTint(tint);
                 var resources = new ResourceDictionary();
                 resources["AccentFillColorDefaultBrush"] = new SolidColorBrush(tint);
                 resources["AccentFillColorSecondaryBrush"] = new SolidColorBrush(tint) { Opacity = ReadableFillOpacity(tint, tintText, dark, 0.9) };
@@ -208,7 +210,7 @@ public sealed partial class MainWindow : Window
             RootGrid.Resources.ThemeDictionaries["HighContrast"] = highContrast;
         }
         foreach (var theme in new[] { "Light", "Dark" })
-            ((SolidColorBrush)((ResourceDictionary)Navigation.Resources.ThemeDictionaries[theme])["NavigationViewSelectionIndicatorForeground"]).Color = MainAccentColor();
+            ((SolidColorBrush)((ResourceDictionary)Navigation.Resources.ThemeDictionaries[theme])["NavigationViewSelectionIndicatorForeground"]).Color = MainAccentColor(theme == "Dark");
         ResetWeekPane(pageChanged);
         PageContent.Children.Clear(); _operationControls.Clear(); _preferenceControls.Clear();
         UpdatePageLayout();
@@ -269,12 +271,12 @@ public sealed partial class MainWindow : Window
         }
         UpdateStatusVisibility();
     }
-    private Windows.UI.Color MainAccentColor() => _model.Preferences.MainColor == "default"
-        ? _uiSettings.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent) : LinkColor(_model.Preferences.MainColor);
+    private Windows.UI.Color MainAccentColor(bool? dark = null) => _model.Preferences.MainColor == "default"
+        ? _uiSettings.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent) : LinkColor(_model.Preferences.MainColor, dark);
     private Brush ActionBrush => _accessibility.HighContrast
         ? (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] : new SolidColorBrush(ReadableTextColor(MainAccentColor(), RootGrid.ActualTheme == ElementTheme.Dark));
     private Brush WarningBrush => _accessibility.HighContrast
-        ? (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] : new SolidColorBrush(ReadableTextColor(LinkColor("orange"), RootGrid.ActualTheme == ElementTheme.Dark));
+        ? (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] : new SolidColorBrush(ReadableTextColor(Windows.UI.Color.FromArgb(255, 0xEA, 0x58, 0x0C), RootGrid.ActualTheme == ElementTheme.Dark));
     private Button AccentButton(string label, Func<Task> action, string? id = null)
     { var button = Button(label, action, id); button.Foreground = ActionBrush; return button; }
     private static Control? FindById(DependencyObject root, string id)

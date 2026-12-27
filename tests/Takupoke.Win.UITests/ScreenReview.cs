@@ -76,6 +76,37 @@ internal static partial class Program
         }
     }
 
+    private static void CheckLinkColumns(string theme)
+    {
+        var original = _window!.Current.BoundingRectangle;
+        void Resize(int width) => Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)original.Left, (int)original.Top,
+            width, (int)original.Height, 0x0044), "Resize the link list");
+        foreach (var wide in new[] { true, false })
+        {
+            Resize(wide ? 1000 : 580);
+            foreach (var search in new[] { false, true })
+            {
+                SetSearch(search ? "リンク" : "");
+                Wait(() =>
+                {
+                    if (Shows("検索結果") != search || Find("link-fake-study") is not { } study || Find("link-fake-second") is not { } other) return false;
+                    var a = study.Current.BoundingRectangle; var b = other.Current.BoundingRectangle;
+                    return !a.IsEmpty && !b.IsEmpty && (wide ? a.Top == b.Top && a.Right < b.Left : a.Bottom < b.Top && a.Left == b.Left);
+                }, "Links follow reading order at both widths");
+                RequireOrder("Links", "link-fake-study", "link-menu-fake-study", "link-fake-second", "link-menu-fake-second");
+                WaitElement("link-fake-study").SetFocus();
+                foreach (var id in new[] { "link-menu-fake-study", "link-fake-second", "link-menu-fake-second" })
+                {
+                    System.Windows.Forms.SendKeys.SendWait("{TAB}");
+                    Wait(() => Find(id)?.Current.HasKeyboardFocus == true, "Tab moves to " + id);
+                }
+                Capture(theme + (wide ? "-wide" : "-narrow") + (search ? "-link-search" : "-link-categories"));
+            }
+        }
+        SetSearch(""); Resize((int)original.Width);
+        Wait(() => !Shows("検索結果"), "Clearing the search restores categories");
+    }
+
     private static void CheckWeekPane(string theme, DateOnly monday)
     {
         var original = _window!.Current.BoundingRectangle;
@@ -92,6 +123,12 @@ internal static partial class Program
         Require(WaitElement("timetable-week-range").Current.Name == DateText.Numeric(monday) + "〜" + DateText.Numeric(monday.AddDays(6)),
             "The range covers the whole week");
         Require(WaitElement("timetable-change-classes").Current.Name.Contains("3-IT"), "The list shows its inherited class");
+        Invoke("timetable-change-classes");
+        Wait(() => IsChecked("class-3_IT") && Shows("1クラス選択中（上限30クラス）"), "The inherited class starts checked");
+        Toggle("class-1_1");
+        Wait(() => Shows("2クラス選択中（上限30クラス）"), "The class count updates before applying");
+        Capture(theme + "-change-class-picker"); Invoke(ByName("キャンセル"));
+        Wait(() => Find("class-selection-count") is null, "Cancel returns to the changes");
         RevealTimetable();
         Capture(theme + "-week-pane-changes");
         var lesson = Read(() => FindLessons("架空科目甲").FirstOrDefault()?.Current.AutomationId, "a regular lesson");
@@ -142,7 +179,7 @@ internal static partial class Program
             try
             {
                 Capture(theme + "-home");
-                Navigate("links"); Capture(theme + "-links");
+                Navigate("links"); Capture(theme + "-links"); CheckLinkColumns(theme);
                 Invoke(WaitElement("link-menu-fake-study")); Capture(theme + "-link-menu");
                 // Invoke an action that safely closes the menu without visiting a URL.
                 Invoke(ByName("お気に入りに追加", ControlType.MenuItem));
@@ -154,6 +191,30 @@ internal static partial class Program
                 {
                     Navigate("settings"); Invoke(WaitElement("settings-" + child));
                     Wait(() => Find("page-" + child) is not null, "capture " + child); Capture(theme + "-" + child);
+                    if (child == "setup")
+                    {
+                        Invoke("setup-next"); WaitElement("setup-onedrive"); Capture(theme + "-setup-files");
+                        Invoke("setup-next"); WaitElement("setup-class"); Capture(theme + "-setup-class");
+                    }
+                    if (child == "account")
+                        foreach (var kind in Enum.GetValues<DataSet>())
+                        {
+                            Invoke("shared-details-" + kind); WaitElement("shared-detail-status");
+                            if (kind == DataSet.Mapping) Require(Shows("バージョン") && Shows("件数"), "The mapping detail includes its total");
+                            if (kind == DataSet.Times) Require(Shows("08:50〜09:35") && Shows("1限"), "The time and period are separate fields");
+                            Capture(theme + "-data-" + kind); Invoke(ByName("閉じる"));
+                            Wait(() => Find("shared-detail-status") is null, "Data detail closed");
+                        }
+                    if (child == "events")
+                    {
+                        Enter("events-school-year", "9999");
+                        Wait(() => Shows("西暦1900〜9998の学校年度を入力してください。"), "Invalid years are rejected");
+                        Capture(theme + "-events-invalid");
+                        Enter("events-school-year", "");
+                        Invoke("events-details-" + SchoolDate.InJapan(DateTimeOffset.UtcNow).SchoolYear());
+                        Wait(() => Shows("年度の期間") && Shows("行事データの更新確認"), "The selected year has a period and a check time");
+                        Capture(theme + "-events-detail"); Invoke(ByName("閉じる"));
+                    }
                 }
                 Navigate("settings"); Invoke(WaitElement("settings-materials")); Invoke(WaitElement("material-details-Timetable"));
                 Wait(() => Find("page-material-Timetable") is not null, "capture material details"); Capture(theme + "-material-details");
@@ -208,6 +269,8 @@ internal static partial class Program
                 Console.WriteLine($"SYNTHETIC_CLOCK_PADDING percent={percent};clock={clock};cell={cell};viewport={VisiblePageBounds()}");
                 Require(clock.Left >= cell.Left + 11 && clock.Right <= cell.Right - 11 && clock.Bottom <= cell.Bottom - 9,
                     "Timetable clocks retain padding at enlarged Windows text sizes");
+                Navigate("links"); SetSearch("リンク"); Wait(() => Shows("検索結果"), "Search at enlarged text size");
+                Capture(theme + "-" + percent + "-link-search");
                 Navigate("settings"); Capture(theme + "-" + percent + "-settings");
                 Invoke(WaitElement("settings-materials")); Capture(theme + "-" + percent + "-materials");
                 var window = _window!.Current.BoundingRectangle;
@@ -238,6 +301,9 @@ internal static partial class Program
     {
         await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
         var lease = await store.BeginAsync(); var now = DateTimeOffset.UtcNow;
+        await store.WriteAsync(lease, "api.times", new SavedTimes(new string('A', 43), now,
+            new ScheduleTimes(1, [new(monday.Iso(), ScheduleTimes.Normal.OrderBy(pair => pair.Key)
+                .Select(pair => new PeriodTime(pair.Key, pair.Value.Start, pair.Value.End)).ToArray())]).Validated()));
         // Review screenshots show complete, entirely fictional input states.
         // Main regressions independently delete their source to check retention.
         var bytes = new byte[] { 0x50, 0x4b, 0x03, 0x04 }.Concat(Encoding.UTF8.GetBytes("Entirely fictional accepted change-list fixture.")).ToArray();

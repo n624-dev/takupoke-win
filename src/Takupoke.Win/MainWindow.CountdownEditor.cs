@@ -45,12 +45,12 @@ public sealed partial class MainWindow
     private void BuildCountdownPicker()
     {
         TitleText(Tr("学校行事を選ぶ"), "page-countdown-pick");
-        Add(IconButton(Tr("戻る"), "back", () => OpenPage(_countdownReplacing is null ? "countdown" : "countdown.item"), "back-countdown"));
+        Add(WrappingIconButton(Tr("戻る"), "back", () => OpenPage(_countdownReplacing is null ? "countdown" : "countdown.item"), "back-countdown"));
         var today = _model.Today.SchoolYear();
         var years = new[] { today - 1, today, today + 1, _countdownYear }.Concat(_model.SavedEventYears).Where(y => y is >= 1900 and <= 9998).Distinct().Order().ToArray();
         var year = Identified(new ComboBox { ItemsSource = years.Select(y => Trf($"{y}年度")).ToArray(), SelectedIndex = Array.IndexOf(years, _countdownYear) }, "countdown-year");
         year.SelectionChanged += (_, _) => { if (year.IsLoaded && year.SelectedIndex >= 0 && years[year.SelectedIndex] != _countdownYear) { _countdownYear = years[year.SelectedIndex]; _formRefresh?.Invoke(); } };
-        var other = Identified(new TextBox { Text = _countdownYearText, PlaceholderText = Trf($"例：{today}") }, "countdown-year-text");
+        var other = Identified(new TextBox { Text = _countdownYearText }, "countdown-year-text");
         other.TextChanged += (_, _) =>
         {
             _countdownYearText = other.Text;
@@ -64,7 +64,6 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(query, Tr("行事名を検索"));
         query.TextChanged += (_, _) => { _countdownQuery = query.Text; _formRefresh?.Invoke(); };
         Add(query);
-        var heading = SettingsSectionTitle(""); Add(heading);
         var list = Panel(); Add(list); object? shown = null;
         _formPage = _page;
         _formRefresh = () =>
@@ -72,7 +71,6 @@ public sealed partial class MainWindow
             var complete = _model.HasIdentifiedEvents(_countdownYear);
             missing.Visibility = complete ? Visibility.Collapsed : Visibility.Visible;
             Refill(failure, _model.EventsUpdateFor(_countdownYear) is { } message ? [CountdownWarning(message)] : []);
-            heading.Text = Trf($"{_countdownYear}年度の学校行事");
             var state = (_countdownYear, _countdownQuery, _model.CountdownEvents, _model.Countdown, complete);
             if (state.Equals(shown)) return;
             shown = state;
@@ -194,7 +192,18 @@ public sealed partial class MainWindow
                     days.InputScope = new() { Names = { new(Microsoft.UI.Xaml.Input.InputScopeNameValue.Number) } };
                     var time = Identified(new TimePicker { ClockIdentifier = "24HourClock", Time = new(reminder.Value.Hour, reminder.Value.Minute, 0) }, "countdown-reminder-time-" + index);
                     time.TimeChanged += (_, args) => { reminder.SetTime(args.NewTime.Hours, args.NewTime.Minutes); Changed(); };
-                    notices.Children.Add(SettingField(Tr("予定の何日前"), days)); notices.Children.Add(SettingField(Tr("日本時間の通知時刻"), time));
+                    AutomationProperties.SetName(days, Tr("予定の何日前"));
+                    var timing = Identified(Text(Tr("通知する日"), 15), "countdown-reminder-label-" + index);
+                    var unit = SettingsDescription(""); unit.VerticalAlignment = VerticalAlignment.Center;
+                    void ShowUnit() => unit.Text = Localization.IsEnglish && days.Text.Trim() == "1" ? Tr("日前（単数）") : Tr("日前");
+                    days.TextChanged += (_, _) => ShowUnit();
+                    ShowUnit();
+                    var input = new Grid { ColumnSpacing = 6 };
+                    input.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+                    input.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+                    input.Children.Add(SettingInput(days)); Grid.SetColumn(unit, 1); input.Children.Add(unit);
+                    notices.Children.Add(Panel(timing, input));
+                    notices.Children.Add(SettingField(Tr("日本時間の通知時刻"), time));
                     if (draft.Reminders.Count > 1) notices.Children.Add(Button(Tr("この通知条件を削除"), () => { draft.Reminders.Remove(reminder); RebuildForm(); return Task.CompletedTask; }, "countdown-delete-reminder-" + index));
                 }
                 notices.Children.Add(Button(Tr("通知条件を追加"), () => { draft.AddReminder(); RebuildForm(); return Task.CompletedTask; }, "countdown-add-reminder"));

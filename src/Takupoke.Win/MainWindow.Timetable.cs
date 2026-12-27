@@ -94,8 +94,7 @@ public sealed partial class MainWindow
         navigation.Children.Add(WeekNavigationButton(Tr("翌週"), "chevron-right", () => { _model.OpenWeek(start.AddDays(7)); Render(); }, start < bounds.Upper, "timetable-next"));
         var weekRow = TimetableControlRow(calendar, navigation);
         var selectedClasses = _model.Preferences.SelectedClasses;
-        var parsedClasses = (_model.Data.Timetable?.Lessons.Select(l => l.ClassName) ?? []).Concat(ChangeClassNames())
-            .Concat((_model.Data.Specials ?? []).SelectMany(source => source.CoveredClasses.Concat(source.Lessons.Select(lesson => lesson.ClassName)))).ToHashSet();
+        var parsedClasses = ParsedClasses();
         var classes = SettingsRow(Tr("クラス"), ChooseClasses, "timetable-classes",
             selectedClasses.Length == 0 ? Tr("未選択") : ClassNames(selectedClasses), icon: "people");
         AutomationProperties.SetName(classes, Trf($"クラス：{(selectedClasses.Length == 0 ? Tr("未選択") : ClassNames(selectedClasses))}"));
@@ -117,7 +116,7 @@ public sealed partial class MainWindow
         var included = PreferenceControl(new ToggleMenuFlyoutItem { Text = Tr("時間割変更を反映"), IsChecked = _model.Preferences.IncludesChanges });
         BindPreferenceToggleMenu(included, current => current.IncludesChanges, (current, enabled) => current with { IncludesChanges = enabled },
             (completed, selected) => RecordOfflineDisplayClick(completed: completed, selected: selected));
-        var international = PreferenceControl(new ToggleMenuFlyoutItem { Text = Tr("留学生向け授業を表示"), IsChecked = _model.Preferences.International });
+        var international = PreferenceControl(new ToggleMenuFlyoutItem { Text = Tr("留学生向けの授業も表示"), IsChecked = _model.Preferences.International });
         BindPreferenceToggleMenu(international, current => current.International, (current, enabled) => current with { International = enabled });
         displayMenu.Items.Add(included); displayMenu.Items.Add(international);
         if (_model.PersonalCalendars.Enabled)
@@ -455,7 +454,7 @@ public sealed partial class MainWindow
     private Border EventCard(UIElement content, bool partialDay = false)
     {
         var box = LessonBox(content); if (_accessibility.HighContrast) return box;
-        var orange = LinkColor("orange");
+        var orange = Windows.UI.Color.FromArgb(255, 0xEA, 0x58, 0x0C);
         box.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb((byte)(partialDay ? 26 : 31), orange.R, orange.G, orange.B));
         if (!partialDay) box.BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(77, orange.R, orange.G, orange.B));
         return box;
@@ -466,26 +465,52 @@ public sealed partial class MainWindow
             : RootGrid.ActualTheme == ElementTheme.Dark ? Windows.UI.Color.FromArgb(255, 50, 50, 50) : Windows.UI.Color.FromArgb(255, 255, 255, 255);
         return new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, color.R, color.G, color.B));
     }
+    private HashSet<string> ParsedClasses() => (_model.Data.Timetable?.Lessons.Select(l => l.ClassName) ?? []).Concat(ChangeClassNames())
+        .Concat((_model.Data.Specials ?? []).SelectMany(source => source.CoveredClasses.Concat(source.Lessons.Select(lesson => lesson.ClassName)))).ToHashSet();
+
     private Task ChooseClasses() => ChooseClasses(false);
     private async Task ChooseClasses(bool changes)
     {
-        var available = changes ? ClassSelection.Candidates.Concat(_model.Preferences.ChangeClasses).Concat(ChangeClassNames()).Distinct().Order().ToArray() : ClassSelection.Candidates.ToArray();
-        var selected = (changes ? _model.Preferences.ChangeClasses : _model.Preferences.SelectedClasses).ToHashSet();
+        var inherited = changes && _model.Preferences.ChangeClasses.Length == 0;
+        var selected = (changes && !inherited ? _model.Preferences.ChangeClasses : _model.Preferences.SelectedClasses).ToHashSet();
+        var timetableClasses = _model.Preferences.SelectedClasses.ToHashSet();
+        var available = ClassSelection.Candidates.Concat(selected).Concat(timetableClasses).Distinct();
+        if (changes) available = available.Concat(ChangeClassNames()).Distinct().Order();
+        var parsed = ParsedClasses();
+        string Label(string cls) => selected.Contains(cls) && !parsed.Contains(cls)
+            ? Trf($"{ClassSelection.Display(cls)}（保存済み・現在の資料に該当なし）") : ClassSelection.Display(cls);
         var checks = available.Select(cls =>
         {
-            var label = Text(ClassSelection.Display(cls), 16); label.IsTextSelectionEnabled = false;
+            var label = Text(Label(cls), 16); label.IsTextSelectionEnabled = false;
             return new CheckBox { Content = label, Tag = cls, IsChecked = selected.Contains(cls), MinHeight = 40,
                 HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 4, 0, 4) };
         }).ToArray();
         foreach (var check in checks)
         {
             AutomationProperties.SetAutomationId(check, "class-" + (string)check.Tag);
-            AutomationProperties.SetName(check, ClassSelection.Display((string)check.Tag));
+            AutomationProperties.SetName(check, Label((string)check.Tag));
         }
-        var warning = Text(changes ? Tr("変更一覧に表示するクラスを選んでください。時間割とは別に選べます。") : Tr("クラスを1つ選んでください。1年生はホームルームと学科を1つずつ組み合わせて選べます。"));
+        var selectionCount = Text("");
+        var international = Switch(Tr("留学生向けの授業も表示"), _model.Preferences.International);
+        AutomationProperties.SetAutomationId(international, "class-international");
+        AutomationProperties.SetName(international, Tr("留学生向けの授業も表示"));
+        international.Header = Text(Tr("留学生向けの授業も表示"));
         if (changes)
         {
-            foreach (var check in checks) check.Checked += (_, _) => { if (checks.Count(c => c.IsChecked == true) > 30) { check.IsChecked = false; warning.Text = Tr("選択できるクラスは30件までです。"); } };
+            AutomationProperties.SetAutomationId(selectionCount, "class-selection-count");
+            AutomationProperties.SetLiveSetting(selectionCount, AutomationLiveSetting.Polite);
+            void UpdateCount()
+            {
+                var count = checks.Count(check => check.IsChecked == true);
+                selectionCount.Text = Trf($"{count}クラス選択中（上限30クラス）");
+                foreach (var check in checks) check.IsEnabled = count < 30 || check.IsChecked == true;
+            }
+            foreach (var check in checks)
+            {
+                check.Checked += (_, _) => UpdateCount();
+                check.Unchecked += (_, _) => UpdateCount();
+            }
+            UpdateCount();
         }
         if (!changes)
             foreach (var check in checks) check.Checked += (_, _) =>
@@ -493,8 +518,16 @@ public sealed partial class MainWindow
                 var chosen = (string)check.Tag;
                 foreach (var other in checks.Where(c => c != check && c.IsChecked == true && !ClassSelection.Compatible(chosen, (string)c.Tag))) other.IsChecked = false;
             };
-        var choices = Panel(warning);
-        if (changes) choices.Children.Add(Button(Tr("時間割と同じクラスに戻す"), () => { foreach (var check in checks) check.IsChecked = false; return Task.CompletedTask; }));
+        var choices = Panel();
+        choices.Children.Add(changes ? selectionCount : international);
+        var reset = false;
+        if (changes) choices.Children.Add(Button(Tr("時間割と同じクラスに戻す"), () =>
+        {
+            foreach (var check in checks) check.IsChecked = false;
+            foreach (var check in checks) check.IsChecked = timetableClasses.Contains((string)check.Tag);
+            reset = true;
+            return Task.CompletedTask;
+        }));
         string Group(string cls) => cls is "1_1" or "1_2" or "1_3" ? Tr("1年 ホームルーム") : cls.StartsWith("AI_", StringComparison.Ordinal) ? Tr("専攻科") : cls.Length > 1 && cls[1] == '_' && cls[0] is >= '1' and <= '5' ? Trf($"{cls[0]}年 学科") : Tr("その他");
         foreach (var group in checks.GroupBy(check => Group((string)check.Tag)))
         {
@@ -503,32 +536,38 @@ public sealed partial class MainWindow
             if (changes)
             {
                 var groupChecks = group.ToArray();
-                var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                var actions = Panel();
                 actions.Children.Add(Button(Tr("すべて選択"), () =>
                 {
                     var count = checks.Count(check => check.IsChecked == true);
                     foreach (var check in groupChecks.Where(check => check.IsChecked != true))
-                    { if (count >= 30) { warning.Text = Tr("選択できるクラスは30件までです。"); break; } check.IsChecked = true; count++; }
+                    { if (count >= 30) break; check.IsChecked = true; count++; }
                     return Task.CompletedTask;
                 }, "class-group-select-" + group.Key));
                 actions.Children.Add(Button(Tr("すべて解除"), () => { foreach (var check in groupChecks) check.IsChecked = false; return Task.CompletedTask; }, "class-group-clear-" + group.Key));
                 groupHeader.Children.Add(actions);
             }
             var groupChoices = new Grid { ColumnSpacing = 12 };
-            for (var column = 0; column < 3; column++) groupChoices.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+            var columns = Math.Clamp((int)(3 / Math.Max(1, _uiSettings.TextScaleFactor)), 1, 3);
+            if (group.Any(check => selected.Contains((string)check.Tag) && !parsed.Contains((string)check.Tag))) columns = 1;
+            for (var column = 0; column < columns; column++) groupChoices.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
             var position = 0;
             foreach (var check in group)
             {
-                if (position % 3 == 0) groupChoices.RowDefinitions.Add(new() { Height = GridLength.Auto });
-                Grid.SetColumn(check, position % 3); Grid.SetRow(check, position / 3); groupChoices.Children.Add(check); position++;
+                if (position % columns == 0) groupChoices.RowDefinitions.Add(new() { Height = GridLength.Auto });
+                Grid.SetColumn(check, position % columns); Grid.SetRow(check, position / columns); groupChoices.Children.Add(check); position++;
             }
             choices.Children.Add(Card(Panel(groupHeader, groupChoices)));
         }
-        if (await Dialog(changes ? Tr("変更一覧のクラス") : Tr("時間割のクラス"), choices, Tr("保存"), Tr("キャンセル")) == ContentDialogResult.Primary)
+        if (await Dialog(changes ? Tr("変更一覧のクラス") : Tr("時間割のクラス"), choices, changes ? Tr("適用") : Tr("保存"), Tr("キャンセル")) == ContentDialogResult.Primary)
         {
             var values = checks.Where(c => c.IsChecked == true).Select(c => (string)c.Tag).ToArray();
+            if (inherited && selected.SetEquals(values)) return;
+            if (reset && timetableClasses.SetEquals(values)) values = [];
             if (!changes && !ClassSelection.IsValid(values)) return;
-            await _model.SavePreferencesAsync(current => changes ? current with { ChangeClasses = values } : current with { SelectedClasses = values });
+            var showInternational = international.IsOn;
+            await _model.SavePreferencesAsync(current => changes ? current with { ChangeClasses = values }
+                : current with { SelectedClasses = values, International = showInternational });
         }
     }
 }

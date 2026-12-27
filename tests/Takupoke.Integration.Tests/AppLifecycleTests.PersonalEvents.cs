@@ -77,7 +77,7 @@ public sealed partial class AppLifecycleTests
         await f.Model.SavePersonalCalendarsAsync(settings => settings with { Enabled = true });
         var calendar = await f.Add("webcal" + FictionalFeed[5..] + "#top");
         Assert.Equal(("架空の予定表", FictionalFeed, "calendar.example.invalid"), (calendar.Name, calendar.Address, calendar.Source));
-        Assert.Equal(["架空の面談 09:00～10:00"], f.Titles()); Assert.Equal(["架空の面談 09:00～10:00"], f.Titles("2032-04-13")); Assert.Empty(f.Titles("2032-04-07"));
+        Assert.Equal(["架空の面談 09:00〜10:00"], f.Titles()); Assert.Equal(["架空の面談 09:00〜10:00"], f.Titles("2032-04-13")); Assert.Empty(f.Titles("2032-04-07"));
         Assert.True(f.Model.PersonalCalendars.ShowsInTimetable); Assert.False(f.Model.PersonalCalendars.ShowsOnHome);
         foreach (var file in Directory.EnumerateFiles(f.App.Root, "*", SearchOption.AllDirectories))
         {
@@ -86,10 +86,10 @@ public sealed partial class AppLifecycleTests
         }
         // Without a connection the last content is still there.
         f.Server.Offline = true; await f.Start();
-        Assert.Equal(["架空の面談 09:00～10:00"], f.Titles()); await f.Refresh();
+        Assert.Equal(["架空の面談 09:00〜10:00"], f.Titles()); await f.Refresh();
         var status = f.Model.PersonalStatus(calendar.Id);
         Assert.Contains("接続できません", status.Failure); Assert.DoesNotContain("invalid", status.Failure); Assert.Equal(f.Clock.Now, status.UpdatedAt); Assert.Single(f.Model.PersonalFailures);
-        Assert.Equal(["架空の面談 09:00～10:00"], f.Titles());
+        Assert.Equal(["架空の面談 09:00〜10:00"], f.Titles());
         f.Server.Offline = false; await f.Refresh(); Assert.Empty(f.Model.PersonalFailures);
     }
 
@@ -199,10 +199,10 @@ public sealed partial class AppLifecycleTests
         Assert.Equal(calendar.Id, Assert.Single(f.Model.PersonalFailures).Id);
         Assert.Contains("1件も", f.Model.PersonalStatus(calendar.Id).Failure);
         Assert.Equal(previous.UpdatedAt, f.Model.PersonalStatus(calendar.Id).UpdatedAt);
-        Assert.Equal(["架空の面談 09:00～10:00"], f.Titles()); Assert.Equal(bytes, await File.ReadAllBytesAsync(file));
+        Assert.Equal(["架空の面談 09:00〜10:00"], f.Titles()); Assert.Equal(bytes, await File.ReadAllBytesAsync(file));
         Assert.NotNull(await f.Model.AddPersonalAddressAsync("https://b.example.invalid/no.ics", ""));
         Assert.Single(f.Model.PersonalCalendars.Calendars);
-        await f.Start(); Assert.Equal(["架空の面談 09:00～10:00"], f.Titles());
+        await f.Start(); Assert.Equal(["架空の面談 09:00〜10:00"], f.Titles());
         f.Server.Tag = "\"fictional-1\""; await f.Refresh();
         Assert.Equal(f.Server.Tag, f.Server.Requests[^1].Tag); Assert.Empty(f.Model.PersonalFailures);
     }
@@ -231,7 +231,7 @@ public sealed partial class AppLifecycleTests
             + "BEGIN:VEVENT\r\nUID:a\r\nRECURRENCE-ID;RANGE=THISANDFUTURE:20320413T000000Z\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n"));
         Assert.Null(await f.Model.AddPersonalFileAsync(path)); var calendar = Assert.Single(f.Model.PersonalCalendars.Calendars);
         var status = f.Model.PersonalStatus(calendar.Id);
-        Assert.Equal((1, 1), (status.Events, status.Unreadable)); Assert.Equal(["架空の面談 09:00～10:00"], f.Titles());
+        Assert.Equal((1, 1), (status.Events, status.Unreadable)); Assert.Equal(["架空の面談 09:00〜10:00"], f.Titles());
         Assert.Empty(f.Titles("2032-04-20"));
         await File.WriteAllTextAsync(path, "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nEND:VEVENT\nEND:VCALENDAR");
         await f.Refresh(); Assert.Single(f.Model.PersonalFailures); await f.Start(); Assert.Single(f.Titles());
@@ -321,10 +321,10 @@ public sealed partial class AppLifecycleTests
         f.Clock.Now += TimeSpan.FromMinutes(16); await f.Refresh(force: false);
         Assert.Equal("\"fictional-1\"", f.Server.Requests[1].Tag); Assert.Equal(f.Clock.Now, f.Model.PersonalStatus(calendar.Id).UpdatedAt); Assert.Single(f.Titles());
         f.Server.Body = Feed("変更後"); f.Server.Tag = "\"fictional-2\"";
-        await f.Refresh(); Assert.Equal(["変更後 09:00～10:00"], f.Titles()); Assert.Equal(3, f.Server.Requests.Count);
+        await f.Refresh(); Assert.Equal(["変更後 09:00〜10:00"], f.Titles()); Assert.Equal(3, f.Server.Requests.Count);
         // A page that is not a calendar never replaces the events.
         f.Server.Tag = null; f.Server.Body = "<html>架空のサインイン</html>"; await f.Refresh();
-        Assert.Contains(".ics", f.Model.PersonalStatus(calendar.Id).Failure); Assert.Equal(["変更後 09:00～10:00"], f.Titles());
+        Assert.Contains(".ics", f.Model.PersonalStatus(calendar.Id).Failure); Assert.Equal(["変更後 09:00〜10:00"], f.Titles());
     }
 
     [Theory]
@@ -359,8 +359,8 @@ public sealed partial class AppLifecycleTests
         var path = Path.Combine(f.App.Root, "架空の書き出し.ics"); await File.WriteAllTextAsync(path, Feed().Replace("X-WR-CALNAME:架空の予定表\r\n", ""));
         Assert.Null(await f.Model.AddPersonalFileAsync(path)); var calendar = f.Model.PersonalCalendars.Calendars[0];
         Assert.Equal(("架空の書き出し", "架空の書き出し.ics"), (calendar.Name, calendar.Source)); Assert.Empty(f.Server.Requests);
-        await File.WriteAllTextAsync(path, Feed("書き直し")); await f.Refresh(); Assert.Equal(["書き直し 09:00～10:00"], f.Titles());
-        File.Delete(path); await f.Refresh(); Assert.Contains("見つかりません", f.Model.PersonalStatus(calendar.Id).Failure); Assert.Equal(["書き直し 09:00～10:00"], f.Titles());
+        await File.WriteAllTextAsync(path, Feed("書き直し")); await f.Refresh(); Assert.Equal(["書き直し 09:00〜10:00"], f.Titles());
+        File.Delete(path); await f.Refresh(); Assert.Contains("見つかりません", f.Model.PersonalStatus(calendar.Id).Failure); Assert.Equal(["書き直し 09:00〜10:00"], f.Titles());
         Assert.NotNull(await f.Model.AddPersonalFileAsync(path));
     }
 
@@ -371,15 +371,15 @@ public sealed partial class AppLifecycleTests
         var first = await f.Add(name: "学校外"); f.Server.Body = Feed("二つ目", "20320406T090000"); f.Server.Tag = null; var second = await f.Add("https://b.example.invalid/x.ics");
         Assert.Equal("学校外", first.Name); Assert.NotEqual(first.Color, second.Color); Assert.Equal(2, f.Titles().Length); Assert.Equal(2, Directory.GetFiles(f.Folder, "*.calendar").Length);
         await f.Model.EditPersonalCalendarAsync(first.Id, calendar => calendar with { Shown = false, Name = "隠した" });
-        Assert.Equal(["二つ目 09:00～10:00"], f.Titles()); var requests = f.Server.Requests.Count; await f.Refresh(); Assert.Equal(requests + 1, f.Server.Requests.Count);
+        Assert.Equal(["二つ目 09:00〜10:00"], f.Titles()); var requests = f.Server.Requests.Count; await f.Refresh(); Assert.Equal(requests + 1, f.Server.Requests.Count);
         await f.Model.EditPersonalCalendarAsync(first.Id, calendar => calendar with { Shown = true }); Assert.Equal(2, f.Titles().Length);
         Assert.False(await f.Model.EditPersonalCalendarAsync(first.Id, calendar => calendar with { Name = " " })); Assert.Equal(2, f.Titles().Length);
 
-        await f.Model.RemovePersonalCalendarAsync(first.Id); Assert.Equal(["二つ目 09:00～10:00"], f.Titles()); Assert.Single(Directory.GetFiles(f.Folder, "*.calendar"));
+        await f.Model.RemovePersonalCalendarAsync(first.Id); Assert.Equal(["二つ目 09:00〜10:00"], f.Titles()); Assert.Single(Directory.GetFiles(f.Folder, "*.calendar"));
         await f.Model.SavePersonalCalendarsAsync(settings => settings with { Enabled = false });
         Assert.Empty(f.Titles()); Assert.Empty(Directory.GetFiles(f.Folder, "*.calendar")); Assert.Single(f.Model.PersonalCalendars.Calendars);
         requests = f.Server.Requests.Count; await f.Refresh(); Assert.Equal(requests, f.Server.Requests.Count);
-        await f.Model.SavePersonalCalendarsAsync(settings => settings with { Enabled = true }); await f.Model.PersonalSettled; Assert.Equal(["二つ目 09:00～10:00"], f.Titles());
+        await f.Model.SavePersonalCalendarsAsync(settings => settings with { Enabled = true }); await f.Model.PersonalSettled; Assert.Equal(["二つ目 09:00〜10:00"], f.Titles());
     }
 
     [Fact]
@@ -407,7 +407,7 @@ public sealed partial class AppLifecycleTests
     {
         await using var f = new PersonalFixture(); await f.Start(enable: true); await f.Add();
         f.Clock.Now = DateTimeOffset.Parse("2032-10-02T08:00:00+09:00"); await f.Start();
-        Assert.Equal(["架空の面談 09:00～10:00"], f.Titles("2032-10-05"));
+        Assert.Equal(["架空の面談 09:00〜10:00"], f.Titles("2032-10-05"));
     }
 
     [Fact]
@@ -450,7 +450,7 @@ public sealed partial class AppLifecycleTests
         finally { f.Server.Release.TrySetResult(); }
         await f.Model.PersonalSettled;
         Assert.Equal(original, await File.ReadAllBytesAsync(path)); Assert.False(f.Model.PersonalStatus(calendar.Id).Updating);
-        await f.Start(); Assert.Equal(["架空の面談 09:00～10:00"], f.Titles());
+        await f.Start(); Assert.Equal(["架空の面談 09:00〜10:00"], f.Titles());
     }
 
     [Fact]

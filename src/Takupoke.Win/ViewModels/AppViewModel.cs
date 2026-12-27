@@ -475,12 +475,25 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             result = await _materials.ReparseAsync(kind, ParserYearFor(kind), token);
         });
     }
+    public bool FetchingLinks { get; private set; }
+    private bool _linksRequestFailed;
+    public string? LinksRequestFailure => _linksRequestFailed ? SharedUpdateMessage : null;
     /// <param name="kinds">The data to download. All of it when nothing is given.</param>
     public Task UpdateSharedAsync(IReadOnlyCollection<DataSet>? kinds = null) => kinds?.Count == 0 ? Task.CompletedTask : RunAsync(async token =>
     {
         _sharedBusy = true;
-        try { await UpdateSharedAsync(kinds ?? Enum.GetValues<DataSet>(), token); }
-        finally { _sharedBusy = false; }
+        FetchingLinks = kinds is null || kinds.Contains(DataSet.Links);
+        _linksRequestFailed = false;
+        try
+        {
+            StatusChanged?.Invoke();
+            await UpdateSharedAsync(kinds ?? Enum.GetValues<DataSet>(), token);
+        }
+        finally
+        {
+            _linksRequestFailed = FetchingLinks && SharedUpdateMessage is not null;
+            FetchingLinks = _sharedBusy = false;
+        }
     }, Tr("更新情報を確認しています。"));
     private async Task UpdateSharedAsync(IReadOnlyCollection<DataSet> kinds, CancellationToken token)
     {
@@ -549,12 +562,15 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     }
     public Task FetchEventsAsync(int year) => RunAsync(async token =>
     {
+        _eventsFetching = year;
         try
         {
+            StatusChanged?.Invoke();
             await _events.SaveAsync(await _api.DownloadEventsAsync(year, await LoadEventsAsync(year, token), token), token);
             SetEventUpdateFailure(year, false);
         }
         catch (ApiException) { SetEventUpdateFailure(year, true); _ = CheckEventSourceAsync(year, force: true); throw; }
+        finally { _eventsFetching = null; }
         await ReloadAsync(token, updatedYear: year);
         Status = Tr("学校行事を保存しました。");
     });

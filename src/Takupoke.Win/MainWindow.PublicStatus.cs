@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     /// <summary>Progress concerns only the pages that show it; the others keep their controls undisturbed.</summary>
     private void StatusChanged()
     {
-        if (ShowsStatus || _page is "settings" or "materials" || _page.StartsWith("material.", StringComparison.Ordinal)) Render();
+        if ((_page == "links" && _model.FetchingLinks && _model.Links is null) || ShowsStatus || _page is "settings" or "materials" or "events" || _page.StartsWith("material.", StringComparison.Ordinal)) Render();
     }
 
     /// <summary>Reads the service information every three minutes while a status page is on screen.</summary>
@@ -78,7 +78,7 @@ public sealed partial class MainWindow
     private Brush ToneBrush(StatusTone tone) => tone switch
     {
         StatusTone.Attention or StatusTone.Unavailable => WarningBrush,
-        StatusTone.Good when !_accessibility.HighContrast => new SolidColorBrush(ReadableTextColor(LinkColor("green"), RootGrid.ActualTheme == ElementTheme.Dark)),
+        StatusTone.Good when !_accessibility.HighContrast => new SolidColorBrush(ReadableTextColor(Windows.UI.Color.FromArgb(255, 0x16, 0xA3, 0x4A), RootGrid.ActualTheme == ElementTheme.Dark)),
         _ => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
     };
     private static string ToneIcon(StatusTone tone) => tone switch

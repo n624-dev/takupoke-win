@@ -28,12 +28,14 @@ internal static partial class Program
         Wait(() => ByName("お気に入りに追加", ControlType.MenuItem) is not null, "The visible link edit button exposes favorite controls");
         Invoke(ByName("お気に入りに追加", ControlType.MenuItem));
         Wait(() => Find("link-fake-study")?.Current.Name.Contains("お気に入り", StringComparison.Ordinal) == true, "Favorite editing persists through the visible menu");
-        Invoke("link-menu-fake-study"); Invoke(ByName("お気に入りから外す", ControlType.MenuItem));
+        Invoke("link-menu-fake-study"); Invoke(ByName("お気に入りを解除", ControlType.MenuItem));
         Wait(() => Find("link-fake-study")?.Current.Name.Contains("お気に入り", StringComparison.Ordinal) == false, "Favorite editing can be undone");
         Wait(() => Find("link-fake-study") is not null && Find("link-fake-second") is not null, "saved links are displayed");
-        Require(Find("link-fake-study")!.Current.BoundingRectangle.Top < Find("link-fake-second")!.Current.BoundingRectangle.Top, "Link order follows the API array rather than sort-order metadata.");
+        var firstLink = WaitElement("link-fake-study").Current.BoundingRectangle;
+        var nextLink = WaitElement("link-fake-second").Current.BoundingRectangle;
+        Require(firstLink.Top < nextLink.Top || (firstLink.Top == nextLink.Top && firstLink.Right < nextLink.Left), "Link order follows the API array rather than sort-order metadata.");
         SetSearch("存在しない架空検索語");
-        Wait(() => Find("link-fake-study") is null, "search excludes nonmatching links");
+        Wait(() => Find("link-fake-study") is null && Shows("検索結果") && Shows("該当するリンクがありません。"), "search excludes nonmatching links");
         SetSearch("かくうがくしゅう");
         Wait(() => Find("link-fake-study") is not null, "kana search finds saved link");
         Require(Find("link-fake-study")!.Current.Name.Contains("架空カテゴリ", StringComparison.Ordinal), "Search results include the source category.");
@@ -87,8 +89,9 @@ internal static partial class Program
         Invoke(ByName("時間割を見る")); Invoke(ByName("閉じる")); Invoke("back-settings");
         Invoke("settings-setup");
         Wait(() => Find("page-setup") is not null, "guided setup");
-        Invoke("setup-next"); Wait(() => Find("setup-events") is not null, "setup material and event step");
-        Invoke("setup-next"); Wait(() => Find("setup-class") is not null, "setup class step");
+        Require(Enum.GetValues<DataSet>().All(kind => IsChecked("select-data-" + kind)), "Setup offers all four datasets");
+        Invoke("setup-next"); Wait(() => Find("setup-events") is not null && Find("setup-onedrive") is not null, "setup material and event step");
+        Invoke("setup-next"); Wait(() => Find("setup-class") is not null && Shows("1年生は追加クラスも選べます。"), "setup class step");
         Invoke("setup-later"); Navigate("settings");
         Invoke("settings-about");
         Wait(() => Find("page-about") is not null, "about contains the legal documents");
@@ -111,6 +114,7 @@ internal static partial class Program
         Wait(() => Find("material-summary-Timetable")?.Current.Name.EndsWith("取得失敗（前回結果あり）", StringComparison.Ordinal) == true, "An unavailable source retains its accepted analysis and shows the same failure state as iOS");
         Invoke("back-settings");
         Invoke("settings-class");
+        WaitElement("class-international");
         var homeroom = WaitElement("class-1_1"); Toggle(homeroom);
         var department = WaitElement("class-1_CN"); Toggle(department);
         Require(Checked(homeroom) && Checked(department), "Year one allows a homeroom and department together.");

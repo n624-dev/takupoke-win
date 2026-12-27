@@ -23,7 +23,17 @@ internal static partial class Program
             var today = SchoolDate.InJapan(DateTimeOffset.UtcNow);
             if (today.SchoolWeekday() > 5)
                 new PublicEventsStore(root).SaveAsync(new(DateTimeOffset.UtcNow, SchoolEvents(today, today.SchoolYear(), []), "\"fake-events\"")).GetAwaiter().GetResult();
-            new PreferencesStore(root).SaveAsync(new() { SelectedClasses = ["3_IT"], SetupCompleted = true }).GetAwaiter().GetResult();
+            var preferences = new PreferencesStore(root);
+            var defaults = new UserPreferences { SelectedClasses = ["3_IT"], SetupCompleted = true };
+            preferences.SaveAsync(defaults with { ChangeClasses = Enumerable.Range(1, 30).Select(i => $"架空{i}").ToArray() }).GetAwaiter().GetResult();
+            Start(executable); OpenLessonWeek(); Invoke("timetable-change-classes");
+            Wait(() => Shows("30クラス選択中（上限30クラス）") && Find("class-3_IT")?.Current.IsEnabled == false
+                && Find("class-架空1")?.Current.Name.Contains("保存済み・現在の資料に該当なし", StringComparison.Ordinal) == true, "Saved classes at the limit remain identifiable");
+            Capture("New-change-class-limit");
+            Toggle("class-架空1");
+            Wait(() => Shows("29クラス選択中（上限30クラス）") && Find("class-3_IT")?.Current.IsEnabled == true, "Clearing one class makes room for another");
+            Invoke(ByName("キャンセル")); Stop();
+            preferences.SaveAsync(defaults).GetAwaiter().GetResult();
             Start(executable);
             CheckDisplayOrder();
             CheckCountdown(executable);
@@ -128,8 +138,16 @@ internal static partial class Program
         Enter("countdown-name", name);
         Wait(() => WaitElement("countdown-save").Current.IsEnabled, "naming the countdown allows saving");
         Capture("New-countdown-edit");
+        Toggle("countdown-notifications");
+        Wait(() => Find("countdown-reminder-days-0") is not null && Shows("通知する日") && Shows("日前"), "The reminder shows the day unit");
+        if (WaitElement("countdown-reminder-days-0").TryGetCurrentPattern(ScrollItemPattern.Pattern, out var reminderScroll))
+            ((ScrollItemPattern)reminderScroll).ScrollIntoView();
+        Capture("New-countdown-reminder");
+        Toggle("countdown-notifications");
+        Wait(() => Find("countdown-reminder-days-0") is null, "Turning notifications off restores the draft");
         Invoke("countdown-save");
         Wait(() => Find("page-countdown") is not null && Find("countdown-list-card-0")?.Current.Name.Contains(name, StringComparison.Ordinal) == true, "the saved countdown is listed");
+        RequireOrder("Countdown", "countdown-add-school", "countdown-add-manual", "countdown-list-card-0");
         Capture("New-countdown-list");
         Stop(); Start(executable);
         Wait(() => Find("countdown-home-card-0")?.Current.Name.Contains(name, StringComparison.Ordinal) == true, "Home shows the countdown after a restart");
@@ -234,13 +252,13 @@ internal static partial class Program
         Invoke(ByName("閉じる"));
         Stop(); Start(executable);
         var today = SchoolDate.InJapan(DateTimeOffset.UtcNow);
-        Wait(() => Shows("今日の個人予定") && Shows("架空の面談") && Shows("架空の終日予定")
+        Wait(() => Shows("個人予定") && Find("home-personal-heading") is not null && Identified("personal-event-title").Length >= 2 && Shows("架空の面談") && Shows("架空の終日予定")
             && Identified($"lesson-home-{today.Iso()}-3_IT-1-1-normal-").Length == 1,
             "Home shows today's personal events and first-period lesson after a restart");
         Require(!Shows("架空の部屋"), "Home omits the location even after restart.");
         OpenSetting("personal"); RemovePersonalCalendar(capture: true);
         Require(File.Exists(path), "Removing the calendar keeps the user's own file.");
-        Navigate("home"); Require(!Shows("今日の個人予定"), "A removed calendar leaves no event behind.");
+        Navigate("home"); Require(!Shows("個人予定") && Find("home-personal-heading") is null && Identified("personal-event-title").Length == 0, "A removed calendar leaves no event behind.");
         OpenSetting("personal"); PickFile("personal-add-file", path);
         InvokeFirst(() => Identified("personal-calendar-"), "the re-added calendar");
         DuringWrite(root, () => { Invoke("personal-remove"); Confirm(); }, () => Navigate("home"));
@@ -261,7 +279,7 @@ internal static partial class Program
     private static void CheckSyllabusAndDataSelection()
     {
         OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
-        Wait(() => Find("syllabus-needs-department") is not null, "the lesson's details ask for the syllabus department"); Capture("New-syllabus-department");
+        Wait(() => Find("syllabus-needs-department")?.Current.Name.Contains("時間割・学習", StringComparison.Ordinal) == true, "the lesson's details ask for the syllabus department"); Capture("New-syllabus-department");
         Invoke("syllabus-settings"); Wait(() => Find("page-settings") is not null, "the details lead to the settings");
         Choose("syllabus-department", SyllabusLookup.DepartmentName("37"));
         Navigate("timetable"); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
@@ -294,10 +312,13 @@ internal static partial class Program
         }
         SeedChoices().GetAwaiter().GetResult();
         Start(executable); OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson with two syllabus destinations");
-        WaitElement("syllabus-choices");
+        WaitElement("syllabus-open");
         foreach (var parameter in new[] { "subject_code", "subject_id" })
         {
             Invoke("syllabus-open");
+            WaitElement("syllabus-choices");
+            Require(Shows("開く科目を選択"), "The subject chooser has a short heading");
+            if (parameter == "subject_code") Capture("New-syllabus-choices");
             Invoke(ByName($"{name}（3年、{year}年度、F1） [{parameter}]", ControlType.MenuItem));
             Wait(() => Find("syllabus-open")?.Current.HelpText == $"?school_id=1&department_id=37&{parameter}=F1&year={year}&lang=ja",
                 "The selected syllabus label opens its own destination in offline mode");
@@ -421,6 +442,8 @@ internal static partial class Program
         Stop(); Start(executable);
         Wait(() => WaitElement("page-home").Current.Name == "Takupoke" && WaitElement("nav-home").Current.Name == "Home", "English stays after a restart"); Capture("English-home");
         Navigate("links"); Capture("English-links");
+        SetSearch("リンク"); Wait(() => Shows("Search Results") && Find("link-fake-second") is not null, "The results heading is in English");
+        Capture("English-link-search"); SetSearch("");
         OpenLessonWeek(monday); Capture("English-timetable");
         Navigate("settings"); Capture("English-settings");
         foreach (var page in new[] { "materials", "events", "account", "countdown", "personal", "notifications", "status", "help", "about" })
@@ -429,7 +452,7 @@ internal static partial class Program
         Invoke("countdown-cancel");
         var window = _window!.Current.BoundingRectangle;
         Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)window.Left, (int)window.Top, 680, 680, 0x0044), "The English window can be narrowed.");
-        foreach (var page in new[] { "materials", "notifications", "status" }) { OpenSetting(page); Capture("English-narrow-" + page); }
+        foreach (var page in new[] { "materials", "notifications", "status", "events", "account" }) { OpenSetting(page); Capture("English-narrow-" + page); }
         Navigate("timetable"); Capture("English-narrow-timetable");
         Navigate("settings"); Capture("English-narrow-settings");
         Choose("display-language", UserPreferences.LanguageLabel("ja"));

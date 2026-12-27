@@ -15,14 +15,23 @@ public sealed partial class MainWindow
     private void BuildSettings()
     {
         TitleText(Tr("設定"), "page-settings");
-        Add(SettingsGroup(SettingsRow(Tr("ステータス"), () => OpenPage("status"), "settings-status",
-            _model.DataSummary.Title, _model.ServiceWarnings is { Count: > 0 } warnings ? Trf($"{string.Join(Tr("・"), warnings)}の稼働状況を確認してください。") : null)));
+        var summary = _model.DataSummary;
+        Add(SettingsSectionTitle(Tr("ステータス")));
+        var serviceWarning = _model.ServiceWarnings is { Count: > 0 } warnings ? Trf($"{string.Join(Tr("・"), warnings)}の稼働状況を確認してください。") : null;
+        var status = SettingsRow(summary.Title, () => OpenPage("status"), "settings-status", Tr("利用中のデータ"),
+            serviceWarning,
+            summary.NeedsAttention ? "warning" : ToneIcon(summary.Tone), ToneBrush(summary.Tone));
+        AutomationProperties.SetName(status, Trf($"ステータス、{summary.Title}、利用中のデータ"));
+        if (serviceWarning is not null) AutomationProperties.SetHelpText(status, serviceWarning);
+        Add(SettingsGroup(status));
+        var update = Enum.GetValues<DataSet>().Any(kind => _model.HasData(kind) && _model.Revisions.GetValueOrDefault(kind)?.Changed == true);
+        var failed = _model.SharedCheckFailed || _model.SharedUpdateMessage is not null || _model.DamagedData.Count > 0;
         Add(SettingsSectionTitle(Tr("データ")));
         Add(SettingsGroup(
             SettingsRow(Tr("時間割ファイル"), () => OpenPage("materials"), "settings-materials"),
             SettingsRow(Tr("学校行事"), () => OpenPage("events"), "settings-events"),
             SettingsRow(Tr("リンク・名称・授業時刻"), () => OpenPage("account"), "settings-account",
-                _model.SharedCheckFailed ? Tr("要確認") : Enum.GetValues<DataSet>().Any(_model.HasUpdate) ? Tr("更新あり") : null)));
+                update ? Tr("更新あり") : failed ? Tr("要確認") : null, icon: !update && failed ? "warning" : "download-circle", tone: update || failed ? WarningBrush : null)));
         var initialMainColor = _model.Preferences.MainColor;
         var mainColor = PreferenceControl(new ComboBox { MinWidth = 155 });
         foreach (var key in UserPreferences.MainColors) mainColor.Items.Add(new ComboBoxItem { Content = UserPreferences.MainColorLabel(key), Tag = key });
@@ -49,7 +58,7 @@ public sealed partial class MainWindow
         BindPreferenceSelection(language, _model.Preferences.Language,
             () => language.SelectedItem is ComboBoxItem { Tag: string value } ? (true, value) : (false, ""),
             (current, value) => current with { Language = value });
-        var opening = PreferenceControl(new ComboBox { MinWidth = 155, ItemsSource = new[] { Tr("既定のブラウザ"), Tr("アプリ内で開く") }, SelectedIndex = _model.Preferences.OpeningMode == LinkOpeningMode.External ? 0 : 1 });
+        var opening = PreferenceControl(new ComboBox { MinWidth = 155, ItemsSource = new[] { Tr("デフォルトのブラウザ"), Tr("アプリ内で開く") }, SelectedIndex = _model.Preferences.OpeningMode == LinkOpeningMode.External ? 0 : 1 });
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(opening, "link-opening-mode");
         BindPreferenceSelection(opening, opening.SelectedIndex,
             () => (opening.SelectedIndex is >= 0 and <= 1, opening.SelectedIndex),
@@ -66,7 +75,7 @@ public sealed partial class MainWindow
         Add(SettingsGroup(
             SettingsRow(Tr("クラス"), ChooseClasses, "settings-class", _model.Preferences.SelectedClasses.Length == 0 ? Tr("未選択") : string.Join(Tr("・"), _model.Preferences.SelectedClasses.Select(ClassSelection.Display))),
             SettingsRow(Tr("カウントダウン"), OpenCountdownList, "settings-countdown", icon: "clock"),
-            SettingsRow(Tr("個人予定"), () => { _personalError = null; return OpenPage("personal"); }, "settings-personal", PersonalSummary, icon: "person"),
+            SettingsRow(Tr("個人予定"), () => { _personalError = null; return OpenPage("personal"); }, "settings-personal", _model.PersonalStorage == PersonalCalendarStorage.Unavailable || _model.PersonalFailures.Count > 0 ? Tr("要確認") : null, icon: "person"),
             SettingField(Tr("シラバスの学科"), department)));
         Add(SettingsSectionTitle(Tr("PDFの復旧"))); Add(PdfRecoverySetting());
         Add(SettingsSectionTitle(Tr("アプリ設定")));
@@ -93,7 +102,7 @@ public sealed partial class MainWindow
     }
     private static Border SettingsGroup(params UIElement[] rows)
     { var panel = Panel(rows); panel.Spacing = 4; var card = Card(panel); card.Padding = new Thickness(8); return card; }
-    private Button SettingsRow(string label, Func<Task> action, string id, string? value = null, string? description = null, string? icon = null, Brush? tone = null)
+    private Button SettingsRow(string label, Func<Task> action, string id, string? value = null, string? description = null, string? icon = null, Brush? tone = null, string? valueId = null)
     {
         var button = Button(label, action, id);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -107,19 +116,40 @@ public sealed partial class MainWindow
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var symbol = FluentIcon(icon ?? id switch
         {
-            "settings-materials" => "folder", "settings-events" => "calendar", "settings-account" => "globe", "settings-class" => "people",
+            "settings-materials" => "folder", "settings-events" => "calendar", "settings-account" => "download-circle", "settings-class" => "people",
             "settings-notifications" => "bell", "settings-setup" => "settings", "settings-help" => "help", "settings-about" => "info",
             "about-contact" => "person", "about-releases" => "download", _ => "document"
         });
+        if (id is "settings-materials" or "settings-events" or "settings-account") symbol.Foreground = ActionBrush;
         symbol.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(symbol);
         var heading = Text(label, 15); heading.FontWeight = FontWeights.SemiBold;
         var content = Panel(heading); content.Spacing = 4;
-        if (description is not null) content.Children.Add(SettingsDescription(description));
+        heading.IsTextSelectionEnabled = false;
+        if (description is not null && id != "settings-status") content.Children.Add(SettingsDescription(description));
         if (value is not null)
         {
-            var state = SettingsDescription(value); content.Children.Add(state);
-            if (tone is not null) state.Foreground = symbol.Foreground = tone;
+            var state = SettingsDescription(value);
+            state.IsTextSelectionEnabled = false;
+            if (valueId is not null)
+            {
+                AutomationProperties.SetAutomationId(state, valueId);
+                AutomationProperties.SetName(state, value);
+                AutomationProperties.SetAccessibilityView(state, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Control);
+            }
+            if (id == "settings-class" || valueId is not null)
+            {
+                content.Children.Clear();
+                content.Children.Add(FieldColumns(heading, state));
+            }
+            else content.Children.Add(state);
+            if (tone is not null)
+            {
+                if (id == "settings-status") heading.Foreground = symbol.Foreground = tone;
+                else if (id == "settings-account" && icon == "download-circle") state.Foreground = tone;
+                else state.Foreground = symbol.Foreground = tone;
+            }
         }
+        if (description is not null && id == "settings-status") content.Children.Add(SettingsDescription(description));
         foreach (var text in content.Children.OfType<TextBlock>()) text.IsTextSelectionEnabled = false;
         Grid.SetColumn(content, 1); row.Children.Add(content);
         var arrow = FluentIcon("chevron-right", 14); arrow.VerticalAlignment = VerticalAlignment.Center;
@@ -147,7 +177,6 @@ public sealed partial class MainWindow
         row.Children.Add(control);
         return row;
     }
-    private double? _eventsYearDraft;
     private string? _eventsYearTextDraft;
     private void BuildMaterials()
     {
@@ -179,31 +208,69 @@ public sealed partial class MainWindow
     private void BuildEventsSettings()
     {
         TitleText(Tr("学校行事"), "page-events"); BackToSettings();
-        var eventsYear = OperationControl(new NumberBox { Header = Tr("学校年度"), Minimum = 1900, Maximum = 9998, Value = _eventsYearDraft ?? _model.Today.SchoolYear(), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Stretch });
-        if (_eventsYearTextDraft is { } yearText) eventsYear.Text = yearText;
-        eventsYear.RegisterPropertyChangedCallback(NumberBox.TextProperty, (_, _) => _eventsYearTextDraft = eventsYear.Text);
-        AutomationProperties.SetAutomationId(eventsYear, "events-school-year");
-        eventsYear.ValueChanged += (_, _) => _eventsYearDraft = eventsYear.Value;
-        Add(Card(Panel(SettingsSectionTitle(Tr("行事データを取得")), SettingInput(eventsYear),
-            OperationButton(Tr("選んだ年度の行事を取得"), () => _model.FetchEventsAsync(double.IsNaN(eventsYear.Value) ? _model.Today.SchoolYear() : (int)eventsYear.Value), "fetch-events"))));
-        if (_model.EventsUpdateMessage is { } eventFailure) Add(Card(Text(eventFailure)));
-        if (_model.EventsWarning is { } eventWarning) Add(Card(Text(eventWarning)));
-        if (_model.EventStorageMessage is { } storageFailure) Add(Card(Text(storageFailure)));
-        Add(SettingsSectionTitle(Tr("保存済みの年度")));
-        if (_model.SavedEventYears.Count == 0) Add(Card(SettingsDescription(Tr("行事データをまだ取得していません。上で学校年度を選んで取得してください。"))));
-        else
+        var input = OperationControl(new TextBox { Text = _eventsYearTextDraft ?? "" });
+        var label = Text(Tr("学校年度（空欄なら現在の学校年度）"));
+        AutomationProperties.SetName(input, label.Text);
+        AutomationProperties.SetAutomationId(input, "events-school-year");
+        var details = Panel();
+        int? selectedYear = null;
+        var fetch = OperationButton("", () => selectedYear is { } year ? _model.FetchEventsAsync(year) : Task.CompletedTask, "fetch-events");
+        int? SelectedYear()
         {
-            Add(SettingsGroup(_model.SavedEventYears.Select(savedYear => SettingsRow(Trf($"{savedYear}年度"), () => EventDetails(savedYear), "events-details-" + savedYear, Tr("取得済み"))).Cast<UIElement>().ToArray()));
-            foreach (var savedYear in _model.SavedEventYears)
-            {
-                var state = _model.EventsSource(savedYear) is not { } source ? Tr("元PDFの更新状況は未確認です。") : source.Message
-                    + (source is { LastSuccessfulMessage: { } previous, LastSuccessAt: { } at } && previous != source.Message ? Trf($"\n最終成功の結果：{previous}（{DisplayDateTime(at)}）") : "");
-                if (!_model.ChecksEventsAutomatically(savedYear)) state += Tr("\nこの年度の自動確認は終了しました。必要なときは上の「選んだ年度の行事を取得」で更新できます。");
-                var check = Panel(SettingsSectionTitle(Trf($"{savedYear}年度の元PDF確認")), SettingsDescription(state));
-                if (_model.EventsSource(savedYear) is { } shown && (shown.UpdateWaiting || shown.ComparisonEnded)) check.Children.Add(EventsSourceLink(shown));
-                Add(Card(check));
-            }
+            var text = input.Text.Trim();
+            if (text.Length == 0) return _model.Today.SchoolYear();
+            return text.Length == 4 && int.TryParse(text, out var year) && year is >= 1900 and <= 9998 ? year : null;
         }
+        void ShowYear()
+        {
+            details.Children.Clear();
+            selectedYear = SelectedYear();
+            if (selectedYear is not { } year)
+            {
+                details.Children.Add(ScheduleWarning(Tr("西暦1900〜9998の学校年度を入力してください。")));
+                fetch.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var damaged = _model.EventReadFailed(year);
+            var saved = _model.EventRecords.GetValueOrDefault(year);
+            var action = damaged ? Tr("学校行事を再取得") : saved is null ? Tr("学校行事を取得") : Tr("学校行事の更新を確認");
+            fetch.Visibility = Visibility.Visible;
+            var caption = Text(action); caption.IsTextSelectionEnabled = false; fetch.Content = caption;
+            AutomationProperties.SetName(fetch, action);
+            if (damaged)
+            {
+                details.Children.Add(ScheduleWarning(Tr("再取得が必要")));
+                details.Children.Add(SettingsDescription(Tr("保存した学校行事を読み込めませんでした。")));
+            }
+            else if (saved is null) details.Children.Add(SettingsDescription(_model.EventsChecking(year) ? Tr("確認中") : Tr("未取得")));
+            else
+            {
+                var source = _model.EventsSource(year);
+                var state = _model.EventsChecking(year) || source?.Evidence == EventSourceEvidence.Checking ? Tr("確認中")
+                    : source?.UpdateWaiting == true ? Tr("更新待ち") : Tr("取得済み");
+                var lastCheck = Trf($"最終確認：{DisplayDateTime(saved.FetchedAt)}");
+                var row = SettingsRow(Trf($"{year}年度"), () => EventDetails(year), "events-details-" + year, state,
+                    icon: "calendar", tone: source?.UpdateWaiting == true ? WarningBrush : null);
+                details.Children.Add(row);
+                details.Children.Add(SettingsDescription(lastCheck));
+                if (!_model.ChecksEventsAutomatically(year)) details.Children.Add(SettingsDescription(Tr("この年度の自動確認は終了しました。必要なときは手動で更新できます。")));
+                if (source is null) details.Children.Add(SettingsDescription(Tr("元PDFの更新状況は未確認です。")));
+                else
+                {
+                    if (source.Warning is { } warning) details.Children.Add(ScheduleWarning(warning));
+                    else if (source.UpdateWaiting || source.ComparisonEnded || source.Evidence == EventSourceEvidence.Unknown)
+                        details.Children.Add(SettingsDescription(source.Message));
+                    if (source.UpdateWaiting || source.ComparisonEnded) details.Children.Add(EventsSourceLink(source));
+                }
+            }
+            if (_model.EventsUpdateFor(year) is { } eventFailure)
+                details.Children.Add(ScheduleWarning(saved is null ? Tr("学校行事を取得できませんでした。") : eventFailure));
+        }
+        input.TextChanged += (_, _) => { _eventsYearTextDraft = input.Text; ShowYear(); };
+        ShowYear();
+        Add(Card(Panel(label, SettingInput(input), details, fetch)));
+        _formPage = _page;
+        _formRefresh = ShowYear;
     }
     private void BuildNotificationSettings()
     {
@@ -212,8 +279,7 @@ public sealed partial class MainWindow
         BindPreferenceToggle(changes, current => current.NotifyChanges, (current, enabled) => current with { NotifyChanges = enabled, NotificationsSetupCompleted = true });
         var special = PreferenceControl(Switch(Tr("試験・返却"), _model.Preferences.NotifySpecials));
         BindPreferenceToggle(special, current => current.NotifySpecials, (current, enabled) => current with { NotifySpecials = enabled, NotificationsSetupCompleted = true });
-        Add(Card(Panel(SettingsSectionTitle(Tr("通知する更新")), changes, special,
-            SettingsDescription(Tr("時間割に表示していない変更は通知しません。「時間割変更を反映」がオフの間は、時間割変更の通知も届きません。")))));
+        Add(Card(Panel(changes, special)));
         Add(Card(Panel(SettingsSectionTitle(Tr("通知の状態")), SettingsDescription(_model.NotificationStatus))));
         if (_model.PlatformPreferenceMessage is { } platformWarning) Add(Card(SettingsDescription(platformWarning)));
         Add(SettingsSectionTitle(Tr("バックグラウンド")));
@@ -223,7 +289,7 @@ public sealed partial class MainWindow
         var startup = Switch(Tr("Windowsへのサインイン時に起動"), _model.Preferences.AutoStart, !_model.OfflineTest);
         BindPreferenceToggle(startup, current => current.AutoStart, (current, enabled) => current with { AutoStart = enabled },
             value => DesktopIntegration.SetAutoStartAsync(value.AutoStart));
-        Add(Card(Panel(tray, SettingsDescription(Tr("ウィンドウを閉じた後も更新を確認")), startup)));
+        Add(Card(Panel(tray, startup)));
         Add(Button(Tr("アプリを完全に終了"), () => { _exitRequested = true; Close(); return Task.CompletedTask; }));
     }
     private void BuildAbout()

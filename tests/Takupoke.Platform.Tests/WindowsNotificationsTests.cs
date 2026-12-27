@@ -21,6 +21,16 @@ public sealed class WindowsNotificationsTests : IDisposable
         AppNotificationManager.Default.Invoke(new Dictionary<string, string> { ["destination"] = "timetable" });
         Assert.Null(opened); Assert.Equal(2, count);
     }
+    [Theory]
+    [InlineData("changes", "時間割変更があります", "2件の時間割変更を確認してください。")]
+    [InlineData("exam", "試験時間割が更新されました", "時間割で更新内容を確認してください。")]
+    [InlineData("examReturn", "試験返却時間割が更新されました", "時間割で更新内容を確認してください。")]
+    public async Task NotificationTitleAndBodyIdentifyTheUpdate(string kind, string title, string body)
+    {
+        using var sink = new WindowsNotifications(); sink.Initialize();
+        Assert.True(await sink.ShowAsync(kind, "fictional-fingerprint", 2, Target, default));
+        Assert.Equal(new[] { title, body }, Assert.Single(AppNotificationManager.Default.Delivered).Lines);
+    }
     public void Dispose() => AppNotificationManager.Reset();
     [Fact]
     public async Task RealDeliverySuccessRemainsInStatusWhileTheOsSettingIsReadAgain()

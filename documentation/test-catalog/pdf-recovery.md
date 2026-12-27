@@ -1,7 +1,7 @@
 # PDFの復旧・原文検証・採用
 
 対応関係・宣言名・実行方法のSHA-256：
-`34725e92c3e25bef69da55e1989e33d4a9b600990ae0a02155e9164327ae2969`
+`9b0d9214617ebe8b358520cddcaa6c690dc01933e672e03ba7ce4141f4195deb`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -55,6 +55,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs](../../tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs)
 
+- `ClassRowsCanMeetAtADoubleRule`
+- `ADayStillUnderExaminationCanReplaceItsKomaHeadings`
 - `CombinedRuledTablesMatchEveryPrintedLesson`
 - `OffsetHeadingEdgesRetainTheWholeUpperLesson`
 - `SharedPartSurvivesShortRowsAndNeighbouringDividers`

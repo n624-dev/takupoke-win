@@ -51,24 +51,34 @@ public sealed partial class MainWindow
 
     private StackPanel PersonalEventRow(PersonalEventItem item, bool dayDetails)
     {
-        var title = Text(item.Event.Title, 16); title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        var title = Identified(Text(item.Event.Title, 16), "personal-event-title"); title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         var heading = new Grid { ColumnSpacing = 8 };
         heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); heading.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        heading.Children.Add(PersonalDot(item.Event.Color, 10)); Grid.SetColumn(title, 1); heading.Children.Add(title);
-        var row = Identified(Panel(heading, SettingsDescription(item.Time)), "personal-event-row"); row.Spacing = 4;
-        if (dayDetails && item.Event.Location is { } location) row.Children.Add(SettingsDescription(location));
-        if (dayDetails) row.Children.Add(SettingsDescription(item.Event.CalendarTitle));
-        return row;
+        if (dayDetails) heading.Children.Add(PersonalDot(item.Event.Color, 10));
+        else
+        {
+            var person = FluentIcon("person", 16);
+            person.VerticalAlignment = VerticalAlignment.Top;
+            person.Margin = new Thickness(0, 4, 0, 0);
+            if (!_accessibility.HighContrast) person.Foreground = new SolidColorBrush(ReadableTextColor(LinkColor("teal"), RootGrid.ActualTheme == ElementTheme.Dark));
+            heading.Children.Add(person);
+        }
+        var lines = Panel(title, SettingsDescription(item.Time)); lines.Spacing = 2;
+        if (dayDetails && item.Event.Location is { } location) lines.Children.Add(SettingsDescription(location));
+        if (dayDetails) lines.Children.Add(SettingsDescription(item.Event.CalendarTitle));
+        Grid.SetColumn(lines, 1); heading.Children.Add(lines);
+        return Identified(Panel(heading), "personal-event-row");
     }
     private void AddPersonalHome(DateOnly day)
     {
         if (!_model.PersonalCalendars.Active || !_model.PersonalCalendars.ShowsOnHome) return;
         var items = _model.PersonalItems(day); var failed = _model.PersonalFailures.Count > 0;
         if (items.Count == 0 && !failed) return;
-        var panel = Panel(ScheduleHeading(Tr("今日の個人予定"), "person"));
+        var heading = Identified(SettingsDescription(Tr("個人予定")), "home-personal-heading"); heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        var panel = Panel(heading);
         foreach (var item in items) panel.Children.Add(PersonalEventRow(item, dayDetails: false));
         if (failed) panel.Children.Add(PersonalFailureNote());
-        Add(Identified(Card(panel), "home-personal-events"));
+        Add(Identified(panel, "home-personal-events"));
     }
     private TextBlock PersonalFailureNote() => CountdownWarning(Trf($"{string.Join(Tr("・"), _model.PersonalFailures.Select(calendar => calendar.Name))}を更新できませんでした。前に読み取った予定を表示しています。"));
     /// <summary>Every personal event of one day.</summary>
@@ -78,7 +88,8 @@ public sealed partial class MainWindow
         var panel = Panel(items.Count == 0 ? [SettingsDescription(Tr("個人予定はありません。"))] : items.Select(item => (UIElement)PersonalEventRow(item, dayDetails: true)).ToArray());
         panel.Spacing = 16;
         if (_model.PersonalFailures.Count > 0) panel.Children.Add(PersonalFailureNote());
-        await Dialog(Trf($"{DateText.MonthDayWithWeekday(day)}の個人予定"), panel);
+        panel.Children.Insert(0, SettingsSectionTitle(DateText.MonthDayWithWeekday(day)));
+        await Dialog(Tr("個人予定"), panel);
     }
 
     // MARK: Timetable
@@ -209,18 +220,36 @@ public sealed partial class MainWindow
         return text;
     }
     /// <summary>Nothing when the name does not fit the height, otherwise the name and below it as much of the time as fits.</summary>
-    private static UIElement PersonalBoxContent(PersonalEventItem item, double width, double height, Brush foreground)
+    private UIElement PersonalBoxContent(PersonalEventItem item, double width, double height, Brush foreground)
     {
         static Windows.Foundation.Size Measured(TextBlock text, double width) { text.Measure(new(width, double.PositiveInfinity)); return text.DesiredSize; }
         var one = Measured(PersonalBoxText(item.Event.Title, 13, foreground, 1), double.PositiveInfinity).Height;
         var content = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 3, 0) };
         if (one > height + 0.5 || width <= 0 || item.Minutes is not { } minutes) return content;
-        TextBlock Clock(string value) => PersonalBoxText(value, 11, foreground, 1);
-        var start = PersonalEventItem.ShortClock(minutes.Start); var clock = Measured(Clock(start), double.PositiveInfinity).Height;
+        var size = 11d;
+        TextBlock Clock(string value)
+        {
+            var text = PersonalBoxText(value, size, foreground, 1);
+            if (!_accessibility.HighContrast) text.Opacity = 0.75;
+            return text;
+        }
+        var start = PersonalEventItem.ShortClock(minutes.Start);
         var whole = Measured(PersonalBoxText(item.Event.Title, 13, foreground, 0), width).Height;
-        bool Fits(string[] lines, double nameHeight) => nameHeight + lines.Length * clock <= height && lines.All(line => Measured(Clock(line), double.PositiveInfinity).Width <= width);
-        string[] range = [item.Time], split = [start, "～", PersonalEventItem.ShortClock(minutes.End)], single = [start];
-        var time = Fits(range, one) ? range : !minutes.IsEmpty && Fits(split, whole) ? split : Fits(single, whole) ? single : [];
+        var natural = Measured(Clock(item.Time), double.PositiveInfinity);
+        size *= Math.Clamp(width / Math.Max(1, natural.Width), 0.85, 1);
+        string[] time;
+        var scaled = Measured(Clock(item.Time), double.PositiveInfinity);
+        if (scaled.Width <= width && one + scaled.Height <= height)
+            time = [item.Time];
+        else
+        {
+            size = 11;
+            var lineHeight = Measured(Clock(start), double.PositiveInfinity).Height;
+            bool Fits(string[] lines) => whole + lines.Length * lineHeight <= height && lines.All(line => Measured(Clock(line), double.PositiveInfinity).Width <= width);
+            string[] split = [start, DateText.Range, PersonalEventItem.ShortClock(minutes.End)];
+            time = !minutes.IsEmpty && Fits(split) ? split : Fits([start]) ? [start] : [];
+        }
+        var clock = Measured(Clock(start), double.PositiveInfinity).Height;
         var name = PersonalBoxText(item.Event.Title, 13, foreground, Math.Max(1, (int)((height - time.Length * clock) / one))); name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         content.Children.Add(name);
         foreach (var line in time) content.Children.Add(Clock(line));
@@ -229,8 +258,6 @@ public sealed partial class MainWindow
 
     // MARK: Settings
 
-    private string PersonalSummary => _model.PersonalStorage == PersonalCalendarStorage.Unavailable || _model.PersonalFailures.Count > 0 ? Tr("要確認") : !_model.PersonalCalendars.Enabled ? Tr("オフ")
-        : _model.PersonalCalendars.Calendars.Count(calendar => calendar.Shown) is > 0 and var shown ? Trf($"{shown}件のカレンダーを表示") : Tr("カレンダー未登録");
     private ToggleSwitch PersonalToggle(string header, bool value, string id, Func<PersonalCalendarSettings, bool, PersonalCalendarSettings> edit)
     {
         var toggle = PreferenceControl(Identified(Switch(header, value), id));
@@ -261,9 +288,8 @@ public sealed partial class MainWindow
         if (!settings.Enabled) return;
 
         Add(SettingsSectionTitle(Tr("表示する場所")));
-        Add(Card(Panel(PersonalToggle(Tr("時間割に重ねる"), settings.ShowsInTimetable, "personal-timetable", (current, value) => current with { ShowsInTimetable = value }),
-            SettingsDescription(Tr("オフにすると、終日の予定と開始時刻だけを日付の下に表示します。")),
-            PersonalToggle(Tr("ホームに今日の予定を表示"), settings.ShowsOnHome, "personal-home", (current, value) => current with { ShowsOnHome = value }))));
+        Add(Card(Panel(PersonalToggle(Tr("時間割"), settings.ShowsInTimetable, "personal-timetable", (current, value) => current with { ShowsInTimetable = value }),
+            PersonalToggle(Tr("ホームの「今日の予定」"), settings.ShowsOnHome, "personal-home", (current, value) => current with { ShowsOnHome = value }))));
 
         Add(SettingsSectionTitle(Tr("カレンダー")));
         if (settings.Calendars.Count > 0)
@@ -279,10 +305,10 @@ public sealed partial class MainWindow
                 return (UIElement)row;
             }).ToArray()));
         else Add(SettingsDescription(Tr("カレンダーは登録されていません。")));
-        var add = Panel(IconButton(Tr("URLで追加"), "link", () => { _personalAddress = _personalName = ""; _personalError = null; _formPage = null; return OpenPage("personal.add"); }, "personal-add-address"),
-            IconButton(Tr("このPCの.icsファイルを追加"), "document", AddPersonalFile, "personal-add-file"));
+        var add = Panel(WrappingIconButton(Tr("URLで追加"), "link", () => { _personalAddress = _personalName = ""; _personalError = null; _formPage = null; return OpenPage("personal.add"); }, "personal-add-address"),
+            WrappingIconButton(Tr("このPCの.icsファイルを追加"), "document", AddPersonalFile, "personal-add-file"));
         if (_personalError is { } error && !_personalAdding) add.Children.Add(CountdownWarning(error));
-        if (settings.Active) add.Children.Add(IconButton(Tr("今すぐ更新"), "refresh", () => { _model.RefreshPersonalEvents(force: true); return Task.CompletedTask; }, "personal-refresh"));
+        if (settings.Active) add.Children.Add(WrappingIconButton(Tr("今すぐ更新"), "refresh", () => { _model.RefreshPersonalEvents(force: true); return Task.CompletedTask; }, "personal-refresh"));
         add.Children.Add(SettingsDescription(Tr("カレンダーは、アプリを使っている間に約15分ごとに読み直します。サービス側で共有用の内容が更新されるまで、変更が反映されないことがあります。")));
         Add(Card(add));
 
@@ -307,7 +333,7 @@ public sealed partial class MainWindow
     }
     private void BuildPersonalAdd()
     {
-        TitleText(Tr("カレンダーをURLで追加"), "page-personal-add"); Add(IconButton(Tr("戻る"), "back", () => { _personalAddress = _personalName = ""; _personalError = null; return OpenPage("personal"); }, "back-personal"));
+        TitleText(Tr("カレンダーをURLで追加"), "page-personal-add"); Add(WrappingIconButton(Tr("戻る"), "back", () => { _personalAddress = _personalName = ""; _personalError = null; return OpenPage("personal"); }, "back-personal"));
         var address = Identified(new TextBox { Text = _personalAddress, PlaceholderText = "https://…/basic.ics", IsSpellCheckEnabled = false, MaxLength = CalendarAddress.MaximumLength }, "personal-address");
         var name = Identified(new TextBox { Text = _personalName, PlaceholderText = Tr("空欄ならカレンダーの名前"), IsSpellCheckEnabled = false }, "personal-name");
         void UpdateName()
@@ -353,7 +379,7 @@ public sealed partial class MainWindow
     private void BuildPersonalItem()
     {
         if (_model.PersonalCalendars.Calendars.FirstOrDefault(item => item.Id == _personalItem) is not { } calendar) { _page = _renderedPage = "personal"; BuildPersonalEvents(); return; }
-        TitleText(Tr("カレンダーの設定"), "page-personal-item"); Add(IconButton(Tr("個人予定に戻る"), "back", () => OpenPage("personal"), "back-personal"));
+        TitleText(Tr("カレンダーの設定"), "page-personal-item"); Add(WrappingIconButton(Tr("個人予定に戻る"), "back", () => OpenPage("personal"), "back-personal"));
         var id = calendar.Id; var visit = _pageVersion;
         bool Current() => visit == _pageVersion && _page == "personal.item" && _personalItem == id;
         var shown = Identified(Switch(Tr("このカレンダーを表示"), calendar.Shown), "personal-shown");

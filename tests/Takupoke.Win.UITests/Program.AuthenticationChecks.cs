@@ -53,6 +53,11 @@ internal static partial class Program
             Wait(() => !Visible("status-bar"), "failure footer disappears after a short interval");
             Require(Find("account-update-error")?.Current.Name == "学校アカウントの認証を完了できませんでした。", "The account failure remains available after the transient footer disappears.");
             Wait(() => Find("shared-details-Links")?.Current.IsEnabled == true, "The account screen stays usable after the footer disappears.");
+            Navigate("links");
+            Wait(() => Find("links-retry") is not null && Find("link-fake-study") is not null, "The link warning and the saved links remain visible together");
+            RequireOrder("Link update failure", "links-retry", "link-fake-study");
+            Capture("New-links-failed-update");
+            Invoke("links-retry"); WaitElement("page-account");
             WriteProbe(mode, "hold"); File.Delete(state);
             Invoke("update-account");
             Wait(() => File.Exists(state) && Visible("cancel-operation"), "retry creates a fresh authentication attempt");

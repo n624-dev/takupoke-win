@@ -154,7 +154,7 @@ public sealed partial class AppViewModel
             return warnings.Length == 0 ? null : string.Join("\n", warnings);
         }
     }
-    private bool EventsChecking(int year) => _eventsFetching == year || _sourceChecks.ContainsKey(year);
+    public bool EventsChecking(int year) => _eventsFetching == year || _sourceChecks.ContainsKey(year);
     private bool EventsReady => (_displayPeriod is not null || _publicEventsOnly) && !_eventDirectoryFailed;
     public StatusPresentation EventsStatus(int year) => EventsSource(year) is { UpdateWaiting: true } waiting
         ? new(Tr("更新待ち"), StatusTone.Attention, waiting.Warning, DataUpdateState.UpdateWaiting)

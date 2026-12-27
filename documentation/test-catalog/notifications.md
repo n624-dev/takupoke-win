@@ -1,7 +1,7 @@
-# 通知・差分・実配信
+# 通知の件名と本文・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`b0d615f7abf4d2957ab14db283090b63ea223ecc419faee49424da21818f784e`
+`c63dab59773f37b1d9ef515270769a39f7f10ac231e42684ede5efed6ff6ea02`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -102,6 +102,7 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 ## [tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs](../../tests/Takupoke.Platform.Tests/WindowsNotificationsTests.cs)
 
 - `ADeliveredNoticeCarriesItsTargetBackWhenItIsOpened`
+- `NotificationTitleAndBodyIdentifyTheUpdate`
 - `RealDeliverySuccessRemainsInStatusWhileTheOsSettingIsReadAgain`
 - `DeliveryRejectionOrExceptionIsDisplayedAndSuccessReplacesIt`
 - `UnsupportedAndFailedRegistrationStayVisibleAndCannotDeliver`

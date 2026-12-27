@@ -214,7 +214,7 @@
     },
     {
       "id": "notifications",
-      "title": "通知・差分・実配信",
+      "title": "通知の件名と本文・差分・実配信",
       "environment": "Linux／Windows .NET（WinUI操作はWindows限定）",
       "commands": [
         "dotnet test tests/Takupoke.Core.Tests --configuration Release",
@@ -444,7 +444,7 @@
     },
     {
       "id": "app-ui",
-      "title": "WinUI画面・時間割の右ペイン・変更のプレビュー・行選択・表示領域・実操作・再起動",
+      "title": "WinUIの表示と操作・リンクの列とTab順・設定と取得状況・時間割の右ペインと変更のプレビュー・行選択・再起動",
       "environment": "Windows WinUI x64。Linuxクロスビルドは操作成功に数えない",
       "commands": [
         "./tests/Takupoke.Win.UITests/startup-smoke.ps1"

@@ -65,8 +65,14 @@ public sealed class WindowsNotifications : INotificationSink, IDisposable
         token.ThrowIfCancellationRequested(); if (!_registered) return Task.FromResult(false);
         try
         {
-            var label = kind switch { "changes" => Tr("時間割変更"), "exam" => Tr("試験時間割PDFの更新"), _ => Tr("試験返却時間割PDFの更新") };
-            var builder = new AppNotificationBuilder().AddText(Tr("たくポケ")).AddText(Trf($"{label}：{count}件。詳細はアプリで確認してください。"));
+            var title = kind switch
+            {
+                "changes" => Tr("時間割変更があります"),
+                "exam" => Tr("試験時間割が更新されました"),
+                _ => Tr("試験返却時間割が更新されました")
+            };
+            var body = kind == "changes" ? Trf($"{count}件の時間割変更を確認してください。") : Tr("時間割で更新内容を確認してください。");
+            var builder = new AppNotificationBuilder().AddText(title).AddText(body);
             foreach (var argument in target.Arguments()) builder.AddArgument(argument.Key, argument.Value);
             var notice = builder.BuildNotification();
             notice.Tag = WindowsNotice.Tag(fingerprint); notice.Group = kind;
