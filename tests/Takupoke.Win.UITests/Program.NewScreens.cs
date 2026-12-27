@@ -151,7 +151,32 @@ internal static partial class Program
         Capture("New-countdown-list");
         Stop(); Start(executable);
         Wait(() => Find("countdown-home-card-0")?.Current.Name.Contains(name, StringComparison.Ordinal) == true, "Home shows the countdown after a restart");
-        Capture("New-home-countdown"); RequireOrder("Home", "home-timetable", "lesson-home-", "countdown-all");
+        RequireOrder("Home", "home-timetable", "lesson-home-", "countdown-home-card-0", "countdown-all");
+        var page = WaitElement("page-scroller");
+        var scroll = (ScrollPattern)page.GetCurrentPattern(ScrollPattern.Pattern);
+        var previous = System.Windows.Rect.Empty;
+        Wait(() =>
+        {
+            if (Find("countdown-home-card-0") is not { } card) return false;
+            var bounds = card.Current.BoundingRectangle;
+            var view = System.Windows.Rect.Intersect(page.Current.BoundingRectangle, _window!.Current.BoundingRectangle);
+            if (view.IsEmpty || !FooterHidden()) return false;
+            // Leave room for the heading and for the window frame even if UIA clips the row.
+            if (!card.Current.IsOffscreen && !bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0
+                && view.Contains(bounds) && bounds.Bottom <= view.Bottom - 32 && bounds.Top >= view.Top + 64)
+            {
+                if (previous == bounds) return true;
+                previous = bounds;
+                return false;
+            }
+            previous = System.Windows.Rect.Empty;
+            var above = !bounds.IsEmpty && bounds.Height > 0 && bounds.Top < view.Top + 64;
+            var state = scroll.Current;
+            if (state.VerticallyScrollable && (above ? state.VerticalScrollPercent > 0 : state.VerticalScrollPercent < 100))
+                scroll.Scroll(ScrollAmount.NoAmount, above ? ScrollAmount.SmallDecrement : ScrollAmount.SmallIncrement);
+            return false;
+        }, "The home countdown card is fully visible before capture");
+        Capture("New-home-countdown");
         Invoke("countdown-home-card-0");
         Wait(() => Find("page-countdown-item") is not null, "the countdown's details open from Home");
         Require(!Shows("開始日") && !Shows("終了日") && Shows(DateText.Full(SchoolDate.InJapan(DateTimeOffset.UtcNow))),
@@ -505,7 +530,10 @@ internal static partial class Program
         Wait(() => Find("PrimaryButton") is null && Find("adopt-pdf-recovery")?.Current.IsEnabled == true, "declining keeps the preview unused");
         Invoke("adopt-pdf-recovery"); Confirm();
         Wait(() => Find("recovered-analysis") is not null, "the confirmed result is adopted");
+        Wait(() => Visible("recovery-adopted") && Visible("recovered-analysis"), "The recovery card is in view");
         Capture("New-recovery-adopted");
+        Require(FooterHidden() && Find("recovery-adopted")?.Current.Name == "復旧結果を採用しました。",
+            "The adopted result appears on the recovery card without a duplicate footer");
         Invoke("recovered-analysis"); WaitElement("page-analysis-ExamReturn");
         var lesson = Read(() => Identified("").FirstOrDefault(element => element.Current.ControlType == ControlType.Button &&
             element.Current.Name.Contains('\n') && element.Current.Name.Contains(" · ")), "a recovered lesson row");

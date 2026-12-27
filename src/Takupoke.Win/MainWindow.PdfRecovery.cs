@@ -49,7 +49,10 @@ public sealed partial class MainWindow
         if (preview is not null) { AddPdfRecoveryPreview(kind, preview); return; }
         if (_model.UsesRecoveredPdf(kind))
         {
-            Add(Card(Panel(Text(Tr("端末内の復旧結果を確認して採用しました。")), Button(Tr("解析結果を確認"), () => ShowAnalysis(kind), "recovered-analysis")))); return;
+            var adopted = Identified(Text(Tr("復旧結果を採用しました。")), "recovery-adopted");
+            AutomationProperties.SetName(adopted, adopted.Text);
+            Add(Card(Panel(InlineStatus(adopted), Button(Tr("解析結果を確認"), () => ShowAnalysis(kind), "recovered-analysis"))));
+            return;
         }
         if (!_model.CanRecoverPdf(kind)) { Add(Card(SettingsDescription(Tr("復旧が必要な資料はありません。")))); return; }
         if (_model.SlowRecovery == kind)

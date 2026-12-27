@@ -192,38 +192,90 @@ internal static partial class Program
         Invoke("timetable-side-pane-close");
         WaitElement("timetable-change-list");
         RevealTimetable();
-        // The first period may already be visible while the page is still scrolling.
+        // The display menu and the first period can be visible before the layer button settles.
+        const string layerId = "timetable-layer-changes";
         var lastBounds = System.Windows.Rect.Empty;
         double lastScroll = double.NaN;
         var stableSamples = 0;
+        var observation = "";
         bool PointAtLayer()
         {
-            if (Find("timetable-layer-changes") is not { } button || !button.Current.IsEnabled
-                || !button.Current.Name.Contains("オン") || !TryMeasuredPageBounds(out var viewport)) return false;
-            var scroll = ((ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern)).Current.VerticalScrollPercent;
+            observation = "waiting for layer";
+            if (Find(layerId) is not { } button) return false;
+            observation = $"bounds={button.Current.BoundingRectangle};waiting for page scroll pattern";
+            if (Find("page-scroller") is not { } page || !page.TryGetCurrentPattern(ScrollPattern.Pattern, out var pattern)) return false;
+            var scroller = (ScrollPattern)pattern;
+            var state = scroller.Current;
+            var scroll = state.VerticalScrollPercent;
             var bounds = button.Current.BoundingRectangle;
+            observation = $"bounds={bounds};scroll={scroll};waiting for measured viewport";
+            if (!TryMeasuredPageBounds(out var viewport)) return false;
+            var enabled = button.Current.IsEnabled;
+            var on = button.Current.Name.Contains("オン");
+            observation = $"bounds={bounds};viewport={viewport};scroll={scroll};view={state.VerticalViewSize};enabled={enabled};on={on}";
+            if (!enabled || !on) return false;
+            if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
+            {
+                if (button.TryGetCurrentPattern(ScrollItemPattern.Pattern, out var item))
+                    ((ScrollItemPattern)item).ScrollIntoView();
+                stableSamples = 0;
+                return false;
+            }
             if (bounds != lastBounds || scroll != lastScroll)
             {
                 lastBounds = bounds;
                 lastScroll = scroll;
                 stableSamples = 0;
             }
-            if (bounds.IsEmpty || !viewport.IntersectsWith(bounds) || ++stableSamples < 3) return false;
+            stableSamples++;
+            observation += $";stable={stableSamples};offscreen={button.Current.IsOffscreen}";
+            if (stableSamples < 3) return false;
+            if (state.VerticallyScrollable && (bounds.Top < viewport.Top + 12 || bounds.Bottom > viewport.Bottom - 12))
+            {
+                var extent = viewport.Height * (100 / state.VerticalViewSize - 1);
+                var target = Math.Clamp(scroll + (bounds.Top - viewport.Top - viewport.Height / 4) * 100 / extent, 0, 100);
+                if (double.IsFinite(target) && Math.Abs(target - scroll) > 0.01)
+                {
+                    observation += $";scrollTo={target}";
+                    scroller.SetScrollPercent(ScrollPattern.NoScroll, target);
+                    stableSamples = 0;
+                    return false;
+                }
+            }
+            if (!viewport.Contains(bounds) || button.Current.IsOffscreen) return false;
             var x = (int)(bounds.Left + bounds.Width / 2);
             var y = (int)(bounds.Top + bounds.Height / 2);
             var point = new System.Windows.Point(x, y);
-            if (!viewport.Contains(point) || !SetCursorPos(x, y) || System.Windows.Forms.Cursor.Position != new System.Drawing.Point(x, y)) return false;
+            var moved = SetCursorPos(x, y);
+            var cursor = System.Windows.Forms.Cursor.Position;
+            observation += $";point={point};moved={moved};cursor={cursor};target={string.Join(',', button.GetRuntimeId())}";
+            if (!viewport.Contains(point) || !moved || cursor != new System.Drawing.Point(x, y)) return false;
             var hit = AutomationElement.FromPoint(point);
+            observation += ";hit=";
             for (var depth = 0; hit is not null && depth < 32; depth++)
             {
-                if (hit.GetRuntimeId().SequenceEqual(button.GetRuntimeId())) return true;
+                var runtime = hit.GetRuntimeId();
+                observation += $" {hit.Current.ControlType.ProgrammaticName}(pid={hit.Current.ProcessId},id={string.Join(',', runtime)},bounds={hit.Current.BoundingRectangle})";
+                if (runtime.SequenceEqual(button.GetRuntimeId())) return true;
                 hit = TreeWalker.RawViewWalker.GetParent(hit);
             }
             return false;
         }
-        Wait(PointAtLayer, "Point to the enabled change layer after scrolling stops");
-        Capture(theme + "-week-layer-hover");
-        Wait(PointAtLayer, "The pointer still hits the change layer before pressing");
+        try
+        {
+            Wait(PointAtLayer, "Point to the enabled change layer after scrolling stops");
+            Console.WriteLine("Synthetic layer hover: " + observation);
+            Capture(theme + "-week-layer-hover");
+            Wait(PointAtLayer, "The pointer still hits the change layer before pressing");
+            Console.WriteLine("Synthetic layer press: " + observation);
+        }
+        catch (TimeoutException)
+        {
+            Console.Error.WriteLine("Synthetic layer unresolved: " + observation);
+            try { Capture(theme + "-week-layer-unresolved"); }
+            catch (InvalidOperationException error) { Console.Error.WriteLine("Synthetic layer capture: " + error.Message); }
+            throw;
+        }
         MouseEvent(0x0002, 0, 0, 0, 0);
         try { Capture(theme + "-week-layer-pressed"); }
         finally { MouseEvent(0x0004, 0, 0, 0, 0); }

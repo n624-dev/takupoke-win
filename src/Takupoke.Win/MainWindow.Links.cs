@@ -31,7 +31,7 @@ public sealed partial class MainWindow
     private void PopulateLinks(StackPanel panel)
     {
         if (DeferRenderForPopups()) return;
-        _sharedWarning = null; _warningInView = false;
+        _inlineStatus = null; _statusInView = false;
         panel.Children.Clear();
         if (_model.Links is not { } links)
         {

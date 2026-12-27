@@ -164,39 +164,40 @@ public sealed partial class MainWindow : Window
     }
     private void Cancel_Click(object sender, RoutedEventArgs args) => _model.Cancel();
     private void DismissStatus_Click(object sender, RoutedEventArgs args) => _model.DismissStatus();
-    private TextBlock? _sharedWarning;
-    private bool _warningInView;
+    private TextBlock? _inlineStatus;
+    private bool _statusInView;
     private string? _announcedWarning;
 
-    private TextBlock SharedWarning(string message)
+    private TextBlock SharedWarning(string message) => InlineStatus(ScheduleWarning(message));
+
+    private TextBlock InlineStatus(TextBlock text)
     {
-        var warning = ScheduleWarning(message);
-        _sharedWarning = warning;
-        _warningInView = false;
-        AutomationProperties.SetLiveSetting(warning, AutomationLiveSetting.Polite);
-        warning.Loaded += (_, _) => { if (ReferenceEquals(warning, _sharedWarning)) UpdateStatus(); };
-        warning.EffectiveViewportChanged += (_, args) =>
+        _inlineStatus = text;
+        _statusInView = false;
+        AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
+        text.Loaded += (_, _) => { if (ReferenceEquals(text, _inlineStatus)) UpdateStatus(); };
+        text.EffectiveViewportChanged += (_, args) =>
         {
-            if (!ReferenceEquals(warning, _sharedWarning)) return;
+            if (!ReferenceEquals(text, _inlineStatus)) return;
             var viewport = args.EffectiveViewport;
-            _warningInView = viewport.Y <= 0 && viewport.Y + viewport.Height >= warning.ActualHeight
-                && warning.ActualHeight > 0 && viewport.Width > 0;
+            _statusInView = viewport.Y <= 0 && viewport.Y + viewport.Height >= text.ActualHeight
+                && text.ActualHeight > 0 && viewport.Width > 0;
             UpdateStatus();
         };
-        return warning;
+        return text;
     }
 
     private void UpdateStatus()
     {
         var status = _model.Status;
         if (_model.Busy || status != _announcedWarning) _announcedWarning = null;
-        var inline = !_model.Busy && !_dialogOpen && _warningInView && _sharedWarning is { IsLoaded: true } warning
-            && AutomationProperties.GetName(warning) == status;
+        var inline = !_model.Busy && !_dialogOpen && _statusInView && _inlineStatus is { IsLoaded: true } text
+            && AutomationProperties.GetName(text) == status;
         var showResult = !inline && status.Length > 0;
         StatusBar.Visibility = _model.Busy || showResult ? Visibility.Visible : Visibility.Collapsed;
         StatusText.Text = _model.Busy ? _model.OperationStatus : showResult ? status : "";
         DismissStatusButton.Visibility = !_model.Busy && showResult ? Visibility.Visible : Visibility.Collapsed;
-        var source = inline ? _sharedWarning : StatusText;
+        var source = inline ? _inlineStatus : StatusText;
         if (!_model.Busy && status.Length > 0 && status == _model.SharedUpdateMessage
             && _announcedWarning is null && source is { IsLoaded: true }
             && FrameworkElementAutomationPeer.CreatePeerForElement(source) is { } peer)
@@ -250,7 +251,7 @@ public sealed partial class MainWindow : Window
         }
         foreach (var theme in new[] { "Light", "Dark" })
             ((SolidColorBrush)((ResourceDictionary)Navigation.Resources.ThemeDictionaries[theme])["NavigationViewSelectionIndicatorForeground"]).Color = MainAccentColor(theme == "Dark");
-        _sharedWarning = null; _warningInView = false;
+        _inlineStatus = null; _statusInView = false;
         ResetWeekPane(pageChanged);
         PageContent.Children.Clear(); _operationControls.Clear(); _preferenceControls.Clear();
         UpdatePageLayout();
