@@ -59,6 +59,33 @@ public sealed class PdfBoundaryTests
         return (new(500, 500, glyphs, lines), [.. expected]);
     }
 
+    [Fact]
+    public void ClassRowsCanMeetAtADoubleRule()
+    {
+        var (page, expected) = Table(24, 0, false, false, 0, 0);
+        const double middle = 114, gap = 1.2;
+        var doubled = page with
+        {
+            Glyphs = [.. page.Glyphs.Select(g => g.Cy > middle + 0.5 ? g with { Y = g.Y + gap } : g)],
+            Lines = [.. page.Lines.SelectMany(l => l.Vertical ? [l with { Y2 = l.Y2 + gap }]
+                : l.Y1 < middle ? [l]
+                : l.Y1 == middle ? new[] { l, l with { Y1 = middle + gap, Y2 = middle + gap } }
+                : [l with { Y1 = l.Y1 + gap, Y2 = l.Y2 + gap }])]
+        };
+        Assert.Equal(expected, PdfScheduleParser.Timetable([doubled]).Lessons);
+    }
+
+    [Fact]
+    public void ADayStillUnderExaminationCanReplaceItsKomaHeadings()
+    {
+        var page = Page("return-header-band");
+        page = page with { Glyphs = [.. page.Glyphs, new("1コマ目", 782, 128, 12, 4), new("1コマ目", 1102, 128, 12, 4)] };
+        // The first day is headed by other words inside the same closed strip.
+        var examined = page with { Glyphs = [.. page.Glyphs.Where(g => g.Y != 128 || g.X > 450), new("試験中", 142, 128, 12, 4)] };
+        Assert.Equivalent(PdfScheduleParser.Special([page], MaterialKind.ExamReturn),
+            PdfScheduleParser.Special([examined], MaterialKind.ExamReturn), strict: true);
+    }
+
     [Theory]
     [InlineData(5.4, 0.2)]
     [InlineData(12, 1)]

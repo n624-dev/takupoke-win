@@ -3,6 +3,8 @@ namespace Takupoke.Infrastructure.Parsing;
 /// <summary>Physical cells for each class and period. The reader and recovery use the same assignment.</summary>
 internal sealed class PdfTimetableGrid(PdfGrid grid, IReadOnlyList<PdfGlyph> periods)
 {
+    // Neighbouring rows can end on the two sides of one thick or double rule.
+    private const double RuleWidth = 2.1;
     private static PdfParseException Ambiguous() => new("P08", 1);
 
     internal static PdfBox ClassColumn(PdfGrid grid, PdfBox first)
@@ -18,7 +20,7 @@ internal sealed class PdfTimetableGrid(PdfGrid grid, IReadOnlyList<PdfGlyph> per
 
     public IReadOnlyList<PdfBox>[,] Cells(IReadOnlyList<PdfBox> rows, double headerBottom, double labelY)
     {
-        if (rows.Count == 0 || rows.Zip(rows.Skip(1)).Any(p => Math.Abs(p.First.Bottom - p.Second.Top) > 0.8))
+        if (rows.Count == 0 || rows.Zip(rows.Skip(1)).Any(p => Math.Abs(p.First.Bottom - p.Second.Top) > RuleWidth))
             throw Ambiguous();
         var tops = FirstEdges(rows[0], headerBottom, labelY);
         // A ruled strip across the whole table below a common grade,
@@ -44,7 +46,7 @@ internal sealed class PdfTimetableGrid(PdfGrid grid, IReadOnlyList<PdfGlyph> per
                 var parts = grid.Slices(row, x);
                 var owned = parts.Where(cell => Belongs(cell, row, parts, column)).ToArray();
                 if (owned.Length == 0 || index == 0 && owned[0].Top < row.Top - 0.8) throw Ambiguous();
-                if (index > 0 && result[index - 1, column][^1].Bottom < owned[0].Top - 0.8) throw Ambiguous();
+                if (index > 0 && result[index - 1, column][^1].Bottom < owned[0].Top - RuleWidth) throw Ambiguous();
                 result[index, column] = owned;
             }
         }
@@ -130,7 +132,7 @@ internal sealed class PdfTimetableGrid(PdfGrid grid, IReadOnlyList<PdfGlyph> per
             var reached = left;
             // Filled rules are up to 2.1 points thick. An edge may
             // terminate at the inside face instead of the centre line.
-            const double inset = 2.1 / 2;
+            const double inset = RuleWidth / 2;
             foreach (var line in grid.AtHeight(y, 0.8).OrderBy(l => l.X1))
             {
                 if (line.X1 <= reached + inset) reached = Math.Max(reached, line.X2);

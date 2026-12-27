@@ -274,7 +274,9 @@ public static partial class PdfScheduleParser
             if (cuts.Any(y => y < edge || y > edge + 3 || y >= labels[0].Top)) throw new PdfParseException("P14", 1);
             if (headings.Select(h => Nearest(h) / 8).Distinct().Count() > 1)
             {
-                RequireBlank(first.Top, edge, allowHeading: true);
+                // A level rule closes the strip below every period. Other words in it, such as
+                // a day still under examination, head their columns like the koma numbers do.
+                if (cuts.Max() - edge > 0.8) RequireBlank(first.Top, edge, allowHeading: true);
                 foreach (var glyph in grid.Glyphs(new(first.Right, edge, right, cuts.Max())))
                 {
                     var i = Enumerable.Range(0, periods.Count).MinBy(i => Math.Abs(periods[i].Cx - glyph.Cx));
