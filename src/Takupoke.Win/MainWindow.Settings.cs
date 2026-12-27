@@ -360,7 +360,7 @@ public sealed partial class MainWindow
         }
         body.Children.Add(TimetableControlRow(
             MaterialButton(source is null ? Tr("ファイルを選ぶ") : Tr("ファイルを選び直す"), () => SelectMaterial(kind), "select-material-" + kind),
-            WrappingButton(Tr("詳細を見る"), () => OpenPage("material." + kind), "material-details-" + kind)));
+            WrappingButton(Tr("詳細を見る"), () => OpenPage("material." + kind), "material-details-" + kind), adjacent: true));
         return Card(body);
     }
     private Task ShowAnalysis(MaterialKind kind) => OpenPage("analysis." + kind);

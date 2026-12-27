@@ -42,7 +42,7 @@ public sealed partial class MainWindow
         }
         AutomationProperties.SetName(button, label); ToolTipService.SetToolTip(button, label); return button;
     }
-    private static Grid TimetableControlRow(FrameworkElement primary, FrameworkElement secondary)
+    private static Grid TimetableControlRow(FrameworkElement primary, FrameworkElement secondary, bool adjacent = false)
     {
         var row = new Grid { ColumnSpacing = 12 };
         row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
@@ -59,10 +59,11 @@ public sealed partial class MainWindow
             var needsStack = primary.DesiredSize.Width + secondary.DesiredSize.Width + 12 > row.ActualWidth + 0.5;
             if (stacked == needsStack) return;
             stacked = needsStack;
+            row.ColumnDefinitions[0].Width = adjacent && !needsStack ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
             row.ColumnDefinitions[1].Width = needsStack ? new GridLength(0) : GridLength.Auto;
             row.ColumnSpacing = needsStack ? 0 : 12; row.RowSpacing = needsStack ? 12 : 0;
             Grid.SetColumn(secondary, needsStack ? 0 : 1); Grid.SetRow(secondary, needsStack ? 1 : 0);
-            secondary.HorizontalAlignment = needsStack ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            secondary.HorizontalAlignment = needsStack || adjacent ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         }
         row.Loaded += (_, _) => Reflow(); row.SizeChanged += (_, _) => Reflow();
         return row;
@@ -177,7 +178,7 @@ public sealed partial class MainWindow
         if (_model.Preferences.ChangeClasses.Length > 0) AddChange(SettingsRow(Tr("時間割設定に戻す"), () => _model.SavePreferencesAsync(current => current with { ChangeClasses = [] }), "timetable-reset-classes", icon: "people"));
         if (!_model.Preferences.IncludesChanges && _model.Data.Changes is null) AddChange(MaterialLink(MaterialKind.Changes, "change-list-source"));
         var changeCount = AddChangeRows(list, selected, start);
-        var changeList = new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("時間割変更一覧"), Content = list, HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = _changesExpanded };
+        var changeList = new Expander { VerticalAlignment = VerticalAlignment.Top, HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("時間割変更一覧"), Content = list, HorizontalAlignment = HorizontalAlignment.Stretch, IsExpanded = _changesExpanded };
         AutomationProperties.SetName(changeList, Trf($"時間割変更（{changeCount}件）"));
         AutomationProperties.SetAutomationId(changeList, "timetable-change-list");
         changeList.Expanding += (_, _) => _changesExpanded = true; changeList.Collapsed += (_, _) => _changesExpanded = false; ShowWeekPane(changeList);
@@ -578,7 +579,7 @@ public sealed partial class MainWindow
                     return Task.CompletedTask;
                 }, "class-group-select-" + group.Key);
                 var clear = WrappingButton(Tr("すべて解除"), () => { foreach (var check in groupChecks) check.IsChecked = false; return Task.CompletedTask; }, "class-group-clear-" + group.Key);
-                groupHeader.Children.Add(TimetableControlRow(select, clear));
+                groupHeader.Children.Add(TimetableControlRow(select, clear, adjacent: true));
             }
             var groupChoices = new Grid { ColumnSpacing = 12 };
             var columns = Math.Clamp((int)(3 / Math.Max(1, _uiSettings.TextScaleFactor)), 1, 3);

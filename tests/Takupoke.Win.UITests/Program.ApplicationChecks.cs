@@ -49,7 +49,7 @@ internal static partial class Program
         Invoke("back-settings");
         Wait(() => Find("page-settings") is not null, "status returns to settings");
         var preferences = Path.Combine(args[1], "preferences.json");
-        Wait(() => !Visible("status-bar"), "idle footer is hidden");
+        Wait(FooterHidden, "idle footer is hidden");
         var bodyColor = TextColor("page-settings");
         foreach (var color in new[] { "green", "yellow", "orange", "red", "pink", "blue", "default", "purple" })
         {
@@ -132,7 +132,7 @@ internal static partial class Program
         Wait(() => SavedClass(preferences) == "3_IT", "class preference is persisted");
         OpenLessonWeek();
         Wait(() => _window!.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "クラス：3-IT")) is not null, "selected class appears on timetable");
-        Wait(() => !Visible("status-bar") && !Visible("dismiss-status") && !Visible("cancel-operation"),
+        Wait(FooterHidden,
             "The class-save footer disappears before measuring the timetable");
         RevealTimetable();
         CheckTimetableColumns();

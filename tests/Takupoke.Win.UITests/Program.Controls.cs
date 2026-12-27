@@ -74,6 +74,13 @@ internal static partial class Program
         Wait(() => (result = _window!.FindFirst(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.NameProperty, name), new PropertyCondition(AutomationElement.ControlTypeProperty, role ?? ControlType.Button)))) is not null, name);
         return result!;
     }
+    // The footer Grid has no control peer. Check its visible children, including progress during transitions.
+    private static bool FooterHidden() => !Visible("operation-status") && !Visible("operation-progress")
+        && !Visible("dismiss-status") && !Visible("cancel-operation");
+    private static bool ResultVisible(string? expected = null) =>
+        Find("operation-status") is { } status && !status.Current.IsOffscreen && status.Current.Name.Length > 0
+        && (expected is null || status.Current.Name == expected) && Visible("dismiss-status");
+
     private static void Navigate(string page)
     {
         if (Find("page-" + page) is not null) return;

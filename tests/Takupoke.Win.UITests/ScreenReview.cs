@@ -126,11 +126,12 @@ internal static partial class Program
         Wait(() => !Shows("検索結果"), "Clearing the search restores categories");
     }
 
-    private static bool SameButtonRow(string first, string second)
+    private static bool AdjacentButtons(string first, string second)
     {
         if (Find(first) is not { } left || Find(second) is not { } right) return false;
         var a = left.Current.BoundingRectangle; var b = right.Current.BoundingRectangle;
-        return !a.IsEmpty && !b.IsEmpty && a.Right < b.Left && Math.Abs(a.Top - b.Top) < 2;
+        return !a.IsEmpty && !b.IsEmpty && a.Right < b.Left && Math.Abs(a.Top - b.Top) < 2
+            && b.Left - a.Right <= Math.Min(a.Height, b.Height) / 2;
     }
 
     private static void CheckWeekPane(string theme, DateOnly monday)
@@ -153,10 +154,17 @@ internal static partial class Program
         Wait(() => IsChecked("class-3_IT") && Shows("1クラス選択中（上限30クラス）"), "The inherited class starts checked");
         Toggle("class-1_1");
         Wait(() => Shows("2クラス選択中（上限30クラス）"), "The class count updates before applying");
-        Wait(() => SameButtonRow("class-group-select-1年 ホームルーム", "class-group-clear-1年 ホームルーム"), "Group actions share a row");
+        Wait(() => AdjacentButtons("class-group-select-1年 ホームルーム", "class-group-clear-1年 ホームルーム"), "Group actions sit next to each other");
         Capture(theme + "-change-class-picker"); Invoke(ByName("キャンセル"));
         Wait(() => Find("class-selection-count") is null, "Cancel returns to the changes");
         RevealTimetable();
+        Wait(() =>
+        {
+            if (Find("timetable-change-list") is not { } list || !TryMeasuredPageBounds(out var page)) return false;
+            var bounds = list.Current.BoundingRectangle;
+            return !bounds.IsEmpty && bounds.Left >= page.Right - 1
+                && bounds.Top >= page.Top - 1 && bounds.Top <= page.Top + page.Height / 10;
+        }, "The changes start at the top of the right pane");
         Capture(theme + "-week-pane-changes");
         var lesson = Read(() => FindLessons("架空科目甲").FirstOrDefault()?.Current.AutomationId, "a regular lesson");
         Invoke(lesson);
@@ -235,7 +243,7 @@ internal static partial class Program
                     if (child == "materials")
                     {
                         WaitElement("files-summary");
-                        Wait(() => SameButtonRow("select-material-Timetable", "material-details-Timetable"), "File actions share a row");
+                        Wait(() => AdjacentButtons("select-material-Timetable", "material-details-Timetable"), "File actions sit next to each other");
                         Capture(theme + "-material-actions");
                         Invoke("suspend-automatic-refresh"); WaitElement("automatic-refresh-paused");
                         Capture(theme + "-materials-paused");
