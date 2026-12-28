@@ -39,11 +39,8 @@ public sealed record ChangeWorkbookReview(IReadOnlyList<string> Sheets, ChangeEd
     /// </summary>
     public PersonalChangeSettings Reconcile(PersonalChangeSettings previous, string sourceIdentity, string digest, int schoolYear)
     {
-        // An appended column can require confirmation even though every old
-        // column is still identifiable. Re-anchor rows without accepting the proposal.
-        if (RequiresLayoutConfirmation && (previous.Rows is not { } saved || saved.Sheet != Table.Sheet
-            || saved.HeaderRow != Table.HeaderRow || saved.PhysicalWidth is not { } width || !(Table.PhysicalWidth > width)
-            || Table.RestoredColumns(saved) is null)) return previous;
+        // Until the layout is confirmed, even matching columns are only a proposal.
+        if (RequiresLayoutConfirmation) return previous;
         var conflicts = Conflicts.Order().ToArray();
         return previous with
         {

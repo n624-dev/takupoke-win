@@ -156,11 +156,18 @@ public sealed partial class MainWindow
             AutomationProperties.SetHelpText(row, Tr("詳細を見る"));
             Add(SettingsGroup(row));
         }
-        Add(SettingsSectionTitle(Tr("自動で取得するデータ")));
+        void Heading(string title)
+        {
+            var heading = SettingsSectionTitle(title);
+            AutomationProperties.SetName(heading, title);
+            AutomationProperties.SetAccessibilityView(heading, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Control);
+            Add(heading);
+        }
+        Heading(Tr("自動で取得するデータ"));
         Row(DataSet.Links);
         Row(DataSet.Syllabus);
         Add(SettingsDescription(Tr("学内限定のデータは、学内ネットワークに接続しているときに取得します。")));
-        Add(SettingsSectionTitle(Tr("学校アカウントで取得するデータ")));
+        Heading(Tr("学校アカウントで取得するデータ"));
         Row(DataSet.Times);
         if (_model.PlatformMessage is { } platformMessage) Add(Card(Panel(SettingsSectionTitle(Tr("認証の準備を確認してください")), Text(platformMessage))));
         Add(OperationButton(_model.TimesRecord is null ? Tr("学校アカウントで取得") : Tr("更新を確認"), _model.UpdateTimesAsync, actionId));

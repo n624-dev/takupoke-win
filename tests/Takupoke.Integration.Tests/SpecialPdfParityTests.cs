@@ -368,7 +368,7 @@ public sealed class SpecialPdfParityTests
             Assert.Equal(restored.PeriodTime(day, 5), Assert.Single(engine.ChangeTimes(empty)));
             if (date is "2026-04-01" or "2026-04-02")
             {
-                var block = Assert.Single(engine.Blocks(day, "1_1").Where(b => b.StartPeriod == 5 && b.EndPeriod == 6));
+                var block = Assert.Single(engine.Blocks(day, "1_1"), b => b.StartPeriod == 5 && b.EndPeriod == 6);
                 Assert.Equal(first ? new("10:30", "11:50") : new TimeRange("12:50", "14:20"), engine.CardTime(day, "1_1", block));
                 Assert.Equal(first, engine.IsInProgress(day, "1_1", block, new DateTimeOffset(day.Year, day.Month, day.Day, 10,45,0,TimeSpan.FromHours(9))));
                 var fragment = block with { StartPeriod = 6 };

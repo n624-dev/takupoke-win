@@ -432,6 +432,9 @@ public sealed partial class AppLifecycleTests
         await f.Model.EditPersonalCalendarAsync(first.Id, calendar => calendar with { Shown = true }); Assert.Equal(2, f.Titles().Length);
         Assert.False(await f.Model.EditPersonalCalendarAsync(first.Id, calendar => calendar with { Name = " " })); Assert.Equal(2, f.Titles().Length);
 
+        Assert.Equal("隠した", f.Model.PersonalCalendars.Calendars.Single(calendar => calendar.Id == first.Id).Name);
+        var saved = await new PersonalCalendarStore(f.App.Root, f.App.Protector).LoadAsync();
+        Assert.Equal("隠した", saved.Calendars.Single(calendar => calendar.Id == first.Id).Name);
         await f.Model.RemovePersonalCalendarAsync(first.Id); Assert.Equal(["二つ目 09:00〜10:00"], f.Titles()); Assert.Single(Directory.GetFiles(f.Folder, "*.calendar"));
         await f.Model.SavePersonalCalendarsAsync(settings => settings with { Enabled = false });
         Assert.Empty(f.Titles()); Assert.Empty(Directory.GetFiles(f.Folder, "*.calendar")); Assert.Single(f.Model.PersonalCalendars.Calendars);

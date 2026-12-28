@@ -141,6 +141,7 @@ public sealed partial class AppViewModel
         {
             if (PersonalStorage != PersonalCalendarStorage.Ready || Locked) return false;
             previous = PersonalCalendars; var next = edit(previous);
+            if (next.Calendars.Any(calendar => string.IsNullOrWhiteSpace(calendar.Name))) return false;
             next = SafeNames(next);
             // Do not adopt files left over from an earlier failed disable.
             if (!previous.Enabled && next.Enabled && !await Task.Run(() => _personalStore.DeleteContents([])))

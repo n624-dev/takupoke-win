@@ -205,7 +205,7 @@ public sealed partial record ChangeEditTable(string Sheet, IReadOnlyList<string>
     /// Where each saved column is now. The written columns must keep their positions; a column the editor added
     /// follows its own unique name when the school's file gains a column.
     /// </summary>
-    internal Dictionary<int, int>? RestoredColumns(ChangeEdits saved)
+    private Dictionary<int, int>? RestoredColumns(ChangeEdits saved)
     {
         var previous = saved.OriginalHeaders ?? saved.Headers; var current = OriginalHeaders ?? Headers;
         var before = saved.HeaderSources ?? NoSources; var after = HeaderSources ?? NoSources;

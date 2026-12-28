@@ -318,7 +318,7 @@ internal static partial class Program
         Wait(() => Find("page-account") is not null, "the details lead to the data page");
 
         Wait(() => Find("update-account")?.Current.IsEnabled == true, "the data page is ready");
-        Require(Shows("自動で取得するデータ") && Shows("学校アカウントで取得するデータ"), "Automatic downloads and lesson times are separate.");
+        Wait(() => Shows("自動で取得するデータ") && Shows("学校アカウントで取得するデータ"), "Automatic downloads and lesson times are separate.");
         Invoke("shared-details-Links");
         Wait(() => Find("refresh-Links") is not null && Shows("公開リンク") && Shows("学内限定のリンク"), "Both lists can be checked together.");
         Confirm();
