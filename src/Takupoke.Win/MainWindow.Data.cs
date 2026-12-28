@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Takupoke.Core;
 using Takupoke.Infrastructure.Api;
-using Takupoke.Infrastructure.Authentication;
 using Takupoke.Infrastructure.Materials;
 using Takupoke.Win.ViewModels;
 
@@ -16,7 +15,9 @@ public sealed partial class MainWindow
         // These detail/help/setup views belong to Settings, including entry from Home.
         Navigation.SelectedItem = Navigation.MenuItems[3];
         if (page == "notifications") _model.TryRegisterNotifications(userRequested: true);
-        _page = page; Render(); return Task.CompletedTask;
+        _page = page; Render();
+        if (page is "account" or "setup") _ = _model.CheckLinkRevisionAsync(includeSyllabus: true);
+        return Task.CompletedTask;
     }
     private void BackToSettings() => Add(IconButton(Tr("設定に戻る"), "back", () => OpenPage("settings"), "back-settings"));
     private static StackPanel DataField(string label, string value)
@@ -127,59 +128,48 @@ public sealed partial class MainWindow
             results.Children.Add(WrappingButton(Tr("この解析結果の元PDFを見る"), () => OpenSavedPdf(kind, true), "view-analysis-pdf-" + kind));
         Add(Card(results));
     }
-    private readonly HashSet<DataSet> _selectedData = [.. Enum.GetValues<DataSet>()];
     private void BuildAccountData()
     {
-        TitleText(Tr("リンク・名称・授業時刻"), "page-account"); BackToSettings();
-        AddSharedSelection("update-account");
-        AddSharedRows();
-    }
-    private void AddSharedSelection(string actionId)
-    {
-        if (_model.PlatformMessage is { } platformMessage) Add(Card(Panel(SettingsSectionTitle(Tr("認証の準備を確認してください")), Text(platformMessage))));
-        var note = SettingsDescription("");
-        var update = OperationButton(Enum.GetValues<DataSet>().All(_model.HasData) ? Tr("更新を確認") : Tr("学校アカウントで取得"), () => _model.UpdateSharedAsync(_selectedData.ToArray()), actionId);
-        var caption = Text(AutomationProperties.GetName(update)); caption.IsTextSelectionEnabled = false;
-        update.Content = caption;
-        void Selected()
-        {
-            update.IsEnabled = !_model.Busy && _model.PreferencesReady && _selectedData.Count > 0;
-            note.Visibility = _selectedData.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-            note.Text = OidcClient.PermitsSchoolNetwork(_selectedData) ? Tr("リンク一覧・シラバスだけ取得します。学内ネットワークではMicrosoft認証を省略できます。")
-                : Tr("名称データ・授業時刻には学校アカウントでの認証が必要です。選択したデータを1回の認証で取得します。");
-        }
-        var choice = Panel(SettingsSectionTitle(Tr("取得するデータ")));
-        foreach (var kind in Enum.GetValues<DataSet>())
-        {
-            var check = OperationControl(new CheckBox { Content = AppViewModel.DataSetTitle(kind), IsChecked = _selectedData.Contains(kind) });
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(check, "select-data-" + kind);
-            check.Checked += (_, _) => { _selectedData.Add(kind); Selected(); }; check.Unchecked += (_, _) => { _selectedData.Remove(kind); Selected(); };
-            choice.Children.Add(check);
-        }
-        Selected(); choice.Children.Add(note); choice.Children.Add(update); Add(Card(choice));
+        TitleText(Tr("リンク・シラバス・授業時刻"), "page-account"); BackToSettings();
+        AddSharedRows("update-account");
     }
 
     private string? SharedFailure(DataSet kind)
     {
         var failure = _model.SharedUpdateResults.FirstOrDefault(result => result.Kind == kind)?.Failure
             ?? (_model.RevisionFailures.TryGetValue(kind, out var revisionFailure) ? revisionFailure : (ApiFailure?)null);
-        return failure is { } value ? Tr(new ApiException(value).Message)
-            : kind == DataSet.Links ? _model.LinksRequestFailure : null;
+        if (failure is not { } value) return null;
+        if (kind == DataSet.Syllabus) return Tr("シラバスの科目データを取得できませんでした。");
+        if (kind is not (DataSet.Links or DataSet.Campus)) return Tr(new ApiException(value).Message);
+        var message = kind == DataSet.Campus ? Tr("学内限定のリンクを取得できませんでした。") : Tr("一覧を取得できませんでした。通信状態を確認して再試行してください。");
+        return _model.HasData(kind) ? Trf($"{message} 保存済みの一覧を表示しています。") : message;
     }
 
-    private void AddSharedRows()
+    private void AddSharedRows(string actionId)
     {
-        Add(SettingsSectionTitle(Tr("データ")));
-        var errors = Panel();
-        foreach (var kind in Enum.GetValues<DataSet>())
+        void Row(DataSet kind)
         {
             var title = AppViewModel.DataSetTitle(kind);
-            var state = _model.SharedStatus(kind);
+            var state = kind == DataSet.Links ? _model.LinksStatus : _model.SharedStatus(kind);
             var row = SettingsRow(title, () => SharedDetails(kind), "shared-details-" + kind, state.Title,
                 icon: state.NeedsAttention ? "warning" : ToneIcon(state.Tone), tone: ToneBrush(state.Tone), valueId: "shared-status-" + kind);
             AutomationProperties.SetHelpText(row, Tr("詳細を見る"));
             Add(SettingsGroup(row));
-            if (_model.DamagedData.Contains(kind) && state.Detail is { } damaged) errors.Children.Add(DataField(title, damaged));
+        }
+        Add(SettingsSectionTitle(Tr("自動で取得するデータ")));
+        Row(DataSet.Links);
+        Row(DataSet.Syllabus);
+        Add(SettingsDescription(Tr("学内限定のデータは、学内ネットワークに接続しているときに取得します。")));
+        Add(SettingsSectionTitle(Tr("学校アカウントで取得するデータ")));
+        Row(DataSet.Times);
+        if (_model.PlatformMessage is { } platformMessage) Add(Card(Panel(SettingsSectionTitle(Tr("認証の準備を確認してください")), Text(platformMessage))));
+        Add(OperationButton(_model.TimesRecord is null ? Tr("学校アカウントで取得") : Tr("更新を確認"), _model.UpdateTimesAsync, actionId));
+        Add(SettingsDescription(Tr("授業時刻の取得には、学校アカウントでの認証が必要です。")));
+        var errors = Panel();
+        foreach (var kind in new[] { DataSet.Links, DataSet.Campus, DataSet.Syllabus, DataSet.Times })
+        {
+            var title = AppViewModel.DataSetTitle(kind);
+            if (_model.DamagedData.Contains(kind) && _model.SharedStatus(kind).Detail is { } damaged) errors.Children.Add(DataField(title, damaged));
             if (SharedFailure(kind) is { } failure && failure != _model.SharedUpdateMessage) errors.Children.Add(DataField(title, failure));
         }
         if (_model.SharedUpdateMessage is { } message) errors.Children.Add(Identified(SharedWarning(message), "account-update-error"));
@@ -198,14 +188,20 @@ public sealed partial class MainWindow
 
     private async Task SharedDetails(DataSet kind)
     {
-        var state = _model.SharedStatus(kind);
+        var state = kind == DataSet.Links ? _model.LinksStatus : _model.SharedStatus(kind);
         var title = Text(state.Title); title.Foreground = ToneBrush(state.Tone);
         var status = Panel(SettingsSectionTitle(Tr("状態")), Identified(title, "shared-detail-status"));
-        if (_model.RevisionCheckedAt(kind) is { } confirmed) status.Children.Add(DataField(Tr("最終確認成功"), DisplayDateTime(confirmed)));
+        if (kind != DataSet.Links && _model.RevisionCheckedAt(kind) is { } confirmed) status.Children.Add(DataField(Tr("最終確認成功"), DisplayDateTime(confirmed)));
         if (state.Detail is { } detail && state.NeedsAttention) status.Children.Add(SettingsDescription(detail));
-        if (SharedFailure(kind) is { } error) status.Children.Add(ScheduleWarning(error));
+        if (kind != DataSet.Links && SharedFailure(kind) is { } error) status.Children.Add(ScheduleWarning(error));
         var retry = _model.DamagedData.Contains(kind) || _model.ScheduleReadFailed;
         var content = Panel(Card(status));
+        if (kind is DataSet.Links or DataSet.Syllabus)
+            status.Children.Add(OperationButton(Tr("更新を確認"), () =>
+            {
+                _activeDialog?.Hide();
+                return kind == DataSet.Links ? _model.CheckLinkRevisionAsync(force: true) : _model.RefreshSyllabusAsync();
+            }, "refresh-" + kind));
         void Information(DateTimeOffset fetched, int count, string? version = null)
         {
             var info = Panel(SettingsSectionTitle(Tr("取得情報")));
@@ -225,8 +221,24 @@ public sealed partial class MainWindow
                 content.Children.Add(Card(periods));
             }
         }
-        else if (kind == DataSet.Links && _model.LinksRecord is { } links)
-            Information(links.CheckedAt, links.Payload.Items.Count());
+        else if (kind == DataSet.Links)
+        {
+            void Feed(DataSet feed, string name, SavedLinks? saved)
+            {
+                var info = Panel(SettingsSectionTitle(name), StatusLabel(_model.SharedStatus(feed)));
+                if (saved is not null)
+                {
+                    info.Children.Add(DataField(Tr("最終取得"), DisplayDateTime(saved.CheckedAt)));
+                    info.Children.Add(DataField(Tr("件数"), Trf($"{saved.Payload.Items.Count()}件")));
+                }
+                if (_model.RevisionCheckedAt(feed) is { } at) info.Children.Add(DataField(Tr("最終確認成功"), DisplayDateTime(at)));
+                if (SharedFailure(feed) is { } failure) info.Children.Add(ScheduleWarning(failure));
+                if (feed == DataSet.Campus && _model.OutsideSchool) info.Children.Add(SettingsDescription(Tr(new ApiException(ApiFailure.OutsideSchool).Message)));
+                content.Children.Add(Card(info));
+            }
+            Feed(DataSet.Links, Tr("公開リンク"), _model.LinksRecord);
+            Feed(DataSet.Campus, Tr("学内限定のリンク"), _model.CampusRecord);
+        }
         else if (kind == DataSet.Mapping && _model.MappingRecord is { } mapping)
             Information(mapping.FetchedAt, mapping.Rules.Subjects.Count + mapping.Rules.Teachers.Count + mapping.Rules.Rooms.Count
                 + (mapping.Rules.TeacherContexts?.Count ?? 0), mapping.Version);
@@ -256,6 +268,7 @@ public sealed partial class MainWindow
         var info = Panel(DataField(Tr("学校年度"), Trf($"{year}年度")),
             Identified(DataField(Tr("年度の期間"), period), "events-school-year-range"),
             DataField(Tr("件数"), Trf($"{record.Payload.IdentifiedEvents?.Count ?? items.Count}件")));
+        if (_model.EventsUpdateFor(year) is { } failure) info.Children.Add(ScheduleWarning(failure));
         AddEventChecks(info, year, record, includeReceived: true);
         var content = Panel(Card(info));
         foreach (var item in items)
@@ -284,8 +297,7 @@ public sealed partial class MainWindow
         TitleText(Tr("初期設定"), "page-setup"); Add(SettingsDescription(Trf($"手順 {_setupStep + 1} / 3")));
         if (_setupStep == 0)
         {
-            AddSharedSelection("setup-account");
-            AddSharedRows();
+            AddSharedRows("setup-account");
         }
         else if (_setupStep == 1)
         {
@@ -336,7 +348,7 @@ public sealed partial class MainWindow
         Add(SettingsGroup(
             Topic(Tr("はじめに"), "numbered",
                 (Tr("1. OneDriveを準備する"), GettingStarted()),
-                (Tr("2. データを取得する"), Tr("「設定」→「リンク・名称・授業時刻」でリンク一覧・名称データ・授業時刻・シラバスを取得します。名称・授業時刻を含むときは学校アカウントで1回認証します。リンク一覧・シラバスだけなら学内では認証を省略できます。学外ではMicrosoft認証を使います。名称データは科目・教員・教室の略称を正式名称にします。")),
+                (Tr("2. データを取得する"), Tr("リンク一覧とシラバスは自動で取得します。授業時刻は「設定」→「リンク・シラバス・授業時刻」で学校アカウントを使って取得します。")),
                 (Tr("3. 時間割ファイルを選ぶ"), Tr("通常時間割のPDFと時間割変更のExcelファイルを選びます。選択後、自動で解析します。試験・返却PDFは任意です。")),
                 (Tr("4. 学校行事を取得する"), Tr("「設定」→「学校行事」で年度を確認して取得します。")),
                 (Tr("5. クラスを選ぶ"), Tr("「設定」→「クラス」で選びます。1年生は追加クラスも選べます。時間割の表示設定で「留学生向けの授業も表示」をオンにできます。"))),
@@ -349,9 +361,9 @@ public sealed partial class MainWindow
                 (Tr("リンクの開き方"), Tr("「設定」でアプリ内か既定のブラウザを選びます。リンクの「…」から今回だけ逆の開き方も選べます。アプリ内で開けるのはHTTPSのリンクです。")),
                 (Tr("シラバスを開く"), Tr("「設定」→「シラバスの学科」で入学年度に合う学科を選び、シラバスを取得します。授業詳細から科目を、一覧から学科のページを開けます。"))),
             Topic(Tr("更新と通知"), "bell",
-                (Tr("更新状況を確認"), Tr("「設定」→「ステータス」で資料・配信データ・学校行事・サービスをまとめて確認します。初回の取得や認証は始めません。")),
+                (Tr("更新状況を確認"), Tr("「設定」→「ステータス」で資料・配信データ・学校行事・サービスをまとめて確認します。リンク一覧とシラバスは自動で取得します。")),
                 (Tr("通知・バックグラウンド"), Tr("今日以降の選択クラスの変更と試験・返却PDFの更新を通知します。初回は通知しません。通知領域に常駐すると閉じた後も15分ごとに確認します。完全終了・電源断・スリープ中は確認しません。")),
-                (Tr("4月・10月の切り替え"), Tr("4月1日・10月1日に、このPCの学校ファイル・解析結果・リンク一覧・名称データ・授業時刻・シラバスを削除します。ファイルを選び直し、データを再取得してください。個人設定とOneDriveの原本は残ります。"))),
+                (Tr("4月・10月の切り替え"), Tr("4月1日・10月1日に、このPCの学校ファイル・解析結果・リンク一覧・名称データ・授業時刻・シラバスを削除します。ファイルを選び直し、授業時刻を再取得してください。個人設定とOneDriveの原本は残ります。"))),
             Topic(Tr("困ったとき"), "question",
                 (Tr("ファイルが更新されない"), Tr("OneDriveの同期を確認し、エクスプローラーで資料を開きます。読み取れないときは「時間割ファイル」で選び直してください。")),
                 (Tr("解析に失敗する"), Tr("「詳細を見る」でエラーと原本を確認し、「解析する」を押します。前回の正常な結果があれば保持します。")),

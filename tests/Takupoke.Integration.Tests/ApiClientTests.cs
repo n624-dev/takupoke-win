@@ -100,7 +100,7 @@ public sealed class ApiClientTests
     private static Task Request(ApiClient client, string kind, CancellationToken token) => kind switch
     {
         "revision" => client.CheckRevisionAsync(DataSet.Links, null, token),
-        "download" => client.DownloadLinksAsync("fake-token", Revision, token),
+        "download" => client.DownloadLinksAsync(DataSet.Links, token),
         _ => client.DownloadEventsAsync(2032, null, token)
     };
     [Theory]
@@ -133,6 +133,8 @@ public sealed class ApiClientTests
         using var http = new HttpClient(new Handler(request =>
         {
             Assert.Null(request.Headers.Authorization);
+            Assert.Equal("/v2/links/public/revision", request.RequestUri!.AbsolutePath);
+            Assert.Equal("local-http-v1", Assert.Single(request.Headers.GetValues("X-Takupoke-Link-Capabilities")));
             Assert.Equal('"' + Revision + '"', Assert.Single(request.Headers.IfNoneMatch).Tag);
             return Response(HttpStatusCode.NotModified);
         }));
@@ -152,19 +154,35 @@ public sealed class ApiClientTests
         using var http = new HttpClient(new Handler(request =>
         {
             Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
-            return Response(HttpStatusCode.OK, "{}", headers: [("X-Links-Revision", new string('B', 43))]);
+            return Response(HttpStatusCode.OK, "{}", headers: [("X-Timetable-Times-Revision", new string('B', 43))]);
         }));
-        Assert.Equal(ApiFailure.Changed, (await Assert.ThrowsAsync<ApiException>(() => Client(http).DownloadLinksAsync("fake-token", Revision))).Failure);
+        Assert.Equal(ApiFailure.Changed, (await Assert.ThrowsAsync<ApiException>(() => Client(http).DownloadTimesAsync("fake-token", Revision))).Failure);
     }
     [Fact]
     public async Task ValidLinksAreDecodedOnlyAfterHeadersAndContentTypeMatch()
     {
-        var payload = new LinksPayload("v1", "sha256-" + new string('a', 64),
-            [new("fake-category", "架空カテゴリ", 1, [new("fake-link", "fake-category", "架空リンク", "https://example.invalid/fake", "blue", true, 1, true, 1, ["かくう"], "かくう|fake")])]);
+        var payload = new LinksPayload("v2", "sha256-" + new string('a', 64),
+            [new("fake-category", "架空カテゴリ", 1, [new("fake-link", "fake-category", "架空リンク", "https://example.invalid/fake", "blue", true, 1, true, 1, ["かくう"], "かくう|fake")])], "public");
         using var http = new HttpClient(new Handler(_ => Response(HttpStatusCode.OK, Encoding.UTF8.GetString(DataCodec.Encode(payload)),
             headers: [("X-Links-Revision", Revision), ("ETag", "\"fake-links\"")])));
-        Assert.Equal("fake-link", Assert.Single((await Client(http).DownloadLinksAsync("fake-token", Revision)).Payload.Items).Id);
+        Assert.Equal(ApiFailure.InvalidResponse, (await Assert.ThrowsAsync<ApiException>(() => Client(http).DownloadLinksAsync(DataSet.Campus))).Failure);
+        Assert.Equal("fake-link", Assert.Single((await Client(http).DownloadLinksAsync(DataSet.Links)).Payload.Items).Id);
     }
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("架空の説明")]
+    public void LinkNotesSurviveSavingWithOrWithoutTheField(string? note)
+    {
+        var item = new LinkItem("fake", "group", "架空", "https://example.invalid/", "blue", true, 0, false, 0, [], "fake", note);
+        var data = new LinksPayload("v2", "sha256-" + new string('a', 64), [new("group", "架空", 0, [item])], "public");
+        var json = System.Text.Json.Nodes.JsonNode.Parse(DataCodec.Encode(data))!;
+        if (note is null) json["categories"]![0]!["buttons"]![0]!.AsObject().Remove("note");
+        var decoded = ApiPayloads.Links(Encoding.UTF8.GetBytes(json.ToJsonString()));
+        var saved = DataCodec.Decode<LinksPayload>(DataCodec.Encode(decoded));
+        Assert.Equal(note, Assert.Single(saved.Validated().Items).Note);
+    }
+
     [Fact]
     public async Task MatchingWeakEventsEtagReusesSavedPayload()
     {

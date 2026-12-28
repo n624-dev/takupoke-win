@@ -209,8 +209,7 @@ public sealed partial class MainWindow : Window
         Activity.Visibility = CancelButton.Visibility = _model.Busy ? Visibility.Visible : Visibility.Collapsed;
         PageHost.IsEnabled = WeekPane.IsEnabled = !_model.Locked;
         foreach (var control in _operationControls)
-            control.IsEnabled = !_model.Busy && _model.PreferencesReady && !_model.Locked &&
-                (_selectedData.Count > 0 || AutomationProperties.GetAutomationId(control) is not ("setup-account" or "update-account"));
+            control.IsEnabled = !_model.Busy && _model.PreferencesReady && !_model.Locked;
         foreach (var control in _preferenceControls) control.IsEnabled = _model.PreferencesReady && !_model.Locked;
     }
     private (bool, bool, bool, bool) _renderedRecovery;
@@ -283,7 +282,7 @@ public sealed partial class MainWindow : Window
         if (_model.PeriodChangedNotice && !_model.Locked)
         {
             PageContent.Children.Insert(0, Card(Panel(SettingsSectionTitle(Tr("保存データを削除しました")),
-                Text(Tr("保存期間が切り替わりました。ファイルを選び直し、学校アカウントでデータを再取得してください。")),
+                Text(Tr("保存期間が切り替わりました。ファイルを選び直し、学校アカウントで授業時刻を再取得してください。")),
                 PreferenceControl(Button(Tr("設定する"), () => { _model.DismissPeriodNotice(); return InitialSetup(); }, "period-setup")),
                 Button(Tr("あとで"), () => { _model.DismissPeriodNotice(); Render(); return Task.CompletedTask; }, "period-later"))));
         }

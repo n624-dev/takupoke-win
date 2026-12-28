@@ -68,7 +68,7 @@ internal static partial class Program
     private static async Task SeedSyllabusAsync(string root)
     {
         await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
-        var data = new SyllabusData(1, 39, [new("37", 2032, [new("fake-1", "subject_code", "架空科目A", "専門", "必修", [3], ["1Q"], 2030)])]);
+        var data = new SyllabusData(2, 39, [new("37", 2032, [new("fake-1", "subject_code", "架空科目A", "専門", "必修", [3], ["1Q"], 2030, ["架空教員A"])])]);
         await store.WriteAsync(await store.BeginAsync(), "api.syllabus", new SavedSyllabus(new string('A', 43), DateTimeOffset.UtcNow, data));
     }
     private static async Task SeedAsync(string root)
@@ -96,7 +96,10 @@ internal static partial class Program
         var link = new LinkItem("fake-study", "fake-category", "架空学習リンク", "https://example.invalid/", "blue", true, 1, true, 1, [], "架空学習リンク|かくうがくしゅうりんく|kakuugakushuurinku");
         await store.WriteAsync(lease, "api.links", new SavedLinks(new("v1", "sha256-" + new string('a', 64), [new("fake-category", "架空カテゴリ", 1, [link, link with { Id = "fake-second", Label = "架空の別リンク", SortOrder = 0, SearchTerms = "別リンク" }])]),
             "\"fake-etag\"", now, new string('A', 43)));
-        // Each installer run starts with three old fictional revisions, while
+        // Also reset the public revision left by an earlier installation.
+        await store.WriteAsync(lease, "api.links.public", new SavedLinks(new("v2", "sha256-" + new string('a', 64), [], "public"),
+            "\"fake-public\"", now, new string('A', 43)));
+        // Each installer run starts with old fictional revisions, while
         // personal preferences are deliberately left intact for reinstallation.
         await store.WriteAsync(lease, "api.mapping", new SavedMapping(new string('A', 43), "fake-old", 1, "\"fake-old-mapping\"", new string('a', 64), "2032-04-01T00:00:00Z", now, new([], [], [])));
         await store.WriteAsync(lease, "api.times", new SavedTimes(new string('A', 43), now, new(1, [])));

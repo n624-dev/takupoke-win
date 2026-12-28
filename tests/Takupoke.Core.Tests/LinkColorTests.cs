@@ -18,6 +18,22 @@ public sealed class LinkColorTests
         Assert.Equal("fictional-new-color", list.Items.First().Color);
     }
     [Fact]
+    public void MergedListsPreferPublicIdsAndPreserveTieOrder()
+    {
+        var first = Link("first", "red") with { SortOrder = 1 };
+        var second = Link("second", "blue") with { SortOrder = 1, Note = "架空の説明" };
+        var everyone = List(first) with { Version = "v2", Access = "public" };
+        var campus = List(first with { Color = "green" }, second, Link("early", "blue")) with { Version = "v2", Access = "campus" };
+        var merged = LinksPayload.Merge(everyone.Validated(), campus.Validated())!;
+        Assert.Single(merged.Categories);
+        Assert.Equal(["early", "first", "second"], merged.Items.Select(item => item.Id));
+        Assert.Equal("red", merged.Items.ElementAt(1).Color);
+        Assert.Equal(second.Note, merged.Items.Last().Note);
+        foreach (var note in new[] { " a", "a ", "a\nb", new string('a', 61) })
+            Assert.Throws<InvalidDataException>(() => List(second with { Note = note }).Validated());
+    }
+
+    [Fact]
     public void OtherDefectsStillRejectTheWholeList()
     {
         foreach (var list in new[] { List(Link("a", " ")), List(Link("a", null!)), List(Link("a", "teal"), Link("a", "teal")), List(Link("a", "teal", "http://example.invalid/")) })

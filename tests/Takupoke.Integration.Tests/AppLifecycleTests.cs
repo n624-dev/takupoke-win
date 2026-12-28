@@ -149,15 +149,27 @@ public sealed partial class AppLifecycleTests
         public TaskCompletionSource? Started, Release;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Calls++;
-            if (request.RequestUri!.AbsoluteUri != "https://example.invalid/links-revision" || request.Method != HttpMethod.Get ||
-                request.Headers.Authorization is not null || request.Headers.IfNoneMatch.SingleOrDefault()?.Tag !=
-                (Installed is null ? null : "\"" + Installed + "\""))
-            { Unexpected++; throw new InvalidOperationException("Unexpected revision request"); }
-            Started?.TrySetResult(); if (Release is { } wait) await wait.Task.WaitAsync(token);
-            var response = new HttpResponseMessage(Fail ? System.Net.HttpStatusCode.ServiceUnavailable : System.Net.HttpStatusCode.OK)
-                { Content = new ByteArrayContent([]) };
-            response.Headers.ETag = new("\"" + new string('A', 43) + "\""); return response;
+            var path = request.RequestUri!.AbsolutePath;
+            var revision = path.EndsWith("/revision", StringComparison.Ordinal);
+            var campus = path.StartsWith("/v2/links/campus", StringComparison.Ordinal);
+            var access = campus ? "campus" : "public";
+            var current = campus ? new string('A', 43) : Installed ?? new string('A', 43);
+            if (!campus) Interlocked.Increment(ref Calls);
+            if (request.RequestUri.Host != "example.invalid" || path != "/v2/links/" + access + (revision ? "/revision" : "")
+                || request.Method != HttpMethod.Get || request.Headers.Authorization is not null
+                || request.Headers.IfNoneMatch.SingleOrDefault()?.Tag != (revision ? "\"" + current + "\"" : null))
+            { Interlocked.Increment(ref Unexpected); throw new InvalidOperationException("Unexpected link request"); }
+            if (!campus) Started?.TrySetResult();
+            if (Release is { } wait) await wait.Task.WaitAsync(token);
+            var response = new HttpResponseMessage(Fail ? System.Net.HttpStatusCode.ServiceUnavailable :
+                revision ? System.Net.HttpStatusCode.NotModified : System.Net.HttpStatusCode.OK);
+            if (!revision)
+            {
+                response.Content = new ByteArrayContent(DataCodec.Encode(new LinksPayload("v2", "sha256-" + new string('a',64), [], access)));
+                response.Content.Headers.ContentType = new("application/json");
+                response.Headers.Add("X-Links-Revision", current);
+            }
+            response.Headers.ETag = new("\"" + current + "\""); return response;
         }
     }
 
@@ -287,7 +299,8 @@ public sealed partial class AppLifecycleTests
         Assert.Equal(3, handler.Calls); Assert.Contains(Takupoke.Infrastructure.Api.DataSet.Links, model.RevisionFailures.Keys);
         await model.CheckLinkRevisionAsync(); Assert.Equal(3, handler.Calls);
         Assert.Contains(Takupoke.Infrastructure.Api.DataSet.Links, model.RevisionFailures.Keys);
-        handler.Fail = false; await model.CheckLinkRevisionAsync(force: true);
+        clock.Seconds = 359; await model.CheckLinkRevisionAsync(); Assert.Equal(3, handler.Calls);
+        clock.Seconds = 360; handler.Fail = false; await model.CheckLinkRevisionAsync();
         Assert.Empty(model.RevisionFailures); Assert.Equal(4, handler.Calls);
         model.Cancel(); await model.CheckLinkRevisionAsync(); Assert.Equal(5, handler.Calls);
         Assert.True(model.AutomaticRefreshPaused);
@@ -307,8 +320,8 @@ public sealed partial class AppLifecycleTests
         var installed = new string('B', 43);
         await using (var store = new SchoolDataStore(fixture.Root, fixture.Protector))
         {
-            await store.WriteAsync(await store.BeginAsync(), "api.links", new Takupoke.Infrastructure.Api.SavedLinks(
-                new("v1", "sha256-" + new string('a',64), [new("fake-category", "架空カテゴリ", 0, [])]),
+            await store.WriteAsync(await store.BeginAsync(), "api.links.public", new Takupoke.Infrastructure.Api.SavedLinks(
+                new("v2", "sha256-" + new string('a',64), [new("fake-category", "架空カテゴリ", 0, [])], "public"),
                 "\"fake-installed-links\"", DateTimeOffset.UtcNow, installed));
         }
         handler.Installed = installed;

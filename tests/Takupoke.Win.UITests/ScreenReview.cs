@@ -109,12 +109,12 @@ internal static partial class Program
                 Wait(() =>
                 {
                     if (Shows("検索結果") != search || Find("link-fake-study") is not { } study || Find("link-fake-second") is not { } other) return false;
-                    var a = study.Current.BoundingRectangle; var b = other.Current.BoundingRectangle;
+                    var a = other.Current.BoundingRectangle; var b = study.Current.BoundingRectangle;
                     return !a.IsEmpty && !b.IsEmpty && (wide ? a.Top == b.Top && a.Right < b.Left : a.Bottom < b.Top && a.Left == b.Left);
                 }, "Links follow reading order at both widths");
-                RequireOrder("Links", "link-fake-study", "link-menu-fake-study", "link-fake-second", "link-menu-fake-second");
-                WaitElement("link-fake-study").SetFocus();
-                foreach (var id in new[] { "link-menu-fake-study", "link-fake-second", "link-menu-fake-second" })
+                RequireOrder("Links", "link-fake-second", "link-menu-fake-second", "link-fake-study", "link-menu-fake-study");
+                WaitElement("link-fake-second").SetFocus();
+                foreach (var id in new[] { "link-menu-fake-second", "link-fake-study", "link-menu-fake-study" })
                 {
                     System.Windows.Forms.SendKeys.SendWait("{TAB}");
                     Wait(() => Find(id)?.Current.HasKeyboardFocus == true, "Tab moves to " + id);
@@ -399,14 +399,21 @@ internal static partial class Program
                         Invoke("setup-next"); WaitElement("setup-class"); Capture(theme + "-setup-class");
                     }
                     if (child == "account")
-                        foreach (var kind in Enum.GetValues<DataSet>())
+                    {
+                        foreach (var kind in new[] { DataSet.Links, DataSet.Syllabus, DataSet.Times })
                         {
                             Invoke("shared-details-" + kind); WaitElement("shared-detail-status");
-                            if (kind == DataSet.Mapping) Require(Shows("バージョン") && Shows("件数"), "The mapping detail includes its total");
+                            if (kind == DataSet.Links) Require(Shows("公開リンク") && Shows("学内限定のリンク") && Shows("件数"), "The links detail separates the two lists.");
                             if (kind == DataSet.Times) Require(Shows("08:50〜09:35") && Shows("1限"), "The time and period are separate fields");
                             Capture(theme + "-data-" + kind); Invoke(ByName("閉じる"));
                             Wait(() => Find("shared-detail-status") is null, "Data detail closed");
                         }
+                        Invoke("back-settings"); Invoke("settings-status"); Invoke("status-mappings");
+                        WaitElement("shared-detail-status");
+                        Require(Shows("バージョン") && Shows("件数"), "The mapping detail includes its total");
+                        Capture(theme + "-data-Mapping"); Invoke(ByName("閉じる"));
+                        Wait(() => Find("shared-detail-status") is null, "Mapping detail closed");
+                    }
                     if (child == "events")
                     {
                         Enter("events-school-year", "9999");

@@ -46,9 +46,11 @@ public sealed partial class AppLifecycleTests
     {
         await using var f = new StatusFixture(); await f.Fill(); var at = f.Clock.Now;
         f.Clock.Now = at.AddHours(1); await f.Start();
-        Assert.All(Enum.GetValues<DataSet>(), kind => { Assert.Equal("更新確認済み", f.Model.SharedStatus(kind).Title); Assert.Equal(at, f.Model.RevisionCheckedAt(kind)); });
+        Assert.All(new[] { DataSet.Links, DataSet.Campus, DataSet.Syllabus, DataSet.Times }, kind => { Assert.Equal("更新確認済み", f.Model.SharedStatus(kind).Title); Assert.Equal(at, f.Model.RevisionCheckedAt(kind)); });
         f.Server.Publish(new('C', 43)); await f.Model.CheckStatusAsync(); await f.Start();
-        Assert.Equal("更新あり", f.Model.SharedStatus(DataSet.Links).Title); Assert.Equal(at.AddHours(1), f.Model.RevisionCheckedAt(DataSet.Links));
+        Assert.Equal("更新あり", f.Model.SharedStatus(DataSet.Times).Title);
+        Assert.Equal(new string('C', 43), f.Model.LinksRecord!.Revision);
+        Assert.Equal("更新確認済み", f.Model.SharedStatus(DataSet.Links).Title); Assert.Equal(at.AddHours(1), f.Model.RevisionCheckedAt(DataSet.Links));
         // A failure after it keeps the time of the last success.
         f.Clock.Now = at.AddHours(2); f.Server.RevisionsFail = true; await f.Model.CheckStatusAsync(); await f.Start();
         Assert.Equal("要確認", f.Model.SharedStatus(DataSet.Links).Title); Assert.Equal(at.AddHours(1), f.Model.RevisionCheckedAt(DataSet.Links));
@@ -66,16 +68,20 @@ public sealed partial class AppLifecycleTests
     }
 
     [Fact]
-    public async Task OnlyTheSelectedDataIsDownloaded()
+    public async Task OnlyLessonTimesStartAuthentication()
     {
-        await using var f = new StatusFixture(); await f.Start(); BrowserAuthenticator.SignIn = () => "fake-offline-access";
-        await f.Model.UpdateSharedAsync([]); Assert.Empty(f.Server.Requests);
-        await f.Model.UpdateSharedAsync([DataSet.Links, DataSet.Syllabus]);
-        Assert.Equal([DataSet.Links, DataSet.Syllabus], BrowserAuthenticator.Requested!.Order()); Assert.Equal(2, f.Server.Authorized);
-        Assert.NotNull(f.Model.LinksRecord); Assert.NotNull(f.Model.SyllabusRecord); Assert.Null(f.Model.MappingRecord); Assert.Null(f.Model.TimesRecord);
-        Assert.Equal([DataSet.Links, DataSet.Syllabus], f.Model.SharedUpdateResults.Select(result => result.Kind).Order());
-        await f.Model.UpdateSharedAsync([DataSet.Links]); Assert.Equal(2, f.Server.Authorized); // Already the distributed version.
-        await f.Model.UpdateSharedAsync(); Assert.Equal(4, f.Server.Authorized); Assert.NotNull(f.Model.MappingRecord); Assert.NotNull(f.Model.TimesRecord);
+        await using var f = new StatusFixture(); await f.Start();
+        BrowserAuthenticator.SignIn = () => throw new InvalidOperationException("Unexpected authentication.");
+        await f.Model.CheckLinkRevisionAsync(includeSyllabus: true);
+        Assert.Equal(0, f.Server.Authorized);
+        Assert.NotNull(f.Model.LinksRecord); Assert.NotNull(f.Model.CampusRecord);
+        Assert.NotNull(f.Model.SyllabusRecord); Assert.Null(f.Model.MappingRecord); Assert.Null(f.Model.TimesRecord);
+        Assert.Equal(["/v2/links/campus", "/v2/links/public", "/v2/syllabus"], f.Server.Requests.Select(path => path["example.invalid".Length..]).Order());
+        await f.Model.CheckLinkRevisionAsync(force: true); Assert.Equal(0, f.Server.Authorized);
+        BrowserAuthenticator.SignIn = () => "fake-offline-access";
+        await f.Model.UpdateTimesAsync(); Assert.Equal(1, f.Server.Authorized);
+        Assert.Null(f.Model.MappingRecord); Assert.NotNull(f.Model.TimesRecord);
+        BrowserAuthenticator.SignIn = null;
     }
 
     [Fact]

@@ -24,13 +24,13 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(status, Trf($"ステータス、{summary.Title}、利用中のデータ"));
         if (serviceWarning is not null) AutomationProperties.SetHelpText(status, serviceWarning);
         Add(SettingsGroup(status));
-        var update = Enum.GetValues<DataSet>().Any(kind => _model.HasData(kind) && _model.Revisions.GetValueOrDefault(kind)?.Changed == true);
-        var failed = _model.SharedCheckFailed || _model.SharedUpdateMessage is not null || _model.DamagedData.Count > 0;
+        var update = _model.HasUpdate(DataSet.Times);
+        var failed = _model.SharedCheckFailed || _model.SharedUpdateMessage is not null || _model.DamagedData.Any(kind => kind != DataSet.Mapping);
         Add(SettingsSectionTitle(Tr("データ")));
         Add(SettingsGroup(
             SettingsRow(Tr("時間割ファイル"), () => OpenPage("materials"), "settings-materials"),
             SettingsRow(Tr("学校行事"), () => OpenPage("events"), "settings-events"),
-            SettingsRow(Tr("リンク・名称・授業時刻"), () => OpenPage("account"), "settings-account",
+            SettingsRow(Tr("リンク・シラバス・授業時刻"), () => OpenPage("account"), "settings-account",
                 update ? Tr("更新あり") : failed ? Tr("要確認") : null, icon: !update && failed ? "warning" : "download-circle", tone: update || failed ? WarningBrush : null)));
         var initialMainColor = _model.Preferences.MainColor;
         var mainColor = PreferenceControl(new ComboBox { MinWidth = 155 });

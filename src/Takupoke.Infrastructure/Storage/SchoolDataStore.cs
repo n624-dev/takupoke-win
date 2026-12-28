@@ -308,6 +308,31 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
         { throw new InvalidPayloadException(error); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }, token);
+    internal Task RemoveOldSyllabusAsync(SchoolLease lease, CancellationToken token) => WithConnectionAsync(lease, async connection =>
+    {
+        const string key = "api.syllabus";
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT payload FROM entry WHERE key=$key";
+        command.Parameters.AddWithValue("$key", key);
+        if (await command.ExecuteScalarAsync(token) is not byte[] bytes) return false;
+        var plain = Decrypt(bytes, key);
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(plain);
+            var envelope = document.RootElement;
+            DataCodec.RejectDuplicates(envelope);
+            if (envelope.ValueKind != System.Text.Json.JsonValueKind.Object || !envelope.TryGetProperty("data", out var data)
+                || data.ValueKind != System.Text.Json.JsonValueKind.Object || !data.TryGetProperty("schemaVersion", out var version)
+                || version.ValueKind != System.Text.Json.JsonValueKind.Number || !version.TryGetInt32(out var number) || number != 1) return false;
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidDataException) { return false; }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+        Verify(lease);
+        command.CommandText = "DELETE FROM entry WHERE key=$key AND payload=$old";
+        command.Parameters.AddWithValue("$old", bytes);
+        return await command.ExecuteNonQueryAsync(token) == 1;
+    }, token);
+
     public Task WriteAsync<T>(SchoolLease lease, string key, T value, CancellationToken token = default) => WithConnectionAsync(lease, async connection =>
     {
         var plain = DataCodec.Encode(value);

@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`8823b20d4ffea9a68d6c2c4663794a9e233dea2e2f7874074ec11d543c07acdd`
+`49899447efc970ef1826884b065d7e0e07f47be28f6ce57e0e43080b3cb0a2fd`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -28,6 +28,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `RejectsRevisionBodyOrMalformedIdentifier`
 - `ChangedDuringDownloadDoesNotProduceNewPayload`
 - `ValidLinksAreDecodedOnlyAfterHeadersAndContentTypeMatch`
+- `LinkNotesSurviveSavingWithOrWithoutTheField`
 - `MatchingWeakEventsEtagReusesSavedPayload`
 - `EventChecksPreserveKnownAndUnknownChangeDatesUntilTheVersionChanges`
 - `EventsFirstDownloadThenRepeatedWeakEtagChecksReachTheServer`
@@ -67,11 +68,13 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## [tests/Takupoke.Integration.Tests/SharedDataUpdaterTests.cs](../../tests/Takupoke.Integration.Tests/SharedDataUpdaterTests.cs)
 
 - `LinksThatFailDecryptionAreReportedAsDamagedAndNotAsNeverDownloaded`
-- `InvalidLinksCacheDoesNotBlockChecksOrAuthenticatedReplacement`
+- `InvalidLinksCacheDoesNotBlockUnauthenticatedReplacement`
 - `CorruptTimeCacheCanBeReplacedAfterAuthentication`
 - `FailedTimeRequestPreservesCorruptCacheAndDatabaseFailuresStillStop`
 - `SingleAuthenticationAndFailureOfOneDatasetDoesNotRollBackOthers`
 - `AuthenticationCancellationLeavesPreviouslySavedDataUntouched`
+- `OutsideCampusRetriesAfterOneMinuteWithoutRefetchingCurrentPublicData`
+- `LegacyLinksRemainUntilCampusSucceedsAndOnlyV1SyllabusIsRetired`
 - `CurrentRevisionsRequireNeitherAuthenticationNorDownloads`
 - `PublicFailureIsReportedIndependentlyAndRetryClearsOnlyItsFailure`
 - `PublicCheckCancellationPropagatesWithoutReplacingKnownState`
@@ -107,7 +110,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AFileInUseIsReadAgainAtMostTwice`
 - `AMissingFileOrAStoppedCheckIsNotReadAgain`
 - `TheLastComparisonWithTheDistributedDataSurvivesARestart`
-- `OnlyTheSelectedDataIsDownloaded`
+- `OnlyLessonTimesStartAuthentication`
 - `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
 - `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`
 - `IndividualStopCancelsItsRetryAndAReplacementIsNotReadTwice`

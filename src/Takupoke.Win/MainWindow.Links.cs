@@ -33,22 +33,29 @@ public sealed partial class MainWindow
         if (DeferRenderForPopups()) return;
         _inlineStatus = null; _statusInView = false;
         panel.Children.Clear();
+        string? Error(DataSet kind) => _model.DamagedData.Contains(kind)
+            ? Tr("保存したリンクを読み込めません。取得し直してください。") : SharedFailure(kind);
+        var errors = new[] { Error(DataSet.Links), Error(DataSet.Campus) }.OfType<string>().Distinct().ToArray();
+        Task Retry() => _model.CheckLinkRevisionAsync(force: true);
         if (_model.Links is not { } links)
         {
             if (_model.FetchingLinks)
                 panel.Children.Add(Card(Panel(new ProgressBar { IsIndeterminate = true }, Text(Tr("一覧を取得中⋯")))));
             else
             {
-                var failure = SharedFailure(DataSet.Links);
-                var message = _model.ScheduleReadFailed || _model.DamagedData.Contains(DataSet.Links) ? Tr("保存したリンクを読み込めません。取得し直してください。") : failure;
-                panel.Children.Add(Card(Panel(message is null ? SettingsDescription(Tr("一覧はまだ取得されていません。")) : SharedWarning(message),
-                    WrappingIconButton(Tr("リンク一覧を取得"), "download", () => OpenPage("account"), "links-fetch"))));
+                var message = _model.ScheduleReadFailed ? Tr("保存したリンクを読み込めません。取得し直してください。") : string.Join("\n", errors);
+                panel.Children.Add(Card(Panel(message.Length == 0 ? SettingsDescription(Tr("一覧はまだ取得されていません。")) : SharedWarning(message),
+                    WrappingIconButton(Tr("再試行"), "download", Retry, "links-fetch"))));
             }
             return;
         }
-        if (SharedFailure(DataSet.Links) is { } error)
-            panel.Children.Add(Card(Panel(SharedWarning(error),
-                WrappingIconButton(Tr("リンク一覧の更新を確認"), "download", () => OpenPage("account"), "links-retry"))));
+        if (errors.Length > 0)
+        {
+            var warnings = Panel();
+            foreach (var error in errors) warnings.Children.Add(ScheduleWarning(error));
+            warnings.Children.Add(WrappingIconButton(Tr("再試行"), "download", Retry, "links-retry"));
+            panel.Children.Add(Card(warnings));
+        }
         if (LinkSearch.Normalize(_linkQuery).Length > 0)
         {
             panel.Children.Add(SettingsSectionTitle(Tr("検索結果")));
@@ -66,6 +73,8 @@ public sealed partial class MainWindow
             panel.Children.Add(Panel(SettingsSectionTitle(category.Label), Card(LinkColumns(items.Select(link => LinkButton(link))))));
         }
         if (empty) panel.Children.Add(SettingsDescription(Tr("表示できるリンクがありません。")));
+        if (_model.OutsideSchool && _model.CampusRecord is null)
+            panel.Children.Add(SettingsDescription(Tr("学内ネットワークに接続すると、学内限定のリンクも表示されます。")));
     }
 
     // Keep children in reading and tab order across resizes, including the partial last row.
@@ -107,11 +116,12 @@ public sealed partial class MainWindow
         row.Children.Add(badge);
         var labels = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         var label = Text(link.Label, 16); label.IsTextSelectionEnabled = false; labels.Children.Add(label);
+        if (!string.IsNullOrEmpty(link.Note)) { var note = SettingsDescription(link.Note); note.IsTextSelectionEnabled = false; labels.Children.Add(note); }
         if (subtitle is not null) { var category = SettingsDescription(subtitle); category.IsTextSelectionEnabled = false; labels.Children.Add(category); }
         Grid.SetColumn(labels, 1); row.Children.Add(labels);
         if (favorite) { var star = FluentIcon("star-filled", 18); star.VerticalAlignment = VerticalAlignment.Center; if (!_accessibility.HighContrast) star.Foreground = new SolidColorBrush(ReadableTextColor(LinkColor("yellow"), RootGrid.ActualTheme == ElementTheme.Dark)); Grid.SetColumn(star, 2); row.Children.Add(star); }
         button.Content = row; button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        AutomationProperties.SetName(button, link.Label + (subtitle is null ? "" : Trf($"、{subtitle}")) + (favorite ? Tr("、お気に入り") : ""));
+        AutomationProperties.SetName(button, link.Label + (string.IsNullOrEmpty(link.Note) ? "" : Trf($"、{link.Note}")) + (subtitle is null ? "" : Trf($"、{subtitle}")) + (favorite ? Tr("、お気に入り") : ""));
         var menu = new MenuFlyout();
         void Item(string label, string iconName, Func<Task> action) { var item = new MenuFlyoutItem { Text = label, Icon = FluentIcon(iconName) }; item.Click += async (_, _) => await action(); menu.Items.Add(item); }
         Item(Tr("開く"), "open", () => OpenLink(link));

@@ -33,7 +33,7 @@ internal static partial class Program
         Wait(() => Find("link-fake-study") is not null && Find("link-fake-second") is not null, "saved links are displayed");
         var firstLink = WaitElement("link-fake-study").Current.BoundingRectangle;
         var nextLink = WaitElement("link-fake-second").Current.BoundingRectangle;
-        Require(firstLink.Top < nextLink.Top || (firstLink.Top == nextLink.Top && firstLink.Right < nextLink.Left), "Link order follows the API array rather than sort-order metadata.");
+        Require(nextLink.Top < firstLink.Top || (firstLink.Top == nextLink.Top && nextLink.Right < firstLink.Left), "Link order follows sortOrder across the merged lists.");
         SetSearch("存在しない架空検索語");
         Wait(() => Find("link-fake-study") is null && Shows("検索結果") && Shows("該当するリンクがありません。"), "search excludes nonmatching links");
         SetSearch("かくうがくしゅう");
@@ -97,7 +97,7 @@ internal static partial class Program
         Invoke(ByName("閉じる")); Invoke("back-settings");
         Invoke("settings-setup");
         Wait(() => Find("page-setup") is not null, "guided setup");
-        Require(Enum.GetValues<DataSet>().All(kind => IsChecked("select-data-" + kind)), "Setup offers all four datasets");
+        RequireOrder("Setup", "shared-details-Links", "shared-details-Syllabus", "shared-details-Times", "setup-account");
         Invoke("setup-next"); Wait(() => Find("setup-events") is not null && Find("setup-onedrive") is not null, "setup material and event step");
         Invoke("setup-next"); Wait(() => Find("setup-class") is not null && Shows("1年生は追加クラスも選べます。"), "setup class step");
         Invoke("setup-later"); Navigate("settings");

@@ -17,10 +17,10 @@ python3 scripts/test_catalog.py check --base <元のコミット>  # 変更に�
 | [時間割変更・曜日・行除外・原文保持](test-catalog/xlsx.md) | 73 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [原本取得・更新・保存・監視](test-catalog/material.md) | 100 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [暗号化DB・原子保存・設定・年度期限](test-catalog/storage.md) | 99 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [API・年度別行事・更新失敗](test-catalog/api.md) | 69 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [API・年度別行事・更新失敗](test-catalog/api.md) | 72 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [OIDC・実認証・取消](test-catalog/auth.md) | 7 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [リンク・検索・名称対応](test-catalog/links.md) | 22 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [シラバス・学科・科目の照合](test-catalog/syllabus.md) | 5 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [リンク・検索・名称対応](test-catalog/links.md) | 23 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [シラバス・学科・科目の照合](test-catalog/syllabus.md) | 6 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [個人予定・カレンダーの読み取り・重ね表示](test-catalog/personal-events.md) | 59 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [通知の件名と本文・差分・実配信](test-catalog/notifications.md) | 89 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [カウントダウン・起点日・通知予約](test-catalog/countdown.md) | 25 | Linux／Windows .NET（WinUI操作はWindows限定） |

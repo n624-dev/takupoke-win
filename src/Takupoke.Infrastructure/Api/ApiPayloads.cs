@@ -9,7 +9,7 @@ namespace Takupoke.Infrastructure.Api;
 
 public static class ApiPayloads
 {
-    public static bool ValidRevision(string value) => Regex.IsMatch(value, "^[A-Za-z0-9_-]{43}$");
+    public static bool ValidRevision(string value) => Regex.IsMatch(value, @"\A[A-Za-z0-9_-]{43}\z");
     public static bool HexDigest(string value) => Regex.IsMatch(value, "^[a-f0-9]{64}$");
     public static bool ValidETag(string value)
     {

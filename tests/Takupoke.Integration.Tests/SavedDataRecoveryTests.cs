@@ -206,7 +206,7 @@ public sealed class SavedDataRecoveryTests : IDisposable
         await using var store = new SchoolDataStore(_root, _protector); var lease = await store.BeginAsync();
         await store.WriteAsync(lease, "api.links", new SavedLinks(ApiPayloads.Links(response), "\"fictional\"", DateTimeOffset.UtcNow, new('A', 43)));
         using var http = new HttpClient(); var updater = new SharedDataUpdater(new(http, new("https://example.invalid/")), store);
-        Assert.Equal(800, (await updater.LoadLinksAsync(lease))!.Payload.Items.Count()); Assert.False(await updater.IsDamagedAsync(DataSet.Links, lease));
+        Assert.Equal(800, (await updater.LoadLinksAsync(lease, DataSet.Campus))!.Payload.Items.Count()); Assert.False(await updater.IsDamagedAsync(DataSet.Campus, lease));
         Assert.Throws<ApiException>(() => ApiPayloads.Links(new byte[3_000_001]));
     }
     [Fact]
@@ -267,7 +267,7 @@ public sealed class SavedDataRecoveryTests : IDisposable
             "offline" => throw new HttpRequestException("Fictional connection failure."),
             "malformed" => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{") }),
             "jwks" when request.Method == HttpMethod.Post => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
-                "{\"expires_in\":300,\"scope\":\"openid mapping.read links.read\",\"access_token\":\"fake-token\",\"token_type\":\"Bearer\",\"id_token\":\"fake\"}") }),
+                "{\"expires_in\":300,\"scope\":\"openid mapping.read\",\"access_token\":\"fake-token\",\"token_type\":\"Bearer\",\"id_token\":\"fake\"}") }),
             "jwks" => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway)),
             _ => Task.FromResult(new HttpResponseMessage((HttpStatusCode)int.Parse(answer)))
         }));

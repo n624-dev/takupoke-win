@@ -45,8 +45,8 @@ public sealed partial class AppLifecycleTests
         Assert.True(model.HasCurrentAnalysis(MaterialKind.Exam));
         var changes = model.Materials[MaterialKind.Changes]; Assert.True(changes.Damaged); Assert.True(changes.NeedsAttention(MaterialKind.Changes));
         Assert.Equal("保存内容を読み込めません", changes.AnalysisStatus(MaterialKind.Changes)); Assert.Contains("選び直して", changes.Presentation(MaterialKind.Changes, 2032).Detail);
-        Assert.Equal([DataSet.Links], model.DamagedData);
-        Assert.Equal("保存データを読み込めません", model.SharedStatus(DataSet.Links).Title); Assert.Equal("未取得", model.SharedStatus(DataSet.Times).Title);
+        Assert.Equal([DataSet.Campus], model.DamagedData);
+        Assert.Equal("保存データを読み込めません", model.SharedStatus(DataSet.Campus).Title); Assert.Equal("未取得", model.SharedStatus(DataSet.Times).Title);
 
         var path = Path.Combine(fixture.Root, "fictional.xlsx"); await File.WriteAllBytesAsync(path, XlsxChangeReaderTests.Workbook());
         await model.SelectAsync(MaterialKind.Changes, path);

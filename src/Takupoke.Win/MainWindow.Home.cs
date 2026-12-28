@@ -235,8 +235,7 @@ public sealed partial class MainWindow
     {
         TitleText(Tr("たくポケ"), "page-home");
         Add(OperationControl(IconButton(Tr("更新を確認"), "refresh", _model.RefreshAsync, "refresh-home")));
-        var updates = Enum.GetValues<DataSet>().Where(_model.HasUpdate).Select(AppViewModel.DataSetTitle).ToArray();
-        if (updates.Length > 0) Add(SettingsRow(Trf($"{string.Join(Tr("・"), updates)}に更新があります"), () => OpenPage("account"), "home-updates", icon: "refresh"));
+        if (_model.HasUpdate(DataSet.Times)) Add(SettingsRow(Trf($"{AppViewModel.DataSetTitle(DataSet.Times)}に更新があります"), () => OpenPage("account"), "home-updates", icon: "refresh"));
         if (_model.SharedCheckFailed) Add(ScheduleNotice(Tr("更新を確認できませんでした"), "", Tr("もう一度確認"), "refresh", _model.RefreshAsync));
         var classes = _model.Preferences.SelectedClasses;
         var engine = _model.HomeEngine; var day = _model.Today; var plan = engine.Plan(day);

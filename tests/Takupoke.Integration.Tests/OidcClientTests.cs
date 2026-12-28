@@ -79,33 +79,26 @@ public sealed class OidcClientTests
         return (signing + "." + OidcClient.Base64Url(signature), DataCodec.Encode(new { keys = mutation == "duplicateKey" ? new[] { jwk, jwk } : [jwk] }));
     }
     [Fact]
-    public void OnlyLinksAndTheSyllabusMayUseTheSchoolNetwork()
+    public void LessonTimesRequireStrictSchoolAccountAuthentication()
     {
-        const string standard = "acr_values=urn%3Atakunin%3Aassurance%3Astandard";
-        foreach (var (kinds, scope, network) in new (DataSet[], string, bool)[]
-        {
-            ([DataSet.Links], "openid links.read", true), ([DataSet.Syllabus], "openid links.read", true), ([DataSet.Links, DataSet.Syllabus], "openid links.read", true),
-            ([DataSet.Mapping], "openid mapping.read", false), ([DataSet.Links, DataSet.Times], "openid mapping.read links.read", false), (Enum.GetValues<DataSet>(), "openid mapping.read links.read", false)
-        })
-        {
-            var attempt = OidcClient.CreateAttempt(kinds); Assert.Equal((scope, network), (attempt.Scope, attempt.SchoolNetwork));
-            Assert.Contains("scope=" + Uri.EscapeDataString(scope) + "&", attempt.AuthorizationUri.Query); Assert.Equal(network, attempt.AuthorizationUri.Query.Contains(standard));
-        }
-        Assert.Throws<ArgumentException>(() => OidcClient.CreateAttempt([]));
-        var token = Token("schoolNetwork"); OidcClient.ValidateIdToken(token.Jwt, token.Jwks, "fake-nonce", Now, schoolNetwork: true);
+        var attempt = OidcClient.CreateAttempt();
+        Assert.Equal("openid mapping.read", attempt.Scope);
+        Assert.Contains("scope=openid%20mapping.read&", attempt.AuthorizationUri.Query);
+        Assert.DoesNotContain("acr_values", attempt.AuthorizationUri.Query);
+        var token = Token("schoolNetwork");
         Assert.Throws<ApiException>(() => OidcClient.ValidateIdToken(token.Jwt, token.Jwks, "fake-nonce", Now));
-        token = Token(); OidcClient.ValidateIdToken(token.Jwt, token.Jwks, "fake-nonce", Now, schoolNetwork: true);
+        token = Token(); OidcClient.ValidateIdToken(token.Jwt, token.Jwks, "fake-nonce", Now);
         foreach (var mixed in new[] { "networkAssurance", "networkMethod", "assurance", "method", "signature" })
-        { token = Token(mixed); Assert.Throws<ApiException>(() => OidcClient.ValidateIdToken(token.Jwt, token.Jwks, "fake-nonce", Now, schoolNetwork: true)); }
+        { token = Token(mixed); Assert.Throws<ApiException>(() => OidcClient.ValidateIdToken(token.Jwt, token.Jwks, "fake-nonce", Now)); }
     }
     [Theory]
-    [InlineData("openid links.read", true)]
-    [InlineData("links.read openid", true)]
+    [InlineData("openid mapping.read", true)]
+    [InlineData("mapping.read openid", true)]
     [InlineData("openid mapping.read links.read", false)]
     [InlineData("openid", false)]
     public async Task TheAnswerMustGrantExactlyTheRequestedScope(string granted, bool accepted)
     {
-        var attempt = OidcClient.CreateAttempt([DataSet.Links]); var token = Token("schoolNetwork", attempt.Nonce);
+        var attempt = OidcClient.CreateAttempt(); var token = Token(nonce: attempt.Nonce);
         using var http = new HttpClient(new Answers(token.Jwks, new { token_type = "Bearer", expires_in = 300, scope = granted, access_token = "fake-access", id_token = token.Jwt }));
         var exchange = new OidcClient(http, new Clock()).ExchangeAsync(new(OidcClient.RedirectUri + "?code=fake-code&state=" + attempt.State), attempt);
         if (accepted) Assert.Equal("fake-access", await exchange);

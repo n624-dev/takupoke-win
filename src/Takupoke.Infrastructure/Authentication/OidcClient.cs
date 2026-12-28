@@ -8,37 +8,28 @@ using Takupoke.Infrastructure.Api;
 namespace Takupoke.Infrastructure.Authentication;
 
 /// <param name="Scope">Exactly what was asked for. An answer with another scope is refused.</param>
-/// <param name="SchoolNetwork">The school network may stand in for the Microsoft sign-in.</param>
-public sealed record AuthorizationAttempt(string Verifier, string State, string Nonce, Uri AuthorizationUri, string Scope, bool SchoolNetwork);
+public sealed record AuthorizationAttempt(string Verifier, string State, string Nonce, Uri AuthorizationUri, string Scope);
 
 public sealed class OidcClient(HttpClient http, TimeProvider? timeProvider = null)
 {
     public const string Issuer = "https://takuma-gakunin.n624.jp";
     public const string ClientId = "takupoke-win";
     public const string RedirectUri = "jp.n624.takupoke.win:/oauth/callback";
-    private const string StrictAssurance = "urn:takunin:assurance:strict", NetworkAssurance = "urn:takunin:assurance:standard";
-    public static string Scope(IReadOnlyCollection<DataSet> kinds) => string.Join(' ', new[] { "openid",
-        kinds.Any(kind => kind is DataSet.Mapping or DataSet.Times) ? "mapping.read" : null,
-        kinds.Any(kind => kind is DataSet.Links or DataSet.Syllabus) ? "links.read" : null }.OfType<string>());
-    /// <summary>Names and lesson times always need the school account; the links and the syllabus are also open to the school network.</summary>
-    public static bool PermitsSchoolNetwork(IReadOnlyCollection<DataSet> kinds) => kinds.Count > 0 && kinds.All(kind => kind is DataSet.Links or DataSet.Syllabus);
+    private const string StrictAssurance = "urn:takunin:assurance:strict";
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     public static string Base64Url(ReadOnlySpan<byte> data) => Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     private static string RandomToken() => Base64Url(RandomNumberGenerator.GetBytes(32));
-    public static AuthorizationAttempt CreateAttempt(IReadOnlyCollection<DataSet>? kinds = null)
+    public static AuthorizationAttempt CreateAttempt()
     {
-        kinds ??= Enum.GetValues<DataSet>();
-        if (kinds.Count == 0) throw new ArgumentException("Nothing to sign in for.", nameof(kinds));
-        var scope = Scope(kinds); var network = PermitsSchoolNetwork(kinds);
+        const string scope = "openid mapping.read";
         var verifier = RandomToken(); var state = RandomToken(); var nonce = RandomToken();
         var fields = new Dictionary<string, string>
         {
             ["response_type"] = "code", ["client_id"] = ClientId, ["redirect_uri"] = RedirectUri, ["scope"] = scope,
             ["state"] = state, ["nonce"] = nonce, ["code_challenge"] = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))), ["code_challenge_method"] = "S256"
         };
-        if (network) fields["acr_values"] = NetworkAssurance;
         var query = string.Join("&", fields.Select(p => Uri.EscapeDataString(p.Key) + "=" + Uri.EscapeDataString(p.Value)));
-        return new(verifier, state, nonce, new(Issuer + "/oauth/authorize?" + query), scope, network);
+        return new(verifier, state, nonce, new(Issuer + "/oauth/authorize?" + query), scope);
     }
     public static string ValidateCallback(Uri callback, AuthorizationAttempt attempt)
     {
@@ -105,7 +96,7 @@ public sealed class OidcClient(HttpClient http, TimeProvider? timeProvider = nul
             using var jwksRequest = new HttpRequestMessage(HttpMethod.Get, Issuer + "/oauth/jwks"); jwksRequest.Headers.Accept.ParseAdd("application/json");
             using var jwksResponse = await http.SendAsync(jwksRequest, HttpCompletionOption.ResponseHeadersRead, token);
             if (jwksResponse.StatusCode != HttpStatusCode.OK) throw new ApiException(StatusFailure(jwksResponse.StatusCode));
-            ValidateIdToken(data.GetProperty("id_token").GetString()!, await ApiClient.ReadBoundedAsync(jwksResponse, 64 * 1024, token), attempt.Nonce, _clock.GetUtcNow(), attempt.SchoolNetwork);
+            ValidateIdToken(data.GetProperty("id_token").GetString()!, await ApiClient.ReadBoundedAsync(jwksResponse, 64 * 1024, token), attempt.Nonce, _clock.GetUtcNow());
             token.ThrowIfCancellationRequested();
             return accessToken;
         }
@@ -114,7 +105,7 @@ public sealed class OidcClient(HttpClient http, TimeProvider? timeProvider = nul
             or ApiException { Failure: ApiFailure.AuthenticationUnavailable }) { throw new ApiException(ApiFailure.AuthenticationUnavailable); }
         catch { throw new ApiException(ApiFailure.Authentication); }
     }
-    public static void ValidateIdToken(string jwt, byte[] jwksBytes, string expectedNonce, DateTimeOffset now, bool schoolNetwork = false)
+    public static void ValidateIdToken(string jwt, byte[] jwksBytes, string expectedNonce, DateTimeOffset now)
     {
         try
         {
@@ -132,7 +123,7 @@ public sealed class OidcClient(HttpClient http, TimeProvider? timeProvider = nul
             if (header.GetProperty("alg").GetString() != "ES256" || header.GetProperty("typ").GetString() != "JWT" || string.IsNullOrEmpty(kid)
                 || header.TryGetProperty("crit", out _) || claims.GetProperty("iss").GetString() != Issuer || claims.GetProperty("aud").GetString() != ClientId
                 || claims.GetProperty("nonce").GetString() != expectedNonce || amr.Length != 1
-                || !(acr == StrictAssurance && amr[0] == "microsoft" || schoolNetwork && acr == NetworkAssurance && amr[0] == "school_network") || string.IsNullOrEmpty(claims.GetProperty("sub").GetString())
+                || acr != StrictAssurance || amr[0] != "microsoft" || string.IsNullOrEmpty(claims.GetProperty("sub").GetString())
                 || !double.IsFinite(exp) || !double.IsFinite(iat) || exp <= now.ToUnixTimeSeconds() || iat > now.ToUnixTimeSeconds() + 30 || exp <= iat || exp - iat > 600)
                 throw new ApiException(ApiFailure.Authentication);
             var matches = keysDocument.RootElement.GetProperty("keys").EnumerateArray().Where(key =>

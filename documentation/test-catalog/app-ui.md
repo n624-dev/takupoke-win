@@ -1,7 +1,7 @@
 # WinUIの表示と操作・リンクの列とTab順・設定とステータス・使い方とアプリ情報・ファイルとPDFの復旧・時間割の右ペインと変更のプレビュー・行選択・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`53273af45527dc772191c72751dda25d7555a7623188c641bccf8bf189c815df`
+`bb9b88dde049bc424d13b5fad8a2068b54e9313be40bf13b5d6d1adfa5e2bd72`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -165,7 +165,7 @@
 - `CheckCountdown`
 - `CheckNavigationDuringWrites`
 - `CheckPersonalCalendar`
-- `CheckSyllabusAndDataSelection`
+- `CheckSyllabusAndAutomaticData`
 - `CheckSyllabusChoices`
 - `CheckStatusDetails`
 - `CheckWeekEvents`
