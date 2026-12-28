@@ -14,9 +14,9 @@ python3 scripts/test_catalog.py check --base <元のコミット>  # 変更に�
 
 | 対象 | 宣言数 | 検証する環境 |
 |---|---:|---|
-| [時間割変更・曜日・行除外・原文保持](test-catalog/xlsx.md) | 73 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [原本取得・更新・保存・監視](test-catalog/material.md) | 104 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [暗号化DB・原子保存・設定・年度期限](test-catalog/storage.md) | 102 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [時間割変更・曜日・行除外・原文保持](test-catalog/xlsx.md) | 74 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [原本取得・更新・保存・監視](test-catalog/material.md) | 105 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [暗号化DB・原子保存・設定・年度期限](test-catalog/storage.md) | 103 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [API・年度別行事・更新失敗](test-catalog/api.md) | 72 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [OIDC・実認証・取消](test-catalog/auth.md) | 7 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [リンク・検索・名称対応](test-catalog/links.md) | 29 | Linux／Windows .NET（WinUI操作はWindows限定） |

@@ -1,7 +1,7 @@
 # 原本取得・更新・保存・監視
 
 対応関係・宣言名・実行方法のSHA-256：
-`de425b2295186fe2da1798eb1aaa0f436b66e44e207f08106e79a1f42e1d33ad`
+`ce4f0e7676c80afee2b6fc024c896809c77d41eb49cb10bf48ff6f047113a9fc`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -56,7 +56,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `CorrectionsBelongToOneYearAndOnePath`
 - `ExclusionsOfEarlierVersionsBecomeCorrectionsForTheirOwnFileOnly`
 - `StaleOrUnsettledInputAndCancellationCannotSave`
-- `ExcludingEveryChangeIsAConfirmedEmptyResultUntilTheFileChanges`
+- `RefreshAcceptsAnEmptyResultWhenOnlyPreviouslyExcludedRowsRemain`
+- `ExcludingEveryChangeStillRequiresANonemptyWorkbook`
 - `StorageFailureRollsBackCorrectionsAnalysisAndAttemptTogether`
 - `PayloadsOfEarlierVersionsRemainReadableAndCorrectionsRoundTrip`
 - `ProposedLayoutCannotRetireCorrectionsOrTrustAnOldReviewFlag`
