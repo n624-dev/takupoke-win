@@ -50,7 +50,10 @@ internal static partial class Program
             // an explicit, isolated --capture mode with no production data.
             Console.Error.WriteLine("Windows UI check failed: " + error.GetType().Name + " — " + error.Message + " (step: " + _lastStep + ", passed: " + _checks + ")");
             if (Environment.GetEnvironmentVariable("TAKUPOKE_OFFLINE_TEST_MODE") == "1")
-                Console.Error.WriteLine("Synthetic native window: " + _window?.Current.BoundingRectangle);
+            {
+                try { Console.Error.WriteLine("Synthetic native window: " + _window?.Current.BoundingRectangle); }
+                catch (ElementNotAvailableException) { Console.Error.WriteLine("The synthetic window has closed."); }
+            }
             if (Environment.GetEnvironmentVariable("TAKUPOKE_OFFLINE_TEST_MODE") == "1")
                 foreach (var id in new[] { "page-scroller", "operation-status", "operation-progress", "dismiss-status", "cancel-operation", "timetable-grid-scroller", "page-timetable", "synthetic-lesson" })
                 {

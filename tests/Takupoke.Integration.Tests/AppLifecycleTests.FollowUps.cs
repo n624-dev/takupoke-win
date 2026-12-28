@@ -75,13 +75,31 @@ public sealed partial class AppLifecycleTests
         await f.Model.CheckLinkRevisionAsync(includeSyllabus: true);
         Assert.Equal(0, f.Server.Authorized);
         Assert.NotNull(f.Model.LinksRecord); Assert.NotNull(f.Model.CampusRecord);
-        Assert.NotNull(f.Model.SyllabusRecord); Assert.Null(f.Model.MappingRecord); Assert.Null(f.Model.TimesRecord);
+        Assert.NotNull(f.Model.SyllabusRecord); Assert.Null(f.Model.TimesRecord);
         Assert.Equal(["/v2/links/campus", "/v2/links/public", "/v2/syllabus"], f.Server.Requests.Select(path => path["example.invalid".Length..]).Order());
         await f.Model.CheckLinkRevisionAsync(force: true); Assert.Equal(0, f.Server.Authorized);
         BrowserAuthenticator.SignIn = () => "fake-offline-access";
         await f.Model.UpdateTimesAsync(); Assert.Equal(1, f.Server.Authorized);
-        Assert.Null(f.Model.MappingRecord); Assert.NotNull(f.Model.TimesRecord);
+        Assert.NotNull(f.Model.TimesRecord);
         BrowserAuthenticator.SignIn = null;
+    }
+
+    [Fact]
+    public async Task PublicChecksAndFooterExpiryKeepAccountFailureUntilTheNextDownload()
+    {
+        await using var f = new StatusFixture(); await f.Start();
+        BrowserAuthenticator.SignIn = () => throw new ApiException(ApiFailure.Authentication);
+        await f.Model.UpdateTimesAsync();
+        var failure = new ApiException(ApiFailure.Authentication).Message;
+        Assert.Equal(failure, f.Model.SharedUpdateMessage);
+        f.Model.DismissStatus();
+        await f.Model.CheckLinkRevisionAsync(force: true);
+        await f.Model.CheckStatusAsync();
+        Assert.Equal(failure, f.Model.SharedUpdateMessage);
+        BrowserAuthenticator.SignIn = () => "fake-offline-access";
+        await f.Model.UpdateTimesAsync();
+        Assert.Null(f.Model.SharedUpdateMessage);
+        Assert.NotNull(f.Model.TimesRecord);
     }
 
     [Fact]

@@ -135,7 +135,6 @@ public sealed partial class MainWindow
             SharedStatusRow(DataSet.Links, "status-links"),
             SharedStatusRow(DataSet.Syllabus, "status-syllabus"),
             SharedStatusRow(DataSet.Times, "status-times"),
-            SharedStatusRow(DataSet.Mapping, "status-mappings"),
             SettingsRow(Tr("リンク・シラバス・授業時刻"), () => OpenPage("account"), "status-account", icon: "download")));
         Add(SettingsGroup(StatusRow(Tr("時間割ファイル"), _model.FileSummary, "materials", "status-files")));
 

@@ -44,6 +44,7 @@ public static class ClassAssignment
 }
 public sealed record TimetableAnalysis(int SchoolYear, string? Term, IReadOnlyList<NormalLesson> Lessons)
 {
+    public RoomLegend? Legend { get; init; }
     public SchoolDateRange? ApplicableRange => Term switch
     {
         "前期" when SchoolYear is >= 1 and < 9999 => new(new(SchoolYear, 4, 1), new(SchoolYear, 10, 1)),
@@ -176,6 +177,7 @@ public sealed record SpecialAnalysis(MaterialKind Kind, int SchoolYear, IReadOnl
     IReadOnlyList<string> CoveredClasses, IReadOnlyDictionary<int, TimeRange> PeriodTimes, IReadOnlyList<SpecialLesson> Lessons, string? DedicatedTimeDate = null, IReadOnlyList<SpecialScope>? Scopes = null,
     IReadOnlyDictionary<string, TimeRange>? ConsecutiveTimes = null)
 {
+    public RoomLegend? Legend { get; init; }
     public bool ValidScopes()
     {
         if (Scopes is null || Scopes.Count is < 1 or > 12) return false;

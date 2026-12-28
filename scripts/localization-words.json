@@ -73,6 +73,11 @@
   "ﾞ",
   "ﾟ"
  ],
+ "src/Takupoke.Core/LessonVisibility.cs": [
+  "芸術",
+  "芸術（",
+  "）"
+ ],
  "src/Takupoke.Core/LinkModels.cs": [
   "日本語"
  ],
@@ -97,6 +102,32 @@
   "〜",
   "～"
  ],
+ "src/Takupoke.Core/SchoolNames.cs": [
+  "セミナー",
+  "・･/／,，、",
+  "崎",
+  "嵜",
+  "工学セミナー",
+  "徳",
+  "德",
+  "斉",
+  "斎",
+  "沢",
+  "浜",
+  "澤",
+  "濱",
+  "濵",
+  "留",
+  "辺",
+  "邉",
+  "邊",
+  "高",
+  "髙",
+  "齊",
+  "齋",
+  "（",
+  "）"
+ ],
  "src/Takupoke.Core/StatusPresentation.cs": [
   "0秒",
   "分",
@@ -113,6 +144,9 @@
   "、クラス位置{0}・曜日{1}・{2}限",
   "・{0}行",
   "）。正常な解析結果は保持しています。"
+ ],
+ "src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Legend.cs": [
+  "＊"
  ],
  "src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Special.cs": [
   "(?<![0-9])(?:•0?|0)(?=[1-9][0-9]?月)",

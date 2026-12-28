@@ -1,7 +1,7 @@
 # 通知の件名と本文・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`5c5ba5a89677e120b6b9d7e4f86d473f151477670af15c481f56ceb4a2d84613`
+`4da927822716d0e59da876d2ce5c260dda0b8c084c490b1fabd1e3c3142e9a4f`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -71,6 +71,7 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `RetentionPauseRechecksWithoutActivationAndRespectsUserStop`
 - `HomeBoundaryNotificationsDoNotReplaceTheTimetablePeriodicClock`
 - `ProjectionOwnersReuseAcceptedInputsAndDiscardPrivateReferencesOnLock`
+- `ArtChangesDiscardOnlyTheAffectedTimetableProjection`
 - `LinkNavigationCoalescesAndCachedChecksAvoidBusyAndRedrawWithoutHidingErrorsOrRetention`
 - `InstalledLinkRevisionChangeInvalidatesNavigationCache`
 - `EventMetadataDoesNotOwnBusyAndConcurrentCallersShareOneActualRequest`

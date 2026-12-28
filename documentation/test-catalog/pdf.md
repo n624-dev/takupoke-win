@@ -1,7 +1,7 @@
 # Strict PDF・文字・罫線・試験・返却
 
 対応関係・宣言名・実行方法のSHA-256：
-`922b45d80c7c7b726f8c805c6ed13a5b5a63fecbe40f1f4190628a33f22df275`
+`7c5ed9fd1bc5326d216bd354b3c8b4b36f628da5fd337779bac9daf1e99eb5d2`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -18,6 +18,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - [src/Takupoke.Infrastructure/Parsing/PdfTimetableGrid.cs](../../src/Takupoke.Infrastructure/Parsing/PdfTimetableGrid.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfPathEngine.cs](../../src/Takupoke.Infrastructure/Parsing/PdfPathEngine.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfPigLayoutReader.cs](../../src/Takupoke.Infrastructure/Parsing/PdfPigLayoutReader.cs)
+- [src/Takupoke.Core/RoomLegend.cs](../../src/Takupoke.Core/RoomLegend.cs)
+- [src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Legend.cs](../../src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Legend.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Special.cs](../../src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Special.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.cs](../../src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.cs)
 - [src/Takupoke.Infrastructure/Parsing/PdfTextEngine.cs](../../src/Takupoke.Infrastructure/Parsing/PdfTextEngine.cs)
@@ -55,8 +57,15 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ReaderVerifiesACompleteSyntheticPdfWithExplicitUnicodeAndFontMetrics`
 - `ReaderRejectsMissingMappingAndFormObjects`
 
+## [tests/Takupoke.Integration.Tests/RoomLegendTests.cs](../../tests/Takupoke.Integration.Tests/RoomLegendTests.cs)
+
+- `OnlyStarredRowsAreReadAndSavedWithTheirOwnTable`
+- `AbsentEmptyOrInvalidNotesDoNotLoseLessons`
+- `OlderPreferencesRoundTripBeforeAndAfterChoosingArt`
+
 ## [tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs](../../tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs)
 
+- `OptionalNotesNeverDecideWhetherTheTableIsAccepted`
 - `ClassRowsCanMeetAtADoubleRule`
 - `ADayStillUnderExaminationCanReplaceItsKomaHeadings`
 - `CombinedRuledTablesMatchEveryPrintedLesson`

@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`49899447efc970ef1826884b065d7e0e07f47be28f6ce57e0e43080b3cb0a2fd`
+`f76b6acf15ed94fa94d114a093ac6ff8ffea9adaa8c471365d0de2266b6ac8df`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -35,10 +35,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `SavedEventsWithoutIdsAreReplacedOnlyByACompleteIdentifiedResponse`
 - `WeakEventsChecksRejectMismatchedValidatorsAndNonempty304Bodies`
 - `StreamingLimitAppliesWithoutContentLength`
-- `MappingRejectsUnverifiedOrAmbiguousPackages`
-- `MappingAcceptsVerifiedV2ContextWithoutExposingSourceCsv`
 - `ApiTimesRejectUnknownFieldsRatherThanIgnoringThem`
-- `VerifiedPackagePreservesScopedInternationalRuleBesideGenericAlias`
+- `ScopedInternationalRuleSurvivesGenericAliasInEitherOrder`
 - `UnknownLengthStopsAtTheFirstExcessByte`
 
 ## [tests/Takupoke.Integration.Tests/EventSourceCheckerTests.cs](../../tests/Takupoke.Integration.Tests/EventSourceCheckerTests.cs)
@@ -78,8 +76,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `CurrentRevisionsRequireNeitherAuthenticationNorDownloads`
 - `PublicFailureIsReportedIndependentlyAndRetryClearsOnlyItsFailure`
 - `PublicCheckCancellationPropagatesWithoutReplacingKnownState`
-- `CorruptMappingCanBeAuthenticatedAndReplacedWithoutPrematureDeletion`
-- `NullTeacherContextClassInCacheDoesNotBlockAuthenticatedRepair`
+- `ObsoleteNamesAreRemovedWithoutLosingTimesOrTheirLastCheck`
 
 ## [tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs](../../tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs)
 
@@ -111,6 +108,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AMissingFileOrAStoppedCheckIsNotReadAgain`
 - `TheLastComparisonWithTheDistributedDataSurvivesARestart`
 - `OnlyLessonTimesStartAuthentication`
+- `PublicChecksAndFooterExpiryKeepAccountFailureUntilTheNextDownload`
 - `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
 - `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`
 - `IndividualStopCancelsItsRetryAndAReplacementIsNotReadTwice`

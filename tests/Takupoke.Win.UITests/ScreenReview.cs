@@ -408,11 +408,6 @@ internal static partial class Program
                             Capture(theme + "-data-" + kind); Invoke(ByName("閉じる"));
                             Wait(() => Find("shared-detail-status") is null, "Data detail closed");
                         }
-                        Invoke("back-settings"); Invoke("settings-status"); Invoke("status-mappings");
-                        WaitElement("shared-detail-status");
-                        Require(Shows("バージョン") && Shows("件数"), "The mapping detail includes its total");
-                        Capture(theme + "-data-Mapping"); Invoke(ByName("閉じる"));
-                        Wait(() => Find("shared-detail-status") is null, "Mapping detail closed");
                     }
                     if (child == "events")
                     {

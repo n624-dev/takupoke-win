@@ -202,7 +202,7 @@ public sealed partial class AppViewModel
         !_countdownEventsLoaded ? CountdownCoverage.Checking
             : _eventDirectoryFailed || _eventReadFailures.Contains(year) || _failedEventUpdateYears.Contains(year) ? CountdownCoverage.Unavailable
             : CountdownCoverage.Missing,
-        new(Preferences.SelectedClasses, Preferences.International), CountdownExams(), _classOrigins);
+        new(Preferences.SelectedClasses, Preferences.International, new LessonVisibility(Preferences).ArtRevision), CountdownExams(), _classOrigins);
     private (CountdownAvailability, DateTimeOffset?) CountdownEvidence(int year) => EventRecords.TryGetValue(year, out var saved)
         ? (_sourceObservations.GetValueOrDefault(year) ?? new(_savedSourceStatuses.GetValueOrDefault(year), false))
             .CountdownEvidence(saved, _sourceChecks.ContainsKey(year), _clock.GetUtcNow())
@@ -225,7 +225,7 @@ public sealed partial class AppViewModel
             return new(CountdownAvailability.AnalysisFailed, expiry);
         return new(!changesConfirmed ? CountdownAvailability.ChangesUnconfirmed
             : HasCurrentAnalysis(MaterialKind.Exam) && !failed ? CountdownAvailability.Available : CountdownAvailability.PreviousResult,
-            expiry, special.CoveredDates, HomeEngine, exam.Analysis.SourceDigest, changes?.Analysis?.SourceDigest ?? "", MappingRecord?.Revision ?? "");
+            expiry, special.CoveredDates, HomeEngine, exam.Analysis.SourceDigest, changes?.Analysis?.SourceDigest ?? "", _namesRevision);
     }
 
     private async Task LoadCountdownEventsAsync(IReadOnlyDictionary<int, SavedEvents> records, CancellationToken token)

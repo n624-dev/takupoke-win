@@ -44,7 +44,7 @@ public sealed partial class MainWindow
     }
     private TextBlock? AnalysisWarning(MaterialKind kind, int version)
     {
-        if (kind == MaterialKind.Timetable && version < MaterialCoordinator.ParserVersion(kind))
+        if (kind == MaterialKind.Timetable && version < 17)
             return ScheduleWarning(Tr("旧版の解析結果には文字順の誤りが含まれる場合があります。保存済みPDFを再解析してください。"));
         return _model.HasCurrentAnalysis(kind) ? null : ScheduleWarning(Tr("前回の解析結果です。現在のファイルを解析してください。"));
     }
@@ -202,10 +202,9 @@ public sealed partial class MainWindow
                 _activeDialog?.Hide();
                 return kind == DataSet.Links ? _model.CheckLinkRevisionAsync(force: true) : _model.RefreshSyllabusAsync();
             }, "refresh-" + kind));
-        void Information(DateTimeOffset fetched, int count, string? version = null)
+        void Information(DateTimeOffset fetched, int count)
         {
             var info = Panel(SettingsSectionTitle(Tr("取得情報")));
-            if (version is not null) info.Children.Add(DataField(Tr("バージョン"), version));
             info.Children.Add(DataField(Tr("最終取得"), DisplayDateTime(fetched)));
             info.Children.Add(DataField(Tr("件数"), Trf($"{count}件")));
             content.Children.Add(Card(info));
@@ -239,9 +238,6 @@ public sealed partial class MainWindow
             Feed(DataSet.Links, Tr("公開リンク"), _model.LinksRecord);
             Feed(DataSet.Campus, Tr("学内限定のリンク"), _model.CampusRecord);
         }
-        else if (kind == DataSet.Mapping && _model.MappingRecord is { } mapping)
-            Information(mapping.FetchedAt, mapping.Rules.Subjects.Count + mapping.Rules.Teachers.Count + mapping.Rules.Rooms.Count
-                + (mapping.Rules.TeacherContexts?.Count ?? 0), mapping.Version);
         else if (kind == DataSet.Syllabus && _model.SyllabusRecord is { } syllabus)
         {
             Information(syllabus.FetchedAt, syllabus.Data.Departments.Sum(department => department.Subjects.Count));
@@ -351,7 +347,7 @@ public sealed partial class MainWindow
                 (Tr("2. データを取得する"), Tr("リンク一覧とシラバスは自動で取得します。授業時刻は「設定」→「リンク・シラバス・授業時刻」で学校アカウントを使って取得します。")),
                 (Tr("3. 時間割ファイルを選ぶ"), Tr("通常時間割のPDFと時間割変更のExcelファイルを選びます。選択後、自動で解析します。試験・返却PDFは任意です。")),
                 (Tr("4. 学校行事を取得する"), Tr("「設定」→「学校行事」で年度を確認して取得します。")),
-                (Tr("5. クラスを選ぶ"), Tr("「設定」→「クラス」で選びます。1年生は追加クラスも選べます。時間割の表示設定で「留学生向けの授業も表示」をオンにできます。"))),
+                (Tr("5. クラスを選ぶ"), Tr("「設定」→「クラス」で選びます。1年生は追加クラスと、芸術の選択科目も選べます。留学生向けの授業を見る場合は「留学生向けの授業も表示」をオンにします。"))),
             Topic(Tr("時間割を見る"), "calendar",
                 (Tr("今日の予定"), Tr("ホームには変更を反映した授業と行事が出ます。「時間割を見る」で今日を含む週を開きます。終了した授業も表示されます。")),
                 (Tr("週の時間割"), Tr("前週・翌週やカレンダーで移動できます。授業を選ぶと詳細が開きます。「変更」をオンにすると時間割変更を反映します。変更一覧は「今日以降」「この週」「全件」で絞り込めます。")),
@@ -363,7 +359,7 @@ public sealed partial class MainWindow
             Topic(Tr("更新と通知"), "bell",
                 (Tr("更新状況を確認"), Tr("「設定」→「ステータス」で資料・配信データ・学校行事・サービスをまとめて確認します。リンク一覧とシラバスは自動で取得します。")),
                 (Tr("通知・バックグラウンド"), Tr("今日以降の選択クラスの変更と試験・返却PDFの更新を通知します。初回は通知しません。通知領域に常駐すると閉じた後も15分ごとに確認します。完全終了・電源断・スリープ中は確認しません。")),
-                (Tr("4月・10月の切り替え"), Tr("4月1日・10月1日に、このPCの学校ファイル・解析結果・リンク一覧・名称データ・授業時刻・シラバスを削除します。ファイルを選び直し、授業時刻を再取得してください。個人設定とOneDriveの原本は残ります。"))),
+                (Tr("4月・10月の切り替え"), Tr("4月1日・10月1日に、このPCの学校ファイル・解析結果・リンク一覧・授業時刻・シラバスを削除します。ファイルを選び直し、授業時刻を再取得してください。個人設定とOneDriveの原本は残ります。"))),
             Topic(Tr("困ったとき"), "question",
                 (Tr("ファイルが更新されない"), Tr("OneDriveの同期を確認し、エクスプローラーで資料を開きます。読み取れないときは「時間割ファイル」で選び直してください。")),
                 (Tr("解析に失敗する"), Tr("「詳細を見る」でエラーと原本を確認し、「解析する」を押します。前回の正常な結果があれば保持します。")),

@@ -124,10 +124,12 @@ internal static partial class Program
         Invoke("settings-class");
         WaitElement("class-international");
         var homeroom = WaitElement("class-1_1"); Toggle(homeroom);
+        WaitElement("class-art-elective");
         var department = WaitElement("class-1_CN"); Toggle(department);
         Require(Checked(homeroom) && Checked(department), "Year one allows a homeroom and department together.");
         var upper = WaitElement("class-3_IT"); Toggle(upper);
         Require(Checked(upper) && !Checked(homeroom) && !Checked(department), "Selecting another class removes incompatible selections.");
+        Wait(() => !Visible("class-art-elective"), "The art elective is hidden outside the first year.");
         Invoke(ByName("保存"));
         Wait(() => SavedClass(preferences) == "3_IT", "class preference is persisted");
         OpenLessonWeek();

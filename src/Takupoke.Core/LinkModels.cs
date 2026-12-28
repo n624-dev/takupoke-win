@@ -93,6 +93,7 @@ public sealed record UserPreferences
     public string[] SelectedClasses { get; init; } = [];
     public string[] ChangeClasses { get; init; } = [];
     public bool International { get; init; }
+    public string ArtElective { get; init; } = "";
     public bool IncludesChanges { get; init; } = true;
     public ChangeRange ChangeRange { get; init; } = ChangeRange.Today;
     public string? DefaultSchoolYear { get; init; }

@@ -583,6 +583,23 @@ public sealed partial class MainWindow
             };
         var choices = Panel();
         choices.Children.Add(changes ? selectionCount : international);
+        var art = new ComboBox { Header = Tr("芸術の選択科目"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        if (!changes)
+        {
+            AutomationProperties.SetAutomationId(art, "class-art-elective");
+            art.ItemsSource = new[] { Tr("未選択"), Tr("音楽"), Tr("美術"), Tr("書道") };
+            art.SelectedIndex = Array.IndexOf(ArtElective.Choices.ToArray(), _model.Preferences.ArtElective) + 1;
+            var electiveSection = Panel(art, SettingsDescription(Tr("選ぶと、ほかの選択科目だけの授業・試験・返却・変更を表示しません。未選択ではすべて表示します。")));
+            void ShowArt() => electiveSection.Visibility = checks.Any(c => c.IsChecked == true && ArtElective.Applies((string)c.Tag))
+                ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var check in checks)
+            {
+                check.Checked += (_, _) => ShowArt();
+                check.Unchecked += (_, _) => ShowArt();
+            }
+            ShowArt();
+            choices.Children.Add(electiveSection);
+        }
         var reset = false;
         if (changes) choices.Children.Add(Button(Tr("時間割と同じクラスに戻す"), () =>
         {
@@ -628,8 +645,9 @@ public sealed partial class MainWindow
             if (reset && timetableClasses.SetEquals(values)) values = [];
             if (!changes && !ClassSelection.IsValid(values)) return;
             var showInternational = international.IsOn;
+            var elective = art.SelectedIndex > 0 ? ArtElective.Choices[art.SelectedIndex - 1] : "";
             await _model.SavePreferencesAsync(current => changes ? current with { ChangeClasses = values }
-                : current with { SelectedClasses = values, International = showInternational });
+                : current with { SelectedClasses = values, International = showInternational, ArtElective = elective });
         }
     }
 }

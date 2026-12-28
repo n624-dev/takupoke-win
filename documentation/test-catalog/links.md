@@ -1,7 +1,7 @@
 # リンク・検索・名称対応
 
 対応関係・宣言名・実行方法のSHA-256：
-`1554a87d2ec13d2eeaa8b26039d94f5a3230bc7ae27fc0608a61aa77ffb0d9da`
+`e30d8b26b480ab9145d5870aaa83fdf699cb32ae0b98182592fdfc6ae94e78b8`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -15,6 +15,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - [src/Takupoke.Core/DisplayText.cs](../../src/Takupoke.Core/DisplayText.cs)
 - [src/Takupoke.Core/LinkModels.cs](../../src/Takupoke.Core/LinkModels.cs)
 - [src/Takupoke.Core/LinkSearch.cs](../../src/Takupoke.Core/LinkSearch.cs)
+- [src/Takupoke.Core/SchoolNames.cs](../../src/Takupoke.Core/SchoolNames.cs)
 - [src/Takupoke.Core/MappingRules.cs](../../src/Takupoke.Core/MappingRules.cs)
 
 ## [tests/Takupoke.Core.Tests/LinkSearchTests.cs](../../tests/Takupoke.Core.Tests/LinkSearchTests.cs)
@@ -41,6 +42,13 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AmbiguousNormalizedAliasesAreNotGuessed`
 - `ScopedInternationalRuleWinsOverGenericAliasRegardlessOfOrder`
 - `ContextualTeacherAndConfirmedRoomSeparateInEitherOrder`
+
+## [tests/Takupoke.Core.Tests/SchoolNamesTests.cs](../../tests/Takupoke.Core.Tests/SchoolNamesTests.cs)
+
+- `OnlyTheMatchingYearGradeDepartmentAndSubjectsTeachersCanExpandNames`
+- `ChangeOnlyAbbreviationsUseConfirmedSuffixesAndKeepUnknownParentheses`
+- `ReturnNotesWinOnlyForReturnsAndConflictingRoomsStayUnchanged`
+- `FirstYearUsesAllDepartmentsAndThePrintedElectiveOrder`
 
 ## [tests/Takupoke.Core.Tests/LinkColorTests.cs](../../tests/Takupoke.Core.Tests/LinkColorTests.cs)
 

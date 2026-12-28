@@ -46,7 +46,7 @@ public static partial class PdfScheduleParser
             lessons.OrderBy(l => l.Date, StringComparer.Ordinal).ThenBy(l => l.ClassName, StringComparer.Ordinal).ThenBy(l => l.Period).ThenBy(l => l.Page)
                 .Select(ClassAssignment.Assign).ToArray(), dedicatedTimeDate, scopes, expectedTimes.Consecutive);
         if (!analysis.ValidScopes()) throw new PdfParseException("P16");
-        return analysis;
+        return analysis with { Legend = ReadLegend(pages, token) };
     }
     internal static double[] CheckExamRows(PdfPageLayout page, PdfGrid grid, IReadOnlyList<PdfGlyph> periods, IReadOnlyList<PdfBox> rows, int number)
     {

@@ -66,6 +66,7 @@ public sealed class PreferencesStore(string root)
         if (preferences.MainColor == "default") saved.Remove("mainColor");
         if (preferences.Language == "system") saved.Remove("language");
         if (preferences.SyllabusDepartment.Length == 0) saved.Remove("syllabusDepartment");
+        if (preferences.ArtElective.Length == 0) saved.Remove("artElective");
         await DataCodec.AtomicWriteAsync(_file, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(saved, DataCodec.Options), token);
     }
 }

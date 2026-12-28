@@ -262,11 +262,6 @@ public sealed partial class MainWindow
                 var pending = engine.PendingTargets([cls], day);
                 if (blocks.Count == 0 && plan.EmptyLessonMessage(_model.Data.Changes is not null && _model.HasCurrentAnalysis(MaterialKind.Changes),
                     _model.SavedEventYears.Contains(day.SchoolYear()), missing.Count > 0, pending.Count > 0) is { } empty) group.Children.Add(SettingsDescription(empty));
-                if (_model.Mappings is null && _model.DamagedData.Contains(DataSet.Mapping))
-                {
-                    group.Children.Add(ScheduleWarning(Tr("名称データを読み込めません。資料に記載された名称で表示しています。")));
-                    group.Children.Add(OperationButton(Tr("再試行"), _model.RetryScheduleReadAsync, "home-reload-mapping-" + Uri.EscapeDataString(cls)));
-                }
                 foreach (var message in missing) group.Children.Add(ScheduleWarning(message));
                 if (pending.Count > 0) group.Children.Add(PendingWarning(pending, "home-change-pending-targets"));
                 if (missing.Count > 0) group.Children.Add(IconButton(Tr("時間割ファイルを確認"), "document", () => OpenPage("materials")));

@@ -12,7 +12,7 @@ public sealed partial class AppViewModel
 {
     public static IReadOnlyList<(PublicService Service, string Title, (string Id, string Title)[] Features)> StatusServices =>
     [
-        (PublicService.Api, Tr("たくポケAPI"), [("events", Tr("行事配信")), ("links", Tr("リンク集")), ("mappings", Tr("名称データ")), ("timetable-times", Tr("授業時刻"))]),
+        (PublicService.Api, Tr("たくポケAPI"), [("events", Tr("行事配信")), ("links", Tr("リンク集")), ("timetable-times", Tr("授業時刻"))]),
         (PublicService.Authentication, Tr("たくにん"), [("database", Tr("認証データベース")), ("oidc", Tr("認証設定と署名"))])
     ];
     private static readonly TimeSpan MonitoringLifetime = TimeSpan.FromMinutes(3);
@@ -197,8 +197,8 @@ public sealed partial class AppViewModel
     // MARK: Distributed data and files
 
     private static readonly DataSet[] DistributedKinds = [DataSet.Links, DataSet.Campus, DataSet.Syllabus, DataSet.Times];
-    public static string DataSetTitle(DataSet kind) => kind switch { DataSet.Links => Tr("リンク一覧"), DataSet.Campus => Tr("学内限定のリンク"), DataSet.Mapping => Tr("名称データ"), DataSet.Syllabus => Tr("シラバス"), _ => Tr("授業時刻") };
-    public bool HasData(DataSet kind) => kind switch { DataSet.Links => LinksRecord is not null, DataSet.Campus => CampusRecord is not null, DataSet.Mapping => MappingRecord is not null,
+    public static string DataSetTitle(DataSet kind) => kind switch { DataSet.Links => Tr("リンク一覧"), DataSet.Campus => Tr("学内限定のリンク"), DataSet.Syllabus => Tr("シラバス"), _ => Tr("授業時刻") };
+    public bool HasData(DataSet kind) => kind switch { DataSet.Links => LinksRecord is not null, DataSet.Campus => CampusRecord is not null,
         DataSet.Syllabus => SyllabusRecord is not null, _ => TimesRecord is not null };
     public bool HasUpdate(DataSet kind) => SharedState(kind) == DataUpdateState.UpdateAvailable;
     public bool SharedCheckFailed => DistributedKinds.Any(SharedFailed);

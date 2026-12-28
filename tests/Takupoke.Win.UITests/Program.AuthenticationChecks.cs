@@ -75,8 +75,12 @@ internal static partial class Program
             Invoke("links-retry");
             Wait(() => Find("links-retry") is null && Find("link-fake-study") is not null && !File.Exists(privateRequests), "Retry downloads links without authentication.");
             Navigate("settings"); Invoke("settings-account"); WaitElement("page-account");
-            Wait(FooterHidden, "The expired error does not reopen the footer on the account page");
-            Require(Find("account-update-error")?.Current.Name == failure, "The account failure remains available after the transient footer disappears.");
+            // Opening the page can trigger a second render for the feed check. Its heading is created
+            // before the error panel, and the footer is already hidden during the transition.
+            Wait(() => FooterHidden() && Find("update-account")?.Current.IsEnabled == true
+                && Find("account-update-error")?.Current.Name == failure,
+                "The expired error does not reopen the footer on the account page");
+            Require(FooterHidden() && Find("account-update-error")?.Current.Name == failure, "The account failure remains available after the transient footer disappears.");
             Wait(() => Find("shared-details-Links")?.Current.IsEnabled == true, "The account screen stays usable after the footer disappears.");
             WriteProbe(mode, "hold"); File.Delete(state);
             Invoke("update-account");

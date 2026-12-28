@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -87,15 +86,6 @@ internal sealed class OfflineTestNetwork : HttpMessageHandler
         {
             var data = new SyllabusData(2, 39, [new("37", 2032, [new("fake-1", "subject_code", "架空科目A", "専門", "必修", [3], ["1Q"], 2030, ["Fictional Instructor A"])])]);
             var response = Response(DataCodec.Encode(data), "application/json"); response.Headers.Add("X-Syllabus-Revision", Revision); return response;
-        }
-        if (uri.AbsolutePath == "/mappings/current")
-        {
-            var bytes = DataCodec.Encode(new { subjects = Array.Empty<object>(), teachers = Array.Empty<object>(), rooms = Array.Empty<object>() });
-            var manifest = DataCodec.Encode(new { schemaVersion = 1, version = "fake-v1", publishedAt = "2032-04-01T00:00:00Z", mappings = new { sha256 = NotificationDiff.Digest(bytes), bytes = bytes.Length } });
-            using var output = new MemoryStream();
-            using (var zip = new ZipArchive(output, ZipArchiveMode.Create, true))
-            { using (var entry = zip.CreateEntry("mappings.json").Open()) entry.Write(bytes); using (var entry = zip.CreateEntry("manifest.json").Open()) entry.Write(manifest); }
-            var response = Response(output.ToArray(), "application/zip"); response.Headers.Add("X-Mapping-Version", "fake-v1"); response.Headers.Add("X-Mapping-Revision", Revision); return response;
         }
         throw new InvalidOperationException("Unexpected offline request.");
     }

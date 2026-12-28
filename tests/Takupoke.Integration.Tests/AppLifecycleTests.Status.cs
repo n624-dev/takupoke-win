@@ -53,7 +53,7 @@ public sealed partial class AppLifecycleTests
             {
                 case "status.n624.jp/index.json": return MonitoringFails ? new(HttpStatusCode.ServiceUnavailable) : Json(Monitoring());
                 case "takupoke-api.n624.jp/status":
-                    return StatusFails ? new(HttpStatusCode.ServiceUnavailable) : Json(Functional("takupoke-api", ["events", "links", "mappings", "timetable-times"], true));
+                    return StatusFails ? new(HttpStatusCode.ServiceUnavailable) : Json(Functional("takupoke-api", ["events", "links", "timetable-times"], true));
                 case "takuma-gakunin.n624.jp/status": return StatusFails ? new(HttpStatusCode.ServiceUnavailable) : Json(Functional("takunin", ["database", "oidc"], false));
             }
             Assert.Equal("example.invalid", uri.Host);
@@ -136,7 +136,7 @@ public sealed partial class AppLifecycleTests
         Assert.Equal(StatusTone.Good, f.Model.StatusResult!.Tone); Assert.Empty(f.Model.StatusResult.Details);
         Assert.Equal(0, f.Server.Authorized); Assert.DoesNotContain(f.Server.Requests, path => path.Contains("/events"));
         Assert.NotNull(f.Model.LinksRecord); Assert.NotNull(f.Model.CampusRecord); Assert.NotNull(f.Model.SyllabusRecord);
-        Assert.Null(f.Model.TimesRecord); Assert.Null(f.Model.MappingRecord); Assert.Empty(f.Model.EventRecords);
+        Assert.Null(f.Model.TimesRecord); Assert.Empty(f.Model.Mappings!.Subjects); Assert.Empty(f.Model.EventRecords);
     }
 
     [Fact]

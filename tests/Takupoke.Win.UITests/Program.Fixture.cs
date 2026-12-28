@@ -101,7 +101,6 @@ internal static partial class Program
             "\"fake-public\"", now, new string('A', 43)));
         // Each installer run starts with old fictional revisions, while
         // personal preferences are deliberately left intact for reinstallation.
-        await store.WriteAsync(lease, "api.mapping", new SavedMapping(new string('A', 43), "fake-old", 1, "\"fake-old-mapping\"", new string('a', 64), "2032-04-01T00:00:00Z", now, new([], [], [])));
         await store.WriteAsync(lease, "api.times", new SavedTimes(new string('A', 43), now, new(1, [])));
     }
 }

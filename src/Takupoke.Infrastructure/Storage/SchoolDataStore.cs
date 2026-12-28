@@ -308,6 +308,12 @@ public sealed class SchoolDataStore(string root, IKeyProtector protector, TimePr
         { throw new InvalidPayloadException(error); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }, token);
+    internal Task RemoveObsoleteNamesAsync(SchoolLease lease, CancellationToken token) => WithConnectionAsync(lease, async connection =>
+    {
+        await ExecuteAsync(connection, "DELETE FROM entry WHERE key='api.mapping' OR key LIKE 'damaged.api.mapping.%'", token);
+        return true;
+    }, token);
+
     internal Task RemoveOldSyllabusAsync(SchoolLease lease, CancellationToken token) => WithConnectionAsync(lease, async connection =>
     {
         const string key = "api.syllabus";

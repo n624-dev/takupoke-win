@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Text;
 using Takupoke.Core;
@@ -310,57 +309,20 @@ public sealed class ApiClientTests
         using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new MemoryStream(new byte[1025])) };
         await Assert.ThrowsAsync<ApiException>(() => ApiClient.ReadBoundedAsync(response, 1024, CancellationToken.None));
     }
-    [Theory]
-    [InlineData("digest")]
-    [InlineData("extraFile")]
-    [InlineData("extraProperty")]
-    [InlineData("falseInternational")]
-    [InlineData("duplicateContext")]
-    public void MappingRejectsUnverifiedOrAmbiguousPackages(string mutation)
-    {
-        Assert.ThrowsAny<Exception>(() => ApiPayloads.Mapping(MappingZip(mutation), "fake-v1", Revision, "\"fake-archive\"", DateTimeOffset.UtcNow));
-    }
-    [Fact]
-    public void MappingAcceptsVerifiedV2ContextWithoutExposingSourceCsv()
-    {
-        var saved = ApiPayloads.Mapping(MappingZip(), "fake-v1", Revision, "\"fake-archive\"", DateTimeOffset.UtcNow);
-        Assert.Equal(2, saved.SchemaVersion);
-        Assert.Equal("架空教員A", Assert.Single(saved.Rules.TeacherContexts!).FullName);
-    }
     [Fact]
     public void ApiTimesRejectUnknownFieldsRatherThanIgnoringThem()
     {
         Assert.Throws<ApiException>(() => ApiPayloads.Times("{\"schemaVersion\":1,\"days\":[],\"extra\":true}"u8.ToArray()));
         Assert.Empty(ApiPayloads.Times("{\"schemaVersion\":1,\"days\":[]}"u8.ToArray()).Days);
     }
-    internal static byte[] MappingZip(string? mutation = null, string? rulesJson = null)
-    {
-        const string context = "{\"alias\":\"教A\",\"fullName\":\"架空教員A\",\"subject\":\"架空正式科目A\",\"className\":\"1_CN\",\"schoolYear\":2032}";
-        var json = "{\"subjects\":[{\"alias\":\"科A\",\"fullName\":\"架空正式科目A\"}],\"teachers\":[],\"rooms\":[],\"teacherContexts\":[" + context + "]}";
-        if (mutation == "extraProperty") json = json.Replace("\"alias\":\"科A\"", "\"alias\":\"科A\",\"source\":\"fake\"");
-        if (mutation == "falseInternational") json = json.Replace("\"alias\":\"科A\"", "\"alias\":\"科A\",\"internationalStudent\":false");
-        if (mutation == "duplicateContext") json = json.Replace(context, context + "," + context);
-        var bytes = Encoding.UTF8.GetBytes(rulesJson ?? json);
-        var manifest = DataCodec.Encode(new { schemaVersion = 2, version = "fake-v1", publishedAt = "2032-01-02T03:04:05Z", mappings = new { bytes = bytes.Length, sha256 = mutation == "digest" ? new string('0', 64) : NotificationDiff.Digest(bytes) } });
-        using var output = new MemoryStream();
-        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true))
-        {
-            using (var entry = archive.CreateEntry("manifest.json").Open()) entry.Write(manifest);
-            using (var entry = archive.CreateEntry("mappings.json").Open()) entry.Write(bytes);
-            if (mutation == "extraFile") { using var entry = archive.CreateEntry("fake.csv").Open(); entry.Write("fake"u8); }
-        }
-        return output.ToArray();
-    }
-
     [Fact]
-    public void VerifiedPackagePreservesScopedInternationalRuleBesideGenericAlias()
+    public void ScopedInternationalRuleSurvivesGenericAliasInEitherOrder()
     {
-        const string generic = "{\"alias\":\"架空科目A\",\"fullName\":\"架空正式科目A\"}";
-        const string scoped = "{\"alias\":\"留 架空科目A\",\"fullName\":\"架空正式科目A\",\"classes\":[\"1_CN\"],\"internationalStudent\":true}";
-        foreach (var subjects in new[] { generic + "," + scoped, scoped + "," + generic })
+        var generic = new MappingRule("架空科目A", "架空正式科目A");
+        var scoped = new MappingRule("留 架空科目A", "架空正式科目A", ["1_CN"], true);
+        foreach (var subjects in new[] { new[] { generic, scoped }, new[] { scoped, generic } })
         {
-            var json = "{\"subjects\":[" + subjects + "],\"teachers\":[],\"rooms\":[],\"teacherContexts\":[]}";
-            var rules = ApiPayloads.Mapping(MappingZip(rulesJson: json), "fake-v1", Revision, "\"fake-archive\"", DateTimeOffset.UtcNow).Rules;
+            var rules = new MappingRules(subjects, [], []);
             Assert.True(rules.IsInternational("架空科目A", "1_CN")); Assert.False(rules.IsInternational("架空科目A", "2_CN"));
             var day = new DateOnly(2032, 4, 5);
             foreach (var cls in new[] { "1_CN", "2_CN" })

@@ -136,7 +136,7 @@ public sealed partial class MainWindow
     }
     private Task NormalAnalysisDetail(NormalLesson lesson)
     {
-        var names = _model.Mappings?.Apply(lesson.Names, lesson.ClassName) ?? lesson.Names;
+        var names = _model.Presentation.Weekly(lesson);
         var printed = Identified(new Expander
         {
             HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("PDFの記載名"),

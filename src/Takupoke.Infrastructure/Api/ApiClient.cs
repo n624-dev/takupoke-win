@@ -12,7 +12,7 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
     public static HttpClient CreateHttpClient() => new(new SocketsHttpHandler
     { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.None, ConnectTimeout = TimeSpan.FromSeconds(15) })
     { Timeout = TimeSpan.FromSeconds(90) };
-    public static string RevisionPath(DataSet kind) => kind switch { DataSet.Links => "v2/links/public/revision", DataSet.Campus => "v2/links/campus/revision", DataSet.Mapping => "mapping-revision",
+    public static string RevisionPath(DataSet kind) => kind switch { DataSet.Links => "v2/links/public/revision", DataSet.Campus => "v2/links/campus/revision",
         DataSet.Syllabus => "v2/syllabus/revision", _ => "timetable-times-revision" };
     private static string Header(HttpResponseMessage response, string name)
     {
@@ -107,9 +107,15 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
         if (payload.Access != access) throw new ApiException(ApiFailure.InvalidResponse);
         return new SavedLinks(payload, ValidETag(response), _clock.GetUtcNow(), revision);
     }, token);
-    public Task<SavedTimes> DownloadTimesAsync(string accessToken, string expectedRevision, CancellationToken token = default) => Download(
-        "timetable-times", "application/json", "X-Timetable-Times-Revision", accessToken, expectedRevision, 128 * 1024,
-        (bytes, response) => new SavedTimes(expectedRevision, _clock.GetUtcNow(), ApiPayloads.Times(bytes)), token);
+    public Task<SavedTimes> DownloadTimesAsync(string accessToken, string expectedRevision, CancellationToken token = default) => Guard(async requestToken =>
+    {
+        if (!ApiPayloads.ValidRevision(expectedRevision)) throw new ApiException(ApiFailure.InvalidResponse);
+        using var request = Request("timetable-times", accessToken, "application/json");
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken);
+        Success(response, "application/json");
+        if (Header(response, "X-Timetable-Times-Revision") != expectedRevision) throw new ApiException(ApiFailure.Changed);
+        return new SavedTimes(expectedRevision, _clock.GetUtcNow(), ApiPayloads.Times(await ReadBoundedAsync(response, 128 * 1024, requestToken)));
+    }, token);
     public Task<SavedSyllabus> DownloadSyllabusAsync(CancellationToken token = default) => Guard(async requestToken =>
     {
         using var request = Request("v2/syllabus", accept: "application/json");
@@ -120,21 +126,8 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
         if (!ApiPayloads.ValidRevision(revision)) throw new ApiException(ApiFailure.InvalidResponse);
         return new SavedSyllabus(revision, _clock.GetUtcNow(), ApiPayloads.Syllabus(await ReadBoundedAsync(response, SyllabusData.MaximumBytes, requestToken)));
     }, token);
-    public Task<SavedMapping> DownloadMappingAsync(string accessToken, string expectedRevision, CancellationToken token = default) => Download(
-        "mappings/current", "application/zip", "X-Mapping-Revision", accessToken, expectedRevision, 8 * 1024 * 1024,
-        (bytes, response) => ApiPayloads.Mapping(bytes, Header(response, "X-Mapping-Version"), expectedRevision, ValidETag(response), _clock.GetUtcNow(), token), token);
     private static string ValidETag(HttpResponseMessage response)
     { var tag = Header(response, "ETag"); return ApiPayloads.ValidETag(tag) ? tag : throw new ApiException(ApiFailure.InvalidResponse); }
-    private Task<T> Download<T>(string path, string type, string revisionHeader, string accessToken, string expected,
-        int maximum, Func<byte[], HttpResponseMessage, T> decode, CancellationToken token) => Guard(async requestToken =>
-    {
-        if (!ApiPayloads.ValidRevision(expected)) throw new ApiException(ApiFailure.InvalidResponse);
-        using var request = Request(path, accessToken, type);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken);
-        Success(response, type);
-        if (Header(response, revisionHeader) != expected) throw new ApiException(ApiFailure.Changed);
-        return decode(await ReadBoundedAsync(response, maximum, requestToken), response);
-    }, token);
     public Task<SavedEvents> DownloadEventsAsync(int schoolYear, SavedEvents? saved, CancellationToken token = default) => Guard(async requestToken =>
     {
         if (schoolYear is < 1900 or > 9998) throw new ApiException(ApiFailure.InvalidResponse);

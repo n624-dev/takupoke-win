@@ -271,6 +271,21 @@ public sealed partial class AppLifecycleTests
     }
 
     [Fact]
+    public async Task ArtChangesDiscardOnlyTheAffectedTimetableProjection()
+    {
+        await using var fixture = new Fixture(); await fixture.Preferences();
+        var model = fixture.Create(); await model.InitializeAsync();
+        await model.SavePreferencesAsync(p => p with { SelectedClasses = ["1_CN"], ArtElective = "音楽" });
+        var music = model.HomeEngine;
+        await model.SavePreferencesAsync(p => p with { ArtElective = "書道" });
+        Assert.NotSame(music, model.HomeEngine);
+        await model.SavePreferencesAsync(p => p with { SelectedClasses = ["AI_1"] });
+        var advanced = model.HomeEngine;
+        await model.SavePreferencesAsync(p => p with { ArtElective = "美術" });
+        Assert.Same(advanced, model.HomeEngine);
+    }
+
+    [Fact]
     public async Task LinkNavigationCoalescesAndCachedChecksAvoidBusyAndRedrawWithoutHidingErrorsOrRetention()
     {
         await using var fixture = new Fixture(); await fixture.Preferences();

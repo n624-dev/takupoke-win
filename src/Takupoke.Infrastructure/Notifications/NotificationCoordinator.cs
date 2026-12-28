@@ -28,6 +28,8 @@ public sealed class NotificationCoordinator(SchoolDataStore store, INotification
         NotificationSourceState State(string kind) => availability?.GetValueOrDefault(kind) ?? (kind == "changes"
             ? data.Changes is null ? NotificationSourceState.Unavailable : NotificationSourceState.Available
             : acceptedDigests.ContainsKey(kind == "exam" ? MaterialKind.Exam : MaterialKind.ExamReturn) ? NotificationSourceState.Available : NotificationSourceState.Unavailable);
+        var visibility = new LessonVisibility(preferences);
+        mappingRevision += visibility.ArtRevision;
         var selection = ScheduleNotice.SelectionRevision(preferences.SelectedClasses, preferences.International, mappingRevision);
         ScheduleNotice Notice(string kind, PendingNotice pending) => ScheduleNotice.Create(kind,
             acceptedDigests.GetValueOrDefault(kind == "changes" ? MaterialKind.Changes : kind == "exam" ? MaterialKind.Exam : MaterialKind.ExamReturn), selection,
@@ -51,11 +53,11 @@ public sealed class NotificationCoordinator(SchoolDataStore store, INotification
             var allowed = registered && await sink.IsAllowedAsync(token);
             var notifyChanges = allowed && preferences.NotifyChanges;
             var notifySpecials = allowed && preferences.NotifySpecials;
-            var next = NotificationDiff.Reconcile(saved, !compareChanges || data.Changes is null ? null : NotificationDiff.Fingerprints(data.Changes, international), specialDigests,
+            var next = NotificationDiff.Reconcile(saved, !compareChanges || data.Changes is null ? null : NotificationDiff.Fingerprints(data.Changes, international, visibility), specialDigests,
                 today, preferences.SelectedClasses.ToHashSet(), notifyChanges, notifySpecials, availability,
                 data.PendingChanges is { Count: > 0 } unresolved ? new PendingChangeCoverage(unresolved) : null,
                 acceptedDigests.TryGetValue(MaterialKind.Changes, out var changeDigest) ? new(changeDigest, Parsing.XlsxChangeReader.Version) : null,
-                new(preferences.IncludesChanges, preferences.International, mappingRevision), data.PersonalChanges);
+                new(preferences.IncludesChanges, preferences.International, mappingRevision, visibility.ArtRevision), data.PersonalChanges);
             if (!registered)
             {
                 // Reconcile drops unsendable notices. Keep the original tags for enabled kinds.

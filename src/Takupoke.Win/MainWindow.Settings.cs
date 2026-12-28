@@ -25,7 +25,7 @@ public sealed partial class MainWindow
         if (serviceWarning is not null) AutomationProperties.SetHelpText(status, serviceWarning);
         Add(SettingsGroup(status));
         var update = _model.HasUpdate(DataSet.Times);
-        var failed = _model.SharedCheckFailed || _model.SharedUpdateMessage is not null || _model.DamagedData.Any(kind => kind != DataSet.Mapping);
+        var failed = _model.SharedCheckFailed || _model.SharedUpdateMessage is not null || _model.DamagedData.Count > 0;
         Add(SettingsSectionTitle(Tr("データ")));
         Add(SettingsGroup(
             SettingsRow(Tr("時間割ファイル"), () => OpenPage("materials"), "settings-materials"),

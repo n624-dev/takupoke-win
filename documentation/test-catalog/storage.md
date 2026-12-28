@@ -1,7 +1,7 @@
 # 暗号化DB・原子保存・設定・年度期限
 
 対応関係・宣言名・実行方法のSHA-256：
-`01a7c84170bb053fc13eec63483624f7c0fcd51eaaa379cf29a726ed29581e28`
+`252180685fcf8a178efed242123aced663d8c54f52cf009bfbd79bb508b08697`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -82,6 +82,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `RetentionPauseRechecksWithoutActivationAndRespectsUserStop`
 - `HomeBoundaryNotificationsDoNotReplaceTheTimetablePeriodicClock`
 - `ProjectionOwnersReuseAcceptedInputsAndDiscardPrivateReferencesOnLock`
+- `ArtChangesDiscardOnlyTheAffectedTimetableProjection`
 - `LinkNavigationCoalescesAndCachedChecksAvoidBusyAndRedrawWithoutHidingErrorsOrRetention`
 - `InstalledLinkRevisionChangeInvalidatesNavigationCache`
 - `EventMetadataDoesNotOwnBusyAndConcurrentCallersShareOneActualRequest`

@@ -12,7 +12,7 @@ public sealed partial class AppViewModel
     public string? NoticeMessage { get => Shown(field); private set; }
     public event Action? NotificationActivated;
 
-    private string MappingRevision => MappingRecord?.ArchiveSha256 ?? "no-mapping";
+    private string MappingRevision { get; set; } = "no-mapping";
     private void ForgetNotice() { _requestedNotice = null; NoticeDay = null; NoticeMessage = null; }
     public void OpenTodayWeek() { ForgetNotice(); NavigationAnchor = Today; WeekStart = Today.Monday(); }
     /// <summary>A move by the user, which also ends a notice still waiting for its data.</summary>
@@ -37,7 +37,7 @@ public sealed partial class AppViewModel
             ? Preferences.IncludesChanges ? Engine.Changes(classes, ChangeRange.Today, Today, Today.Monday())
                 .Where(change => change.RetainedFrom is null && change.DetailPeriods is not null).Select(change => change.ChangeDate) : []
             : Engine.VisibleSpecialDates(kind, Preferences.SelectedClasses);
-        var target = notice.Target(Today, document, ScheduleNotice.SelectionRevision(classes, Preferences.International, MappingRevision),
+        var target = notice.Target(Today, document, ScheduleNotice.SelectionRevision(classes, Preferences.International, MappingRevision + new LessonVisibility(Preferences).ArtRevision),
             Preferences.IncludesChanges && classes.Count > 0, upcoming.Select(date => SchoolDate.TryParse(date, out var day) ? day : (DateOnly?)null).OfType<DateOnly>());
         NavigationAnchor = Today; WeekStart = Today.Monday();
         var bounds = Engine.ReachableWeeks(Today, Preferences.SelectedClasses);

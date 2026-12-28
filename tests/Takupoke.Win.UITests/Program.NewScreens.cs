@@ -409,7 +409,7 @@ internal static partial class Program
     private static void CheckStatusDetails()
     {
         OpenSetting("status"); Capture("New-status");
-        foreach (var id in new[] { "links", "mappings", "times", "syllabus" })
+        foreach (var id in new[] { "links", "times", "syllabus" })
         {
             Invoke("status-" + id); WaitElement("shared-detail-status");
             Capture("New-status-" + id); Confirm();

@@ -143,15 +143,24 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private ScheduleData? _projectionData;
     private MappingRules? _projectionMappings;
     private SchedulePresentation? _presentation;
+    private UserPreferences? _projectionPreferences;
+    private LessonVisibility? _visibility;
     private readonly Dictionary<(bool Changes, bool International), TimetableEngine> _engines = [];
     public SchedulePresentation Presentation
     {
         get
         {
+            if (!ReferenceEquals(_projectionPreferences, Preferences))
+            {
+                _projectionPreferences = Preferences;
+                var visibility = new LessonVisibility(Preferences);
+                if (_visibility?.ArtRevision != visibility.ArtRevision) _presentation = null;
+                _visibility = visibility;
+            }
             if (_presentation is null || !ReferenceEquals(_projectionData, Data) || !ReferenceEquals(_projectionMappings, Mappings))
             {
                 _projectionData = Data; _projectionMappings = Mappings;
-                _presentation = new(Data, Mappings); _engines.Clear();
+                _presentation = new(Data, Mappings, _visibility); _engines.Clear();
             }
             return _presentation;
         }
@@ -257,9 +266,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         }
         PrivateEpoch++;
         _lastFileRuns.Clear();
-        _homeClock.Clear(); _projectionData = null; _projectionMappings = null; _presentation = null; _engines.Clear();
+        _homeClock.Clear(); _visibility = null; _projectionPreferences = null; _projectionData = null; _projectionMappings = null; _presentation = null; _engines.Clear();
         Data = Data with { Timetable = null, Changes = null, PendingChanges = null, PersonalChanges = null, Specials = null, Times = null };
-        LinksRecord = CampusRecord = null; MappingRecord = null; TimesRecord = null; SyllabusRecord = null; DamagedData = new HashSet<DataSet>(); Links = null; Mappings = null; Materials = new Dictionary<MaterialKind, MaterialSnapshot>(); _revisionChecks = RevisionCheckResult.Empty;
+        LinksRecord = CampusRecord = null; MappingRevision = "no-mapping"; _namesRevision = ""; TimesRecord = null; SyllabusRecord = null; DamagedData = new HashSet<DataSet>(); Links = null; Mappings = null; Materials = new Dictionary<MaterialKind, MaterialSnapshot>(); _revisionChecks = RevisionCheckResult.Empty;
         _revisionTimes = []; SharedUpdateResults = []; SharedUpdateMessage = null; _adopted.Clear(); DismissStatus();
         _displayPeriod = null; NoticeDay = null; NoticeMessage = null; _watcher.Replace([], background: true);
         ClearPrivateCountdown(); ClearPdfRecovery();
@@ -539,13 +548,13 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         if (!OfflineTest && !_protocolRegistered)
         { SharedUpdateMessage = PlatformMessage; Status = PlatformMessage!; return; }
         IReadOnlyList<UpdateResult> results;
-        try { results = await _shared.UpdateAsync(_authentication.AuthenticateAsync, token, [DataSet.Times]); }
+        try { results = await _shared.UpdateAsync(_authentication.AuthenticateAsync, token); }
         catch (ApiException error) { SharedUpdateMessage = error.Message; throw; }
         catch (OperationCanceledException) { SharedUpdateMessage = Key("取得を中止しました。"); throw; }
         finally { if (!Locked) await ReloadAsync(CancellationToken.None); }
         SharedUpdateResults = results;
         OperationStatus = Tr("取得結果を確認しています。");
-        ApplyRevisionCheck(await _shared.RefreshAsync([DataSet.Times], true, token), clearPreviousUpdateFailures: false);
+        ApplyRevisionCheck(await _shared.RefreshAsync([DataSet.Times], true, token), afterDownload: true);
         _adopted.UnionWith(results.Where(result => result.Updated).Select(result => result.Kind));
         Status = string.Join(" / ", results.Select(r => Trf($"{DataSetTitle(r.Kind)}：{(r.Updated ? Tr("更新しました") : r.Failure is { } failure ? Tr(new ApiException(failure).Message) : Tr("保持しています"))}")));
     }
@@ -563,18 +572,18 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     }
     public IReadOnlyList<UpdateResult> SharedUpdateResults { get; private set; } = [];
     public string? SharedUpdateMessage { get => Shown(field); private set; }
-    private void ApplyRevisionCheck(RevisionCheckResult check, bool clearPreviousUpdateFailures = true)
+    private void ApplyRevisionCheck(RevisionCheckResult check, bool afterDownload = false)
     {
         _revisionChecks = _revisionChecks.Merge(check);
-        if (!clearPreviousUpdateFailures)
+        if (afterDownload)
         {
             foreach (var kind in check.Revisions.Keys) _revisionTimes[kind] = _clock.GetUtcNow();
             return;
         }
         _adopted.ExceptWith(check.Revisions.Keys);
         _adopted.UnionWith(check.Revisions.Where(pair => pair.Value.Downloaded).Select(pair => pair.Key));
+        // A public check cannot clear an authentication error. Only the next download resets that message.
         SharedUpdateResults = SharedUpdateResults.Where(result => result.Failure is null || !check.Revisions.ContainsKey(result.Kind)).ToArray();
-        if (check.Revisions.ContainsKey(DataSet.Times)) SharedUpdateMessage = null;
     }
     private Task? _linksRevisionTask;
     private bool _checkingSyllabusWithLinks;
@@ -717,7 +726,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     }
     public SavedLinks? CampusRecord { get; private set; }
     public SavedLinks? LinksRecord { get; private set; }
-    public SavedMapping? MappingRecord { get; private set; }
+    private string _namesRevision = "";
     public SavedTimes? TimesRecord { get; private set; }
     public SavedSyllabus? SyllabusRecord { get; private set; }
     private readonly SortedSet<int> _eventReadFailures = [];
@@ -752,14 +761,14 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         RetentionRecoveryNeeded = false;
         var snapshots = new Dictionary<MaterialKind, MaterialSnapshot>();
         foreach (var kind in Enum.GetValues<MaterialKind>()) snapshots[kind] = await LoadMaterialAsync(lease, kind, token);
-        var mappingRecord = await _shared.LoadMappingAsync(lease, token); var mappings = mappingRecord?.Rules;
+        await _shared.RemoveObsoleteNamesAsync(lease, token);
         var linksRecord = await _shared.LoadLinksAsync(lease, DataSet.Links, token);
         var campusRecord = await _shared.LoadLinksAsync(lease, DataSet.Campus, token);
         var links = LinksPayload.Merge(linksRecord?.Payload, campusRecord?.Payload);
         var timesRecord = await _shared.LoadTimesAsync(lease, token); var times = timesRecord?.Data;
         var syllabusRecord = await _shared.LoadSyllabusAsync(lease, token);
         var damaged = new HashSet<DataSet>();
-        foreach (var (kind, missing) in new[] { (DataSet.Links, linksRecord is null), (DataSet.Campus, campusRecord is null), (DataSet.Mapping, mappingRecord is null), (DataSet.Times, timesRecord is null), (DataSet.Syllabus, syllabusRecord is null) })
+        foreach (var (kind, missing) in new[] { (DataSet.Links, linksRecord is null), (DataSet.Campus, campusRecord is null), (DataSet.Times, timesRecord is null), (DataSet.Syllabus, syllabusRecord is null) })
             if (missing && await _shared.IsDamagedAsync(kind, lease, token)) damaged.Add(kind);
         var revisionChecks = await _shared.LoadChecksAsync(lease, token);
         var (eventRecords, events) = await LoadPublicEventsAsync(token);
@@ -770,13 +779,24 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         token.ThrowIfCancellationRequested();
         if (await _school.BeginAsync(token) != lease) throw new OperationCanceledException();
         var timetable = snapshots[MaterialKind.Timetable].Analysis?.Timetable;
-        if (timetable is not null && mappings is not null) timetable = timetable with { Lessons = timetable.Lessons.Select(l => l with { Names = mappings.Apply(l.Names, l.ClassName) }).ToArray() };
-        MappingRecord = mappingRecord; LinksRecord = linksRecord; CampusRecord = campusRecord; TimesRecord = timesRecord; SyllabusRecord = syllabusRecord; DamagedData = damaged;
-        RestoreRevisionChecks(revisionChecks);
-        Materials = snapshots; Mappings = mappings; Links = links; SavedEventYears = eventRecords.Keys.Order().ToArray(); EventRecords = eventRecords; PruneEventSourceChecks();
-        Data = new(timetable, snapshots[MaterialKind.Changes].Analysis?.ScheduleChanges,
+        var data = new ScheduleData(timetable, snapshots[MaterialKind.Changes].Analysis?.ScheduleChanges,
             new[] { snapshots[MaterialKind.Exam].Analysis?.Special, snapshots[MaterialKind.ExamReturn].Analysis?.Special }.OfType<SpecialAnalysis>().ToArray(), events, times,
             snapshots[MaterialKind.Changes].Analysis?.UnresolvedChanges, snapshots[MaterialKind.Changes].Analysis?.PersonalNotice);
+        var fallbackYear = Today.SchoolYear();
+        var names = await Task.Run(() =>
+        {
+            MappingRules rules;
+            try { rules = SchoolNames.Build(data, syllabusRecord?.Data, fallbackYear, token); }
+            catch (InvalidDataException) { return (Rules: (MappingRules?)null, Revision: "", Visibility: "no-mapping"); }
+            return (Rules: (MappingRules?)rules, Revision: NotificationDiff.Digest(DataCodec.Encode(rules)),
+                Visibility: NotificationDiff.Digest(DataCodec.Encode(rules.Subjects.Where(r => r.InternationalStudent == true).ToArray())));
+        }, token);
+        if (await _school.BeginAsync(token) != lease) throw new OperationCanceledException();
+        Mappings = names.Rules; MappingRevision = names.Visibility; _namesRevision = names.Revision;
+        LinksRecord = linksRecord; CampusRecord = campusRecord; TimesRecord = timesRecord; SyllabusRecord = syllabusRecord; DamagedData = damaged;
+        RestoreRevisionChecks(revisionChecks);
+        Materials = snapshots; Links = links; SavedEventYears = eventRecords.Keys.Order().ToArray(); EventRecords = eventRecords; PruneEventSourceChecks();
+        Data = data;
         RetentionReadFailed = false;
         if (_lastLoadedPeriod is { } previousPeriod && previousPeriod != lease.Period) PeriodChangedNotice = true;
         _lastLoadedPeriod = _displayPeriod = lease.Period;

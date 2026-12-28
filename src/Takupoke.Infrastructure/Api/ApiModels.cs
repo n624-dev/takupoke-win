@@ -2,7 +2,7 @@ using Takupoke.Core;
 
 namespace Takupoke.Infrastructure.Api;
 
-public enum DataSet { Links, Mapping, Times, Syllabus, Campus }
+public enum DataSet { Links, Times = 2, Syllabus, Campus }
 public enum ApiFailure { Unavailable, InvalidResponse, Authentication, Changed, UnsupportedYear, Storage, AuthenticationTimeout, AuthenticationUnavailable, SignInCancelled, OutsideSchool }
 public sealed class ApiException(ApiFailure failure) : Exception(failure switch
 {
@@ -19,8 +19,6 @@ public sealed class ApiException(ApiFailure failure) : Exception(failure switch
 }) { public ApiFailure Failure { get; } = failure; }
 public sealed record RevisionResult(string Revision, bool Changed, bool Downloaded = false);
 public sealed record SavedLinks(LinksPayload Payload, string ApiETag, DateTimeOffset CheckedAt, string Revision = "");
-public sealed record SavedMapping(string Revision, string Version, int SchemaVersion, string ArchiveETag,
-    string ArchiveSha256, string PublishedAt, DateTimeOffset FetchedAt, MappingRules Rules);
 public sealed record SavedTimes(string Revision, DateTimeOffset FetchedAt, ScheduleTimes Data);
 public sealed record SavedSyllabus(string Revision, DateTimeOffset FetchedAt, SyllabusData Data);
 public sealed record EventRow(string StartDate, string EndDate, string Title, string Tag)
