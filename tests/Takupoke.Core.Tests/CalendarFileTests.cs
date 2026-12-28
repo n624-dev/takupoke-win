@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Takupoke.Core;
@@ -311,16 +312,22 @@ public sealed class CalendarFileTests
     [Theory]
     [InlineData("https://feed.example.invalid/key-a/?one=key-b&two=key-c")]
     [InlineData("https://feed.example.invalid/key-a/")]
-    public void SubscriptionIsHiddenBeforeTruncationWithoutChangingParameterizedUid(string address)
+    public void SubscriptionIsHiddenBeforeTruncationAndParameterizedUidHashSurvivesReload(string address)
     {
         var text = $"BEGIN:VCALENDAR\nNAME:({address})\nBEGIN:VEVENT\nUID;VALUE=TEXT:{address}\nDTSTART:20320401T090000\n"
             + $"SUMMARY:前 ({address}) 後\nLOCATION:{address}\nEND:VEVENT\nEND:VCALENDAR";
-        var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address);
+        byte[] saved = [];
+        var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address, keep: bytes => saved = bytes);
         Assert.Equal("(feed.example.invalid)", file.Name);
         var item = Assert.Single(Events(file).Events);
         Assert.Equal("前 (feed.example.invalid) 後", item.Title);
         Assert.Equal("feed.example.invalid", item.Location);
-        Assert.Contains("|" + address + "|", item.Id);
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(address)));
+        Assert.Contains("|sha256:" + hash + "|", item.Id);
+        Assert.DoesNotContain(address, item.Id);
+        Assert.DoesNotContain(address, Encoding.UTF8.GetString(saved));
+        var reloaded = CalendarFile.Parse(saved, address: address);
+        Assert.Equal(item.Id, Assert.Single(Events(reloaded).Events).Id);
     }
 
     [Theory]

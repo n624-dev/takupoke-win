@@ -1,7 +1,7 @@
 # 個人予定・カレンダーの読み取り・重ね表示
 
 対応関係・宣言名・実行方法のSHA-256：
-`c0e47157b6ea7298413332d4e204b741d5c170ee9a4d91ce0e10e7b0e05f9be5`
+`b41afd062e4096bfdbb3e0cf99a27a91f6a5065a9066e8076890aab7fd69f4e5`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -49,7 +49,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `LiveLimitAndListedSubsetIgnoreOrderAndCalendarBoundaries`
 - `ListingLimitIsStableForReversedEvents`
 - `TooManyOrEndlessEventsAreReportedAsIncomplete`
-- `SubscriptionIsHiddenBeforeTruncationWithoutChangingParameterizedUid`
+- `SubscriptionIsHiddenBeforeTruncationAndParameterizedUidHashSurvivesReload`
 - `JapaneseSubscriptionSpellingsAreHiddenThroughoutTheCalendar`
 - `ChildDocumentsShowOnlyTheRegisteredHost`
 - `ForwardingLinksShowTheirHostForAnyNestedRegisteredPath`

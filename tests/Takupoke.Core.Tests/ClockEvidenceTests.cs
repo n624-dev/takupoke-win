@@ -64,8 +64,8 @@ public sealed class ClockEvidenceTests
             var start = times?.Time(Day, first)?.Start ?? ScheduleTimes.Normal[first].Start;
             var end = times?.Time(Day, last)?.End ?? ScheduleTimes.Normal[last].End;
             Assert.True(engine.IsInProgress(Day, "1_CN", blocks[0], At(start)));
-            Assert.False(blocks.Any(b => engine.IsInProgress(Day, "1_CN", b, At(end))));
-            if (custom) Assert.False(blocks.Any(b => engine.IsInProgress(Day, "1_CN", b, At(ScheduleTimes.Normal[first].Start))));
+            Assert.DoesNotContain(blocks, b => engine.IsInProgress(Day, "1_CN", b, At(end)));
+            if (custom) Assert.DoesNotContain(blocks, b => engine.IsInProgress(Day, "1_CN", b, At(ScheduleTimes.Normal[first].Start)));
         }
     }
 }
