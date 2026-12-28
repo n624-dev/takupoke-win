@@ -8,7 +8,7 @@ func exportSyllabusCases() throws -> [String: Any] {
     func subject(_ code: String, _ name: String, _ grades: [Int] = [3], parameter: String = "subject_code", year: Int = 2030) -> Subject {
         .init(subjectCode: code, linkParameter: parameter, name: name, category: "専門", requirement: "必修", grades: grades, quarters: ["1Q", "3Q"], linkYear: year)
     }
-    let data = try SyllabusData(schemaVersion: 1, schoolId: 40, departments: [
+    let data = try SyllabusData(schemaVersion: 2, schoolId: 40, departments: [
         .init(departmentId: "37", openingYear: 2032, subjects: [
             subject("9001", "架空科目Ⅰ"), subject("9002", "架空演習", parameter: "subject_id", year: 2029), subject("9101", "架空体育", [2], year: 2031),
             subject("9102", "架空体育"), subject("9102", "架空体育", [4]), subject("9103", "架空実験（前半）", [3, 4]), subject("9104", "架空実験 （後半）", [4]), subject("9105", "架空論(A/B)", [3])]),
@@ -33,19 +33,19 @@ func exportSyllabusCases() throws -> [String: Any] {
     } } }
     let without = ["37", "", "999"].map { ["department": $0, "expected": json(SyllabusLookup.destination(subject: "架空科目Ⅰ", className: "3_IT", departmentID: $0, schoolYear: 2032, data: nil))] as [String: Any] }
 
-    let base: [String: Any] = ["subjectCode": "9001", "linkParameter": "subject_code", "name": "架空科目Ⅰ", "category": "専門", "requirement": "必修", "grades": [3], "quarters": ["1Q"], "linkYear": 2030]
+    let base: [String: Any] = ["subjectCode": "9001", "linkParameter": "subject_code", "name": "架空科目Ⅰ", "category": "専門", "requirement": "必修", "grades": [3], "quarters": ["1Q"], "linkYear": 2030, "teachers": [String]()]
     func file(_ edit: [String: Any?] = [:], department: [String: Any] = [:], root: [String: Any] = [:], copies: Int = 1) -> [String: Any] {
         var row = base; for (key, value) in edit { if let value { row[key] = value } else { row.removeValue(forKey: key) } }
         let group = (["departmentId": "37", "openingYear": 2032, "subjects": [row]] as [String: Any]).merging(department) { $1 }
-        return (["schemaVersion": 1, "schoolId": 39, "departments": Array(repeating: group, count: copies)] as [String: Any]).merging(root) { $1 }
+        return (["schemaVersion": 2, "schoolId": 39, "departments": Array(repeating: group, count: copies)] as [String: Any]).merging(root) { $1 }
     }
-    let files: [[String: Any]] = [file(), file(["teacher": "架空教員"]), file(["grades": [Int]()]), file(["grades": [6]]), file(["grades": [3, 2]]), file(["grades": [3, 3]]), file(["grades": [1, 5]]),
+    let files: [[String: Any]] = [file(), file(["teachers": nil]), file(["teachers": ["架空教員A", "架空教員B"]]), file(["teachers": ["架空教員A", "架空教員A"]]), file(["teacher": "架空教員"]), file(["grades": [Int]()]), file(["grades": [6]]), file(["grades": [3, 2]]), file(["grades": [3, 3]]), file(["grades": [1, 5]]),
         file(["quarters": [String]()]), file(["quarters": ["2Q", "1Q"]]), file(["quarters": ["5Q"]]), file(["quarters": nil]), file(["grades": nil]), file(["name": nil]), file(["linkYear": nil]),
         file(["linkParameter": "subject"]), file(["subjectCode": "../x"]), file(["subjectCode": ""]), file(["subjectCode": "a_-Z9"]), file(["subjectCode": String(repeating: "9", count: 33)]),
         file(["subjectCode": "9001\n"]), file(["name": " 架空科目Ⅰ"]), file(["name": "架空\u{7}科目"]), file(["name": String(repeating: "あ", count: 200)]), file(["name": String(repeating: "あ", count: 201)]),
         file(["name": String(repeating: "か\u{3099}", count: 200)]), file(["category": ""]), file(["requirement": String(repeating: "あ", count: 41)]), file(["linkYear": 1989]), file(["linkYear": 2100]), file(["linkYear": 2101]),
         file(department: ["departmentId": "ab"]), file(department: ["departmentId": "1234567"]), file(department: ["openingYear": 1800]), file(department: ["subjects": [Any]()]),
-        file(root: ["schemaVersion": 2]), file(root: ["schoolId": 0]), file(root: ["departments": [Any]()]), file(copies: 2)]
+        file(root: ["schemaVersion": 1]), file(root: ["schoolId": 0]), file(root: ["departments": [Any]()]), file(copies: 2)]
     let validation = try files.map { value -> [String: Any] in
         let bytes = try JSONSerialization.data(withJSONObject: value)
         return ["file": value, "valid": (try? JSONDecoder().decode(SyllabusData.self, from: bytes).validated()) != nil]

@@ -13,16 +13,7 @@ public sealed class SyllabusTests
     private static IEnumerable<JsonNode> Rows(string key) { var rows = Reference[key]!.AsArray(); Assert.NotEmpty(rows); return rows.Select(row => row!); }
     private static string Text(JsonNode? node) => node!.GetValue<string>();
     private static int Number(JsonNode? node) => node!.GetValue<int>();
-    // Keep the pinned v1 comparison cases unchanged until the reference is updated.
-    private static SyllabusData Decode(JsonNode node)
-    {
-        var copy = node.DeepClone();
-        if (copy["schemaVersion"]!.GetValue<int>() != 1) throw new InvalidDataException();
-        copy["schemaVersion"] = 2;
-        foreach (var department in copy["departments"]!.AsArray())
-            foreach (var subject in department!["subjects"]!.AsArray()) subject!["teachers"] = new JsonArray();
-        return ApiPayloads.Syllabus(Encoding.UTF8.GetBytes(copy.ToJsonString()));
-    }
+    private static SyllabusData Decode(JsonNode node) => ApiPayloads.Syllabus(Encoding.UTF8.GetBytes(node.ToJsonString()));
     private static void Same(JsonNode expected, SyllabusDestination actual, string context)
     {
         var (kind, urls, names) = actual switch
@@ -104,6 +95,7 @@ public sealed class SyllabusTests
         var first = new SyllabusSubject("F1", "subject_code", "架空科目甲", "架空区分", "架空条件", [3], [], 2032, ["架空教員A"]);
         var data = new SyllabusData(2, 1, [new("37", 2032, [first, first with { LinkParameter = "subject_id" }, first])]);
         var choices = Assert.IsType<SyllabusDestination.Candidates>(SyllabusLookup.Destination(first.Name, "3_IT", "37", 2032, data.Validated()));
+        Assert.All(choices.Items, item => Assert.Equal("架空科目甲（科目コードF1・2032年度）", item.Name));
         Assert.Equal(2, choices.Items.Select(choice => choice.Label).Distinct().Count());
         Assert.Equal(["（1）架空科目甲（3年、2032年度、F1）", "（2）架空科目甲（3年、2032年度、F1）"],
             choices.Items.Select(choice => choice.Label));

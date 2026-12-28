@@ -8,8 +8,8 @@ public sealed record PersonalCalendar(Guid Id, string Name)
 {
     public const int MaximumName = 60;
     /// <summary>Anyone who knows the address can read the calendar, so it is only stored encrypted and never shown again.</summary>
-    public string? Address { get; init; }
-    public string? File { get; init; }
+    public string? Address { get; init => field = value == "" ? null : value; }
+    public string? File { get; init => field = value == "" ? null : value; }
     public string Color { get; init; } = OwnColor;
     /// <summary>A hidden calendar is neither shown nor read.</summary>
     public bool Shown { get; init; } = true;
@@ -23,7 +23,7 @@ public sealed record PersonalCalendar(Guid Id, string Name)
     [JsonIgnore] public string Source => Address is not null && Uri.TryCreate(Address, UriKind.Absolute, out var address) ? address.IdnHost
         : Path.GetFileName((File ?? "").Replace('\\', '/'));
     [JsonIgnore] public bool Valid => Id != Guid.Empty && ValidName(Name) && (Color == OwnColor || Rgb(Color) is not null)
-        && (Address is null) != (File is null) && (Address is null ? File!.Length is > 0 and <= 32_767 : CalendarAddress.TryRead(Address, out _, out _));
+        && (Address is null) != (File is null) && (Address is null ? File!.Length is > 0 and <= 32_767 : CalendarAddress.TryReadStored(Address, out _, out _));
     public static bool ValidName(string? name) => name is { Length: > 0 and <= MaximumName } && name == name.Trim() && !name.Any(char.IsControl);
 }
 
@@ -49,8 +49,9 @@ public sealed record PersonalCalendarSettings
 public static class CalendarAddress
 {
     public const int MaximumLength = 4096;
-    // Keep commas inside a path or query, but split adjacent links.
-    private static readonly Regex Tokens = new("""(?:[^\s<>"\u300c-\u300f\uff08\uff09\u3001\u3002\uff0c\uff01\uff1f,]|,(?!(?:[a-zA-Z]+:)?[a-zA-Z][a-zA-Z0-9+.\-]*(?:://|%3[aA]|%25)))+""");
+    private static readonly Regex Tokens = new("""[^\s<>"\u300c\u300d\u300e\u300f\uff08\uff09\u3001\u3002\uff0c\uff01\uff1f,]+""", RegexOptions.NonBacktracking);
+    private static readonly Regex TokensWithMarks = new("""[^\s<>"\u300c\u300d\u300e\u300f\uff08\uff09\uff0c\uff01\uff1f]+""", RegexOptions.NonBacktracking);
+    private static readonly Regex AsciiRun = new(@"[\x00-\x7f]+", RegexOptions.NonBacktracking);
     private static readonly Regex Scheme = new(@"[a-zA-Z][a-zA-Z0-9+.\-]*://", RegexOptions.NonBacktracking);
 
     // Registration still compares complete destinations, independently of display.
@@ -68,19 +69,39 @@ public static class CalendarAddress
         left.IdnHost.Equals(right.IdnHost, StringComparison.OrdinalIgnoreCase);
 
     public static bool SameDestination(string? left, string? right) =>
-        TryRead(left, out var source, out _) && TryRead(right, out var other, out _) &&
+        TryReadStored(left, out var source, out _) && TryReadStored(right, out var other, out _) &&
         SameHost(source, other) && Target(source) == Target(other);
 
-    public static string Hide(string text, string? address)
+    public static string Hide(string text, string? address) => Filter(address)(text);
+
+    // Prepare the registration once for all the names and locations in a file.
+    internal static Func<string, string> Filter(string? address)
     {
-        if (address is null || (!text.Contains("://", StringComparison.Ordinal) && !text.Contains('%'))
-            || !TryRead(address, out var source, out _)) return text;
+        if (string.IsNullOrEmpty(address) || !TryReadStored(address, out var source, out _)) return static text => text;
         var registered = source.IdnHost.TrimEnd('.');
-        return Tokens.Replace(text, match =>
+        static string Decode(string value)
+        {
+            for (var level = 0; level < 8 && value.Contains('%'); level++)
+            {
+                var next = Uri.UnescapeDataString(value);
+                if (next == value) break;
+                value = next;
+            }
+            return value.Replace("\\", "");
+        }
+        var tokens = Decode(source.PathAndQuery).IndexOfAny([',', '\u3001', '\u3002']) < 0 ? Tokens : TokensWithMarks;
+        var keys = source.PathAndQuery.Split(['/', '?', '&', '=', '#'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(Decode).Where(key => key.Length >= 16 && key.All(char.IsAscii)
+                && (key.Length >= 24 || key.Contains('@') || key.Any(char.IsAsciiDigit))).ToArray();
+        var site = new Regex(@"(?<![a-zA-Z0-9.\-])" + Regex.Escape(registered) + @"\.?(?::[0-9]*)?[/#?]",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        string Shorten(Match match)
         {
             var original = match.Value;
             var link = original.TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '\'');
-            var decoded = link;
+            var decoded = link.Replace("\\", "");
+            if (!decoded.Contains('%') && !decoded.Contains(registered, StringComparison.OrdinalIgnoreCase) && !decoded.Contains("://", StringComparison.Ordinal)) return original;
             for (var level = 0; level <= 8; level++)
             {
                 string? outer = null;
@@ -105,24 +126,52 @@ public static class CalendarAddress
                     if (host.Equals(registered, StringComparison.OrdinalIgnoreCase))
                         return prefix + outer + original[link.Length..];
                 }
+                var bare = site.Match(decoded);
+                if (bare.Success)
+                {
+                    if (outer is not null) return prefix + outer + original[link.Length..];
+                    var before = decoded[..bare.Index];
+                    return (link.StartsWith(before, StringComparison.Ordinal) ? before : "") + registered + original[link.Length..];
+                }
                 if (level == 8 || !decoded.Contains('%')) break;
                 var next = Uri.UnescapeDataString(decoded);
                 if (next == decoded) break;
                 decoded = next;
             }
             return original;
+        }
+
+        return text => tokens.Replace(text, match =>
+        {
+            var result = Shorten(match);
+            if (keys.Length == 0) return result;
+            var link = result.Contains("://", StringComparison.Ordinal);
+            return AsciiRun.Replace(result, part =>
+            {
+                var value = Decode(part.Value);
+                return keys.Any(key => !(link && key.Contains('@')) && value.Contains(key, StringComparison.OrdinalIgnoreCase))
+                    ? "" : part.Value;
+            });
         });
     }
 
     /// <summary>Reads an address as services show it. A webcal address is the same address over HTTPS.</summary>
-    public static bool TryRead(string? text, out Uri address, out string error)
+    public static bool TryRead(string? text, out Uri address, out string error) =>
+        Read(text, false, out address, out error);
+
+    // AbsoluteUri can expand each input byte to a three-character percent escape.
+    internal static bool TryReadStored(string? text, out Uri address, out string error) =>
+        Read(text, true, out address, out error);
+
+    private static bool Read(string? text, bool stored, out Uri address, out string error)
     {
         address = null!; error = "";
         text = text?.Trim() ?? "";
         if (text.Length == 0) { error = Tr("カレンダーのURLを入力してください。"); return false; }
         foreach (var scheme in new[] { "webcal://", "webcals://" })
             if (text.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) text = "https://" + text[scheme.Length..];
-        if (text.Length > MaximumLength || !Uri.TryCreate(text, UriKind.Absolute, out var value) || value.Host.Length == 0) { error = Tr("URLの形式を確認してください。"); return false; }
+        var tooLong = stored ? text.Length > 3 * MaximumLength : System.Text.Encoding.UTF8.GetByteCount(text) > MaximumLength;
+        if (tooLong || !Uri.TryCreate(text, UriKind.Absolute, out var value) || value.Host.Length == 0) { error = Tr("URLの形式を確認してください。"); return false; }
         if (value.Scheme != Uri.UriSchemeHttps) { error = Tr("「https://」で始まるURLを入力してください。"); return false; }
         if (value.UserInfo.Length > 0) { error = Tr("ユーザー名やパスワードを含むURLは使えません。"); return false; }
         address = value.Fragment.Length == 0 ? value : new UriBuilder(value) { Fragment = "" }.Uri;

@@ -1,7 +1,7 @@
 # 個人予定・カレンダーの読み取り・重ね表示
 
 対応関係・宣言名・実行方法のSHA-256：
-`9eebf76311015f703fb212f342f07b568ba0390fc0147c43f6c0471d3755f715`
+`c0e47157b6ea7298413332d4e204b741d5c170ee9a4d91ce0e10e7b0e05f9be5`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -54,6 +54,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ChildDocumentsShowOnlyTheRegisteredHost`
 - `ForwardingLinksShowTheirHostForAnyNestedRegisteredPath`
 - `AdjacentMeetingLinksKeepTheirEmailAndJapanesePath`
+- `CalendarAddressesEndAtPunctuationUnlessItBelongsToTheRegistration`
+- `CalendarIdentifiersAreHiddenEvenWhenShownOutsideALink`
 - `LongMeetingLinksSurviveInBothFieldsToFourThousandCharacters`
 - `OriginalTitlesAndLocationsOrderEventsBeforeDisplayLimits`
 
@@ -68,6 +70,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `DisablingCalendarsPublishesEmptyWeekBeforeDeletingFiles`
 - `PersonalEventsStartOffAndAreStoredEncryptedAcrossRestarts`
 - `EncodedNamesAreFilteredBeforeValidationSaveAndOfflineReload`
+- `OptionalCalendarSourcesSurviveSavingAndLoading`
+- `OfflineCalendarKeepsOnlyUsedFieldsAndDistinctRecurringIds`
 - `ForwardedSubscriptionStaysHiddenAfterOfflineRestart`
 - `MixedJapaneseSubscriptionStaysHiddenAfterOfflineRestart`
 - `SharedAddressIsHiddenBeforeShorteningAndOnLegacyReload`

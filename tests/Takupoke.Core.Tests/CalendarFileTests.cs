@@ -395,6 +395,34 @@ public sealed class CalendarFileTests
     }
 
     [Fact]
+    public void CalendarAddressesEndAtPunctuationUnlessItBelongsToTheRegistration()
+    {
+        const string address = "https://feed.example.invalid/calendar";
+        Assert.Equal("予定はfeed.example.invalid,明日", CalendarAddress.Hide("予定はfeed.example.invalid/calendar,明日", address));
+        Assert.Equal("feed.example.invalid,会議", CalendarAddress.Hide(address + ",会議", address));
+        Assert.Equal("other.feed.example.invalid/calendar", CalendarAddress.Hide("other.feed.example.invalid/calendar", address));
+        foreach (var mark in new[] { ",", "、", "。" })
+            Assert.Equal("feed.example.invalid", CalendarAddress.Hide(address + mark + "後半", address + Uri.EscapeDataString(mark) + "後半"));
+    }
+
+    [Fact]
+    public void CalendarIdentifiersAreHiddenEvenWhenShownOutsideALink()
+    {
+        const string id = "fictional-calendar-2032";
+        const string account = "fictional@example.invalid";
+        const string address = "https://feed.example.invalid/" + account + "/" + id;
+        const string meeting = "https://meeting.example.invalid/?user=fictional%40example.invalid";
+        Assert.Equal("予定の確認", CalendarAddress.Hide("予定のfictional%2Dcalendar-2032確認", address));
+        Assert.Equal(meeting, CalendarAddress.Hide(meeting, address));
+        var text = $"BEGIN:VCALENDAR\nNAME:{id}\nBEGIN:VEVENT\nUID:a\nDTSTART:20320401\nSUMMARY:{id}\nLOCATION:{account}\nEND:VEVENT\nEND:VCALENDAR";
+        var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address);
+        Assert.Null(file.Name);
+        var item = Assert.Single(Events(file).Events);
+        Assert.Equal("（タイトルなし）", item.Title);
+        Assert.Null(item.Location);
+    }
+
+    [Fact]
     public void LongMeetingLinksSurviveInBothFieldsToFourThousandCharacters()
     {
         const string prefix = "https://meeting.example.invalid/";

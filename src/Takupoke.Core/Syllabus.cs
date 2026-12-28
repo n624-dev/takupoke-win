@@ -116,7 +116,15 @@ public static class SyllabusLookup
                 } while (!used.Add(labels[index]));
                 ordinals[label] = ordinal;
             }
-            return items.Select((item, index) => new SyllabusCandidate(item.Name,
+            var codes = items.CountBy(item => (item.Name, item.SubjectCode)).ToDictionary();
+            string CandidateName(SyllabusSubject item)
+            {
+                if (names[item.Name] == 1) return item.Name;
+                return codes[(item.Name, item.SubjectCode)] == 1
+                    ? Trf($"{item.Name}（科目コード{item.SubjectCode}）")
+                    : Trf($"{item.Name}（科目コード{item.SubjectCode}・{item.LinkYear}年度）");
+            }
+            return items.Select((item, index) => new SyllabusCandidate(CandidateName(item),
                 new($"{Pages}PublicSyllabus?school_id={school}&department_id={departmentId}&{item.LinkParameter}={item.SubjectCode}&year={item.LinkYear}&lang=ja"))
                 { Label = labels[index] }).ToArray();
         }

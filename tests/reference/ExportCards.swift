@@ -62,7 +62,7 @@ func exportCardCases() throws -> [[String: Any]] {
         let international = index % 5 != 0
         let schedule = TimetableDaySchedule(timetable: normal, changes: changes, events: nil, specials: specials, includesChanges: index % 7 != 0)
         let layout = TimetableSchedule.dayLayout(on: date, classes: classes, timetable: normal, changes: changes, includesChanges: index % 7 != 0,
-            events: nil, specials: specials, isInternationalStudent: international)
+            events: nil, specials: specials, visibility: .init(international: international))
         func subject(_ content: TimetableSchedule.GridBlock.Content) -> (String, String) {
             switch content {
             case .normal(let lesson): return ("normal", lesson.names.subject)
@@ -92,7 +92,7 @@ func exportCardCases() throws -> [[String: Any]] {
         return ["day": date.iso8601, "schoolYear": year, "classes": classes, "international": international, "includesChanges": index % 7 != 0,
                 "timetable": try encoded(normal), "specials": specialInput, "previousRows": previousRows, "rows": currentRows,
                 "laneCount": layout.laneCount, "emptyPeriods": layout.emptyPeriods(upTo: 9), "placements": placements,
-                "examSubjects": schedule.examSubjects(on: date, classes: classes, international: international),
-                "commonTimes": (1...9).map { clock(schedule.commonPeriodTime($0, days: [date], classes: classes, international: international)) }]
+                "examSubjects": schedule.examSubjects(on: date, classes: classes, visibility: .init(international: international)),
+                "commonTimes": (1...9).map { clock(schedule.commonPeriodTime($0, days: [date], classes: classes, visibility: .init(international: international))) }]
     }
 }

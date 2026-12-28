@@ -40,7 +40,7 @@ func encoded<T: Encodable>(_ value: T) throws -> Any { try JSONSerialization.jso
                             dedicatedTimeDate: kind == .examReturn ? day.iso8601 : nil)
                     }
                     let schedule = TimetableDaySchedule(timetable: normal, changes: changes, events: events, specials: specials, includesChanges: include)
-                    let positioned = TimetableSchedule.positioned(schedule.blocks(on: day, className: "1_CN", international: false))
+                    let positioned = TimetableSchedule.positioned(schedule.blocks(on: day, className: "1_CN", visibility: false))
                     let blocks: [[String: Any]] = positioned.map { item in
                         let block = item.block
                         let kind: String; let subject: String
@@ -51,7 +51,7 @@ func encoded<T: Encodable>(_ value: T) throws -> Any { try JSONSerialization.jso
                                 "time": clock(schedule.cardTime(block, on: day, className: "1_CN"))]
                     }
                     let bounds = TimetableSchedule.reachableWeekBounds(containing: day, classes: ["1_CN"], timetable: normal, changes: changes, events: events, includesChanges: include, specials: specials)
-                    let displayed = TimetableSchedule.displayedDays(weekStart: day.monday, classes: ["1_CN"], timetable: normal, changes: changes, events: events, includesChanges: include, isInternationalStudent: false, specials: specials)
+                    let displayed = TimetableSchedule.displayedDays(weekStart: day.monday, classes: ["1_CN"], timetable: normal, changes: changes, events: events, includesChanges: include, visibility: false, specials: specials)
                     let specialJSON = specials.map { special -> [String: Any] in
                         let ranges = special.periodTimes.mapValues { value -> [String: String] in let parts = value.components(separatedBy: "〜"); return ["start": parts[0], "end": parts[1]] }
                         return ["kind": special.kind.rawValue, "schoolYear": special.schoolYear, "coveredDates": special.coveredDates, "coveredClasses": special.coveredClasses,
@@ -64,7 +64,7 @@ func encoded<T: Encodable>(_ value: T) throws -> Any { try JSONSerialization.jso
                     let input: [String: Any] = ["timetable": try encoded(normal), "changes": rows.map(changeJSON), "specials": specialJSON, "events": eventJSON]
                     let expected: [String: Any] = ["blocks": blocks, "lower": bounds.lowerBound.iso8601, "upper": bounds.upperBound.iso8601,
                         "days": displayed.map(\.iso8601), "missingCount": schedule.missingMessages(on: day, className: "1_CN").count,
-                        "commonTimes": (1...12).map { clock(schedule.commonPeriodTime($0, days: displayed, classes: ["1_CN"], international: false)) },
+                        "commonTimes": (1...12).map { clock(schedule.commonPeriodTime($0, days: displayed, classes: ["1_CN"], visibility: false)) },
                         "changeTimes": rows.map { schedule.changeTimeRanges($0).map(clock) }]
                     cases.append(["id": "tag-\(tag.isEmpty ? "empty" : tag)-changes-\(include)-special-\(specialMode)", "day": day.iso8601, "className": "1_CN", "includesChanges": include, "input": input, "expected": expected])
                 }
@@ -96,7 +96,7 @@ func encoded<T: Encodable>(_ value: T) throws -> Any { try JSONSerialization.jso
             catch { fatalError("Unexpected reference error") }
             return ["id": "changes-\(index)", "rows": rows, "defaultYear": 2032, "expected": expected]
         }
-        let result: [String: Any] = ["schemaVersion": 1, "iosCommit": "65c8bbc08f7a03c95162122de06af0ce3d55008c", "schedule": cases, "changeNormalizer": normalizer, "changeRules": try exportChangeCases(), "cards": try exportCardCases(), "changeEditor": try exportChangeEditorCases(), "countdown": exportCountdownCases(), "status": exportStatusCases(), "eventSource": try exportEventSourceCases(), "syllabus": try exportSyllabusCases(), "personalEvents": exportPersonalEventCases(), "pdf": try exportPdfCases(), "specialPdf": try exportSpecialPdfCases(), "recovery": try exportRecoveryCases(), "text": text, "search": search,
+        let result: [String: Any] = ["schemaVersion": 1, "iosCommit": "793aa771bd0f6492e00a4be864234d27767f9b14", "schedule": cases, "changeNormalizer": normalizer, "changeRules": try exportChangeCases(), "cards": try exportCardCases(), "changeEditor": try exportChangeEditorCases(), "countdown": exportCountdownCases(), "status": exportStatusCases(), "eventSource": try exportEventSourceCases(), "syllabus": try exportSyllabusCases(), "personalEvents": exportPersonalEventCases(), "pdf": try exportPdfCases(), "specialPdf": try exportSpecialPdfCases(), "recovery": try exportRecoveryCases(), "text": text, "search": search,
             "classes": TimetableSchedule.selectableClasses.sorted(), "colors": MainColor.allCases.map { ["key": $0.rawValue, "label": $0.title] }]
         let data = try JSONSerialization.data(withJSONObject: portable(result), options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes])
         try data.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))

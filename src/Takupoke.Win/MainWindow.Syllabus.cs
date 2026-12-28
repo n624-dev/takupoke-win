@@ -41,8 +41,16 @@ public sealed partial class MainWindow
             case SyllabusDestination.Candidates choices:
                 var menu = new MenuFlyout();
                 menu.Items.Add(Identified(new MenuFlyoutItem { Text = Tr("開く科目を選択"), IsEnabled = false }, "syllabus-choices"));
+                var counts = choices.Items.CountBy(choice => choice.Name).ToDictionary();
                 foreach (var choice in choices.Items)
-                { var item = new MenuFlyoutItem { Text = choice.Label }; AutomationProperties.SetName(item, choice.Label); item.Click += async (_, _) => await Open(choice.Url); menu.Items.Add(item); }
+                {
+                    var title = counts[choice.Name] == 1 ? choice.Name : choice.Label;
+                    var item = new MenuFlyoutItem { Text = title };
+                    AutomationProperties.SetName(item, title);
+                    if (choice.Label != title) ToolTipService.SetToolTip(item, choice.Label);
+                    item.Click += async (_, _) => await Open(choice.Url);
+                    menu.Items.Add(item);
+                }
                 var trigger = OpenButton(Tr("シラバスを開く"), () => Task.CompletedTask);
                 trigger.Flyout = menu;
                 if (_model.OfflineTest)
