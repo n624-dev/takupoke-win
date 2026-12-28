@@ -1,7 +1,7 @@
 # 原本取得・更新・保存・監視
 
 対応関係・宣言名・実行方法のSHA-256：
-`99e39594e0c1e538d78654375073be4f4f5098b7f721e14db0c54297a721f967`
+`de425b2295186fe2da1798eb1aaa0f436b66e44e207f08106e79a1f42e1d33ad`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -124,6 +124,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs](../../tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs)
 
+- `FirstSetupIsResumableBeforeAnyOtherPreferenceIsChanged`
+- `SetupRestoresEveryStepAndClearsOnlyProgressOnFinish`
 - `DamagedStoreIsReplacedOnlyOnRequestAndItsFilesAreKeptUntilThePeriodEnds`
 - `DataOfANewerVersionIsNotOfferedForAReset`
 - `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`

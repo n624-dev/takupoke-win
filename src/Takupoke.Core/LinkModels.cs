@@ -18,6 +18,8 @@ public sealed record LinksPayload(string Version, string LinksVersion, IReadOnly
     { "sky", "blue", "emerald", "green", "amber", "yellow", "orange", "rose", "red", "indigo", "purple", "pink", "teal", "slate", "gray" };
     [System.Text.Json.Serialization.JsonIgnore]
     public IEnumerable<LinkItem> Items => Categories.SelectMany(c => c.Buttons);
+    public LinkItem? SchoolFileList() => Access == "public"
+        ? Items.FirstOrDefault(item => item.Label == "デンパポータル ファイル一覧") : null;
     public LinksPayload Validated()
     {
         bool Id(string? value) => value is not null && Regex.IsMatch(value, @"\A[A-Za-z0-9_-]{1,100}\z");
@@ -114,6 +116,11 @@ public sealed record UserPreferences
     public string SyllabusDepartment { get; init; } = "";
     /// <summary>Whether a PDF the ordinary parser refuses may be read with the recovery rules, on the user's request only.</summary>
     public bool RecoverPdfs { get; init; }
+    private static readonly string[] SetupSteps = ["data", "oneDrive", "files", "classes", "notifications", "schoolEvents"];
+    public string SetupStep { get; init; } = "";
+    public int SetupIndex() => Array.IndexOf(SetupSteps, SetupStep);
+    public UserPreferences AtSetupStep(int index) => this with { SetupStep = SetupSteps[index] };
+    public UserPreferences FinishSetup() => this with { SetupCompleted = true, SetupStep = "" };
     public bool SetupCompleted { get; init; }
     public bool NotificationsSetupCompleted { get; init; }
     public bool NotifyChanges { get; init; }

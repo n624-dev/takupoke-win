@@ -16,6 +16,52 @@ public sealed class SavedDataRecoveryTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "takupoke-saved-data-" + Guid.NewGuid().ToString("N"));
     private readonly Protector _protector = new();
+    [Fact]
+    public async Task FirstSetupIsResumableBeforeAnyOtherPreferenceIsChanged()
+    {
+        var store = new PreferencesStore(_root);
+        var initial = await store.LoadAsync();
+        Assert.False(initial.SetupCompleted);
+        Assert.Equal(-1, initial.SetupIndex());
+        await store.SaveAsync(initial.AtSetupStep(0));
+        var interrupted = await store.LoadAsync();
+        Assert.False(interrupted.SetupCompleted);
+        Assert.Equal(0, interrupted.SetupIndex());
+        await store.SaveAsync(interrupted.FinishSetup());
+        var finished = await store.LoadAsync();
+        Assert.True(finished.SetupCompleted);
+        Assert.Equal(-1, finished.SetupIndex());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"setupStep\":\"\"")]
+    public async Task SetupRestoresEveryStepAndClearsOnlyProgressOnFinish(string optional)
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "preferences.json");
+        await File.WriteAllTextAsync(path, "{\"setupCompleted\":true,\"mainColor\":\"green\"" + optional + "}");
+        var store = new PreferencesStore(_root);
+        var saved = await store.LoadAsync();
+        await store.SaveAsync(saved);
+        saved = await store.LoadAsync();
+        Assert.True(saved.SetupCompleted);
+        Assert.Equal(-1, saved.SetupIndex());
+        foreach (var index in new[] { 0, 1, 2, 3, 4, 5, 4 })
+        {
+            await store.SaveAsync(saved.AtSetupStep(index));
+            saved = await store.LoadAsync();
+            Assert.Equal(index, saved.SetupIndex());
+            Assert.True(saved.SetupCompleted);
+        }
+        await store.SaveAsync(saved.FinishSetup());
+        saved = await store.LoadAsync();
+        Assert.Equal(-1, saved.SetupIndex());
+        Assert.True(saved.SetupCompleted);
+        Assert.Equal("green", saved.MainColor);
+        Assert.DoesNotContain("setupStep", await File.ReadAllTextAsync(path));
+    }
+
     private sealed class Protector : IKeyProtector, IDisposable
     {
         private readonly EnvelopeCipher _cipher = new(RandomNumberGenerator.GetBytes(32));

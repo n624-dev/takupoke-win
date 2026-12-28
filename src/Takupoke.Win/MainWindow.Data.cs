@@ -287,47 +287,119 @@ public sealed partial class MainWindow
         if (source?.LastSuccessAt is { } at) panel.Children.Add(DataField(Tr("元資料の最終確認"), DisplayDateTime(at)));
         if (includeReceived && source?.ReceivedAt is { } received) panel.Children.Add(DataField(Tr("状態の取得"), DisplayDateTime(received)));
     }
-    private int _setupStep;
+    private bool _savingSetup;
     private void BuildSetup()
     {
-        TitleText(Tr("初期設定"), "page-setup"); Add(SettingsDescription(Trf($"手順 {_setupStep + 1} / 3")));
-        if (_setupStep == 0)
+        var step = Math.Max(0, _model.Preferences.SetupIndex());
+        var visit = _pageVersion;
+        TitleText(Tr("初期設定"), "page-setup");
+        Add(SettingsDescription(Trf($"手順 {step + 1} / 6")));
+        switch (step)
         {
-            AddSharedRows("setup-account");
+            case 0:
+                Add(SettingsSectionTitle(Tr("データの取得")));
+                AddSharedRows("setup-account");
+                break;
+            case 1:
+                BuildOneDrive();
+                break;
+            case 2:
+                Add(SettingsSectionTitle(Tr("時間割ファイル")));
+                Add(Text(FileInstructions()));
+                foreach (var kind in Enum.GetValues<MaterialKind>()) Add(MaterialCard(kind));
+                break;
+            case 3:
+                Add(Card(Panel(SettingsSectionTitle(Tr("クラスを選択")), Text(Tr("1年生は追加クラスも選べます。")),
+                    Button(Tr("クラスを選択"), ChooseClasses, "setup-class"),
+                    SettingsDescription(_model.Preferences.SelectedClasses.Length == 0 ? Tr("クラスはまだ選択していません。")
+                        : string.Join(Tr("・"), _model.Preferences.SelectedClasses.Select(ClassSelection.Display))))));
+                break;
+            case 4:
+                Add(Identified(SettingsSectionTitle(Tr("通知")), "setup-notifications"));
+                if (_model.Preferences.NotificationsSetupCompleted) AddNotificationOptions();
+                else
+                {
+                    Add(Text(Tr("時間割変更や試験時間割の更新を通知します。通知の種類は設定で変更できます。")));
+                    Add(WrappingButton(Tr("通知をオンにする"), () => _model.SavePreferencesAsync(current => current with
+                        { NotificationsSetupCompleted = true, NotifyChanges = true, NotifySpecials = true }), "setup-enable"));
+                    Add(SettingsDescription(Tr("通知を使わない場合は、そのまま「次へ」を押してください。")));
+                }
+                break;
+            case 5:
+                BuildEventsSettings(setup: true);
+                break;
         }
-        else if (_setupStep == 1)
+        if (step > 0) Add(Button(Tr("戻る"), () => Move(step - 1), "setup-back"));
+        Add(AccentButton(step == 5 ? Tr("はじめる") : Tr("次へ"), () => Move(step + 1), "setup-next"));
+        Add(WrappingButton(Tr("あとで設定"), () => Move(6), "setup-later"));
+
+        async Task Move(int target)
         {
-            Add(SettingsSectionTitle(Tr("時間割ファイルと学校行事")));
-            Add(Text(Tr("通常時間割のPDFと時間割変更のExcelファイルを選びます。選択後、自動で解析します。試験・返却PDFは任意です。")));
-            Add(Button(Tr("OneDriveの準備"), () => Message(Tr("OneDriveの準備"), GettingStarted()), "setup-onedrive"));
-            foreach (var kind in Enum.GetValues<MaterialKind>()) Add(MaterialCard(kind));
-            Add(OperationButton(Tr("今年度の学校行事を取得"), () => _model.FetchEventsAsync(_model.Today.SchoolYear()), "setup-events"));
+            if (_savingSetup || visit != _pageVersion || step != _model.Preferences.SetupIndex()) return;
+            _savingSetup = true;
+            try
+            {
+                if (!await _model.SavePreferencesWithResultAsync(p => target == 6 ? p.FinishSetup() : p.AtSetupStep(target))
+                    || visit != _pageVersion) return;
+                if (target == 6)
+                {
+                    _page = "home"; Navigation.SelectedItem = Navigation.MenuItems[0]; Render();
+                }
+                else if (target == 1) _ = _model.CheckLinkRevisionAsync();
+            }
+            finally { _savingSetup = false; }
         }
+    }
+
+    private static string FileInstructions() => Tr("通常時間割のPDFと時間割変更のExcelファイルを選びます。選択後、自動で解析します。試験・返却PDFは任意です。");
+    private static string ShortcutInstructions() => Tr("「ドキュメント」のツールバーで「OneDrive へのショートカットの追加」を選びます。見当たらないときは右側の「…」を開きます。");
+    private static string DestinationInstructions() => Tr("追加先を聞かれたら「ショートカット」か「マイ ファイル」を選びます。");
+    private static string SyncInstructions() => Tr("WindowsのOneDriveに同じ学校アカウントでサインインします。エクスプローラーでOneDriveを開き、追加したフォルダーを右クリックして「このデバイス上で常に保持する」を選び、同期が終わるまで待ちます。");
+
+    private void BuildOneDrive()
+    {
+        Add(Identified(SettingsSectionTitle(Tr("OneDriveの準備")), "setup-onedrive"));
+        var opening = Panel(Text(Tr("1. 学校のファイル一覧を開き、学校アカウントでサインインします。")));
+        if (_model.LinksRecord?.Payload.SchoolFileList() is { } link)
+            opening.Children.Add(WrappingButton(Tr("学校のファイル一覧を開く"), () => OpenLink(link), "setup-file-list"));
+        else if (_model.FetchingLinks) opening.Children.Add(SettingsDescription(Tr("一覧を取得中⋯")));
         else
         {
-            Add(Card(Panel(SettingsSectionTitle(Tr("クラスを選択")), Text(Tr("1年生は追加クラスも選べます。")), Button(Tr("クラスを選択"), ChooseClasses, "setup-class"), SettingsDescription(_model.Preferences.SelectedClasses.Length == 0 ? Tr("クラスはまだ選択していません。") : string.Join(Tr("・"), _model.Preferences.SelectedClasses.Select(ClassSelection.Display))))));
+            opening.Children.Add(ScheduleWarning(Tr("ファイル一覧のリンクを取得できませんでした。")));
+            opening.Children.Add(Button(Tr("再試行"), () => _model.CheckLinkRevisionAsync(force: true), "setup-retry"));
         }
-        if (_setupStep > 0) Add(Button(Tr("戻る"), () => { _setupStep--; Render(); return Task.CompletedTask; }, "setup-back"));
-        Add(AccentButton(_setupStep == 2 ? Tr("はじめる") : Tr("次へ"), async () =>
-        {
-            if (_setupStep < 2) { _setupStep++; Render(); return; }
-            var visit = _pageVersion;
-            if (!_model.Preferences.NotificationsSetupCompleted)
-            {
-                var allow = await Dialog(Tr("更新の通知"), Text(Tr("時間割変更や試験時間割の更新を通知します。通知の種類は設定で変更できます。")), Tr("通知を有効にする"), Tr("今は有効にしない"));
-                await _model.SavePreferencesAsync(current => current with { NotificationsSetupCompleted = true, NotifyChanges = allow == ContentDialogResult.Primary, NotifySpecials = allow == ContentDialogResult.Primary });
-            }
-            await FinishSetup(visit);
-        }, "setup-next"));
-        Add(Button(Tr("あとで設定"), () => FinishSetup(_pageVersion), "setup-later"));
+        Add(Card(opening));
+        Add(Card(Panel(Text(Trf($"2. {ShortcutInstructions()}")),
+            SetupFigure((Tr("ドキュメント"), "more", false), (Tr("OneDrive へのショートカットの追加"), "open", true)))));
+        Add(Card(Panel(Text(Trf($"3. {DestinationInstructions()}")),
+            SetupFigure((Tr("ショートカット"), "open", true), (Tr("マイ ファイル"), "folder", true)))));
+        Add(Card(Panel(Text(Trf($"4. {SyncInstructions()}")),
+            SetupFigure((Tr("OneDrive"), "folder", false), (Tr("このデバイス上で常に保持する"), "download-circle", true)))));
     }
-    private async Task FinishSetup(long visit)
+
+    // Only the instruction above the picture belongs in the reading order.
+    private Border SetupFigure(params (string Label, string Icon, bool Highlight)[] items)
     {
-        await _model.SavePreferencesAsync(current => current with { SetupCompleted = true });
-        if (visit != _pageVersion || _page != "setup") return;
-        _page = "home"; Navigation.SelectedItem = Navigation.MenuItems[0]; Render();
+        var rows = Panel();
+        rows.Spacing = 4;
+        foreach (var (label, icon, highlight) in items)
+        {
+            var row = new Grid { ColumnSpacing = 10 };
+            var more = icon == "more";
+            row.ColumnDefinitions.Add(new() { Width = more ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            row.ColumnDefinitions.Add(new() { Width = more ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
+            var text = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetAccessibilityView(text, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            var glyph = FluentIcon(icon);
+            Grid.SetColumn(glyph, more ? 1 : 0);
+            Grid.SetColumn(text, more ? 0 : 1);
+            row.Children.Add(glyph);
+            row.Children.Add(text);
+            rows.Children.Add(new Border { Child = row, BorderBrush = ActionBrush, BorderThickness = new Thickness(highlight ? 2 : 0),
+                Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(6) });
+        }
+        return new Border { Child = rows, MaxWidth = 400, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
     }
-    private static string GettingStarted() => Tr("OneDriveの同期フォルダーで資料を開きます。「このデバイス上で常に保持する」でオフラインでも原本を利用できます。");
 
     private void BuildHelp()
     {
@@ -343,11 +415,13 @@ public sealed partial class MainWindow
 
         Add(SettingsGroup(
             Topic(Tr("はじめに"), "numbered",
-                (Tr("1. OneDriveを準備する"), GettingStarted()),
-                (Tr("2. データを取得する"), Tr("リンク一覧とシラバスは自動で取得します。授業時刻は「設定」→「リンク・シラバス・授業時刻」で学校アカウントを使って取得します。")),
-                (Tr("3. 時間割ファイルを選ぶ"), Tr("通常時間割のPDFと時間割変更のExcelファイルを選びます。選択後、自動で解析します。試験・返却PDFは任意です。")),
-                (Tr("4. 学校行事を取得する"), Tr("「設定」→「学校行事」で年度を確認して取得します。")),
-                (Tr("5. クラスを選ぶ"), Tr("「設定」→「クラス」で選びます。1年生は追加クラスと、芸術の選択科目も選べます。留学生向けの授業を見る場合は「留学生向けの授業も表示」をオンにします。"))),
+                (Tr("初期設定"), Tr("「設定」→「初期設定」で次の6つを順に進められます。途中でアプリを終了しても続きから開きます。「あとで設定」で終了できます。")),
+                (Tr("1. データを取得する"), Tr("リンク一覧とシラバスは自動で取得します。学内限定のリンクは接続元のIPアドレスで学内と判定されたときに取得し、保存後は学外でも表示します。授業時刻だけは「設定」→「リンク・シラバス・授業時刻」で学校アカウントを使って取得します。科目・教員・教室の正式名称は時間割とシラバスからこのPCで調べます。")),
+                (Tr("2. OneDriveを準備する"), string.Join("\n", Tr("一覧の「デンパポータル ファイル一覧」を開き、学校アカウントでサインインします。"), ShortcutInstructions(), DestinationInstructions(), SyncInstructions())),
+                (Tr("3. 時間割ファイルを選ぶ"), FileInstructions()),
+                (Tr("4. クラスを選ぶ"), Tr("「設定」→「クラス」で選びます。1年生は追加クラスと、芸術の選択科目も選べます。留学生向けの授業を見る場合は「留学生向けの授業も表示」をオンにします。")),
+                (Tr("5. 通知をオンにする"), Tr("「設定」→「通知・バックグラウンド」で時間割変更や試験・返却の通知をオンにできます。")),
+                (Tr("6. 学校行事を取得する"), Tr("「設定」→「学校行事」で年度を確認して取得します。空欄なら現在の学校年度を使います。"))),
             Topic(Tr("時間割を見る"), "calendar",
                 (Tr("今日の予定"), Tr("ホームには変更を反映した授業と行事が出ます。「時間割を見る」で今日を含む週を開きます。終了した授業も表示されます。")),
                 (Tr("週の時間割"), Tr("前週・翌週やカレンダーで移動できます。授業を選ぶと詳細が開きます。「変更」をオンにすると時間割変更を反映します。変更一覧は「今日以降」「この週」「全件」で絞り込めます。")),
@@ -355,7 +429,7 @@ public sealed partial class MainWindow
                 (Tr("カウントダウン"), Trf($"「設定」→「カウントダウン」で行事や予定までの日数をホームに表示できます。「試験の自動表示」で次の試験も選べます。\n{CountdownPowerNote}"))),
             Topic(Tr("リンクを使う"), "link",
                 (Tr("リンクの開き方"), Tr("「設定」でアプリ内か既定のブラウザを選びます。リンクの「…」から今回だけ逆の開き方も選べます。アプリ内で開けるのはHTTPSのリンクです。")),
-                (Tr("シラバスを開く"), Tr("「設定」→「シラバスの学科」で入学年度に合う学科を選び、シラバスを取得します。授業詳細から科目を、一覧から学科のページを開けます。"))),
+                (Tr("シラバスを開く"), Tr("「設定」→「シラバスの学科」で入学年度に合う学科を選びます。授業詳細から科目を、一覧から学科のページを開けます。"))),
             Topic(Tr("更新と通知"), "bell",
                 (Tr("更新状況を確認"), Tr("「設定」→「ステータス」で資料・配信データ・学校行事・サービスをまとめて確認します。リンク一覧とシラバスは自動で取得します。")),
                 (Tr("通知・バックグラウンド"), Tr("今日以降の選択クラスの変更と試験・返却PDFの更新を通知します。初回は通知しません。通知領域に常駐すると閉じた後も15分ごとに確認します。完全終了・電源断・スリープ中は確認しません。")),

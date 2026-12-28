@@ -49,7 +49,9 @@ public sealed record MappingRules(IReadOnlyList<MappingRule> Subjects, IReadOnly
     private static readonly ConditionalWeakTable<IReadOnlyList<TeacherContextRule>, ILookup<(string Alias, string Class, int Year), TeacherContextRule>> Contexts = new();
     public LessonNames Apply(LessonNames names, string className, MaterialKind? kind = null) => names with
     {
-        SubjectFullName = Match(names.Subject, Subjects, className) ?? names.SubjectFullName,
+        // A self-mapping records a printed subject even when the syllabus has no match.
+        SubjectFullName = Match(names.Subject, Subjects, className) is { } full && (full != names.Subject || string.IsNullOrWhiteSpace(names.SubjectFullName))
+            ? full : names.SubjectFullName,
         TeacherFullName = MetadataName(names.Teacher, Teachers, alias => ContextualTeacher(alias, names.Subject, className, SchoolYear)) ?? names.TeacherFullName,
         RoomFullName = (kind == MaterialKind.ExamReturn && ReturnRooms is not null ? Match(names.Room, ReturnRooms) : null)
             ?? MetadataName(names.Room, Rooms) ?? names.RoomFullName

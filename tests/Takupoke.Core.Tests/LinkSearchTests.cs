@@ -6,6 +6,17 @@ namespace Takupoke.Core.Tests;
 public sealed class LinkSearchTests
 {
     [Fact]
+    public void SetupUsesTheExactFileListLabelFromThePublicFeed()
+    {
+        var item = new LinkItem("files", "group", "デンパポータル ファイル一覧", "https://example.invalid/files", "sky", true, 1, false, 0, [], "架空資料");
+        var other = item with { Id = "other", Label = item.Label + "（旧）", Href = "https://example.invalid/old" };
+        var feed = new LinksPayload("v2", "sha256-" + new string('a', 64), [new("group", "架空カテゴリ", 0, [other, item])], "public").Validated();
+        Assert.Same(item, feed.SchoolFileList());
+        Assert.Null((feed with { Access = "campus" }).SchoolFileList());
+        Assert.Null((feed with { Categories = [] }).SchoolFileList());
+    }
+
+    [Fact]
     public void LateSearchTermsRetainMatchesAndMatchKindPriority()
     {
         var terms = string.Join('|', Enumerable.Range(0, 334).Select(i => "あ" + i)) + "|finalmatch";

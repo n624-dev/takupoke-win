@@ -98,9 +98,14 @@ internal static partial class Program
         Invoke("settings-setup");
         Wait(() => Find("page-setup") is not null, "guided setup");
         RequireOrder("Setup", "shared-details-Links", "shared-details-Syllabus", "shared-details-Times", "setup-account");
-        Invoke("setup-next"); Wait(() => Find("setup-events") is not null && Find("setup-onedrive") is not null, "setup material and event step");
+        Invoke("setup-next"); Wait(() => Find("setup-onedrive") is not null && Find("setup-retry") is not null, "OneDrive offers retry without a public file link");
+        Stop(); Start(args[0], resumeSetup: true);
+        Invoke("setup-next"); WaitElement("select-material-Timetable");
         Invoke("setup-next"); Wait(() => Find("setup-class") is not null && Shows("1年生は追加クラスも選べます。"), "setup class step");
-        Invoke("setup-later"); Navigate("settings");
+        Invoke("setup-next"); WaitElement("setup-notifications");
+        Invoke("setup-next"); Wait(() => Find("setup-events") is not null && Shows("手順 6 / 6"), "School events finish setup");
+        Invoke("setup-back"); WaitElement("setup-notifications");
+        Invoke("setup-later"); WaitElement("page-home"); Stop(); Start(args[0]); Navigate("settings");
         Invoke("settings-about");
         Wait(() => Find("page-about") is not null, "about contains the legal documents");
         Wait(() => Find("about-source") is not null && Find("about-contact") is not null,

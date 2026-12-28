@@ -225,16 +225,17 @@ public sealed partial class MainWindow
         ValidateYear();
         Add(Card(Panel(SettingsSectionTitle(Tr("年のない変更日を補完")), SettingInput(year), warning, saveYear)));
     }
-    private void BuildEventsSettings()
+    private void BuildEventsSettings(bool setup = false)
     {
-        TitleText(Tr("学校行事"), "page-events"); BackToSettings();
+        if (setup) Add(SettingsSectionTitle(Tr("学校行事")));
+        else { TitleText(Tr("学校行事"), "page-events"); BackToSettings(); }
         var input = OperationControl(new TextBox { Text = _model.EventsYearText ?? "" });
         var label = Text(Tr("学校年度（空欄なら現在の学校年度）"));
         AutomationProperties.SetName(input, label.Text);
         AutomationProperties.SetAutomationId(input, "events-school-year");
         var details = Panel();
         int? selectedYear = null;
-        var fetch = OperationButton("", () => selectedYear is { } year ? _model.FetchEventsAsync(year) : Task.CompletedTask, "fetch-events");
+        var fetch = OperationButton("", () => selectedYear is { } year ? _model.FetchEventsAsync(year) : Task.CompletedTask, setup ? "setup-events" : "fetch-events");
         void ShowYear()
         {
             details.Children.Clear();
@@ -288,6 +289,11 @@ public sealed partial class MainWindow
     private void BuildNotificationSettings()
     {
         TitleText(Tr("通知・バックグラウンド"), "page-notifications"); BackToSettings();
+        AddNotificationOptions();
+        AddBackgroundOptions();
+    }
+    private void AddNotificationOptions()
+    {
         var changes = PreferenceControl(Switch(Tr("時間割変更"), _model.Preferences.NotifyChanges));
         BindPreferenceToggle(changes, current => current.NotifyChanges, (current, enabled) => current with { NotifyChanges = enabled, NotificationsSetupCompleted = true });
         var special = PreferenceControl(Switch(Tr("試験・返却"), _model.Preferences.NotifySpecials));
@@ -295,6 +301,9 @@ public sealed partial class MainWindow
         Add(Card(Panel(changes, special)));
         Add(Card(Panel(SettingsSectionTitle(Tr("通知の状態")), SettingsDescription(_model.NotificationStatus))));
         if (_model.PlatformPreferenceMessage is { } platformWarning) Add(Card(SettingsDescription(platformWarning)));
+    }
+    private void AddBackgroundOptions()
+    {
         Add(SettingsSectionTitle(Tr("バックグラウンド")));
         var tray = Switch(Tr("通知領域に常駐"), _model.Preferences.KeepInTray, _desktop is not null);
         BindPreferenceToggle(tray, current => current.KeepInTray, (current, enabled) => current with { KeepInTray = enabled },

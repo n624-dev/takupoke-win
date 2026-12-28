@@ -10,6 +10,7 @@ namespace Takupoke.Win;
 
 public sealed partial class MainWindow
 {
+    private AutoSuggestBox? _linkSearch;
     private string _linkQuery = "";
     private void BuildLinks()
     {
@@ -19,10 +20,14 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(search, Tr("リンクを検索"));
         var panel = new StackPanel { Spacing = 24 };
         var epoch = _model.PrivateEpoch;
-        search.TextChanged += (_, _) =>
+        _linkSearch = search;
+        search.TextChanged += (sender, _) =>
         {
-            if (epoch != _model.PrivateEpoch) return;
-            _linkQuery = search.Text; PopulateLinks(panel);
+            // TextChanged can arrive after navigation or replacement of the search box.
+            if (!ReferenceEquals(_linkSearch, search) || epoch != _model.PrivateEpoch) return;
+            var query = sender.Text;
+            if (_linkQuery == query) return;
+            _linkQuery = query; PopulateLinks(panel);
         };
         Add(search);
         Add(WrappingIconButton(Tr("非表示のリンクを管理"), "settings", RestoreHiddenLinks));

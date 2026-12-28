@@ -1,7 +1,7 @@
 # リンク・検索・名称対応
 
 対応関係・宣言名・実行方法のSHA-256：
-`e30d8b26b480ab9145d5870aaa83fdf699cb32ae0b98182592fdfc6ae94e78b8`
+`4fd9e071d3d744011a197ea0b68634260b4719a68063f02a7f5e3eeff84070f8`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -20,6 +20,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Core.Tests/LinkSearchTests.cs](../../tests/Takupoke.Core.Tests/LinkSearchTests.cs)
 
+- `SetupUsesTheExactFileListLabelFromThePublicFeed`
 - `LateSearchTermsRetainMatchesAndMatchKindPriority`
 - `LongVowelVariantsKeepTheirVowel`
 - `LongUVowelNeverBecomesO`
@@ -45,6 +46,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Core.Tests/SchoolNamesTests.cs](../../tests/Takupoke.Core.Tests/SchoolNamesTests.cs)
 
+- `IdentityRuleKeepsTheSavedLessonNameUntilASyllabusMatchIsFound`
 - `OnlyTheMatchingYearGradeDepartmentAndSubjectsTeachersCanExpandNames`
 - `ChangeOnlyAbbreviationsUseConfirmedSuffixesAndKeepUnknownParentheses`
 - `ReturnNotesWinOnlyForReturnsAndConflictingRoomsStayUnchanged`

@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`f76b6acf15ed94fa94d114a093ac6ff8ffea9adaa8c471365d0de2266b6ac8df`
+`1f59ebd8d8348c923feb2f9290473a2702768c38de30bf38e87b00d0345064d5`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -80,6 +80,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs](../../tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs)
 
+- `FirstSetupIsResumableBeforeAnyOtherPreferenceIsChanged`
+- `SetupRestoresEveryStepAndClearsOnlyProgressOnFinish`
 - `DamagedStoreIsReplacedOnlyOnRequestAndItsFilesAreKeptUntilThePeriodEnds`
 - `DataOfANewerVersionIsNotOfferedForAReset`
 - `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`

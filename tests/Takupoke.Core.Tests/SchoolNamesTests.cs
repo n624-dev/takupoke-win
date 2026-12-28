@@ -11,6 +11,16 @@ public sealed class SchoolNamesTests
         new(cls, 1, 1, new(subject, teacher, room), "架空原文", 1);
 
     [Fact]
+    public void IdentityRuleKeepsTheSavedLessonNameUntilASyllabusMatchIsFound()
+    {
+        var lesson = Lesson("2_CN", "架回") with { Names = new("架回", SubjectFullName: "架空回路") };
+        var data = new ScheduleData(new(2026, "前期", [lesson]));
+        Assert.Equal("架空回路", SchoolNames.Build(data, null, 2026).Weekly(lesson, null).DetailSubject);
+        var syllabus = new SyllabusData(2, 1, [new("35", 2026, [Subject("架空回路演習", 2)])]);
+        Assert.Equal("架空回路演習", SchoolNames.Build(data, syllabus, 2026).Weekly(lesson, null).DetailSubject);
+    }
+
+    [Fact]
     public void OnlyTheMatchingYearGradeDepartmentAndSubjectsTeachersCanExpandNames()
     {
         var lessons = new[] { Lesson("2_CN", "架回1", "架甲・模擬、架乙"), Lesson("2_CN", "架実"),
