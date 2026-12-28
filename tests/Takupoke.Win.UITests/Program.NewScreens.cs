@@ -9,7 +9,7 @@ using Takupoke.Win.Platform;
 
 namespace Takupoke.Win.UITests;
 
-/// <summary>Countdowns, personal calendars, syllabus links, data selection, the English display and PDF recovery, with their pictures.</summary>
+/// <summary>Countdowns, personal calendars, syllabus links, automatic downloads, the English display and PDF recovery, with their pictures.</summary>
 internal static partial class Program
 {
     private static void CheckNewScreens(string executable, string originalRoot)
@@ -39,7 +39,7 @@ internal static partial class Program
             CheckCountdown(executable);
             CheckNavigationDuringWrites(root);
             CheckPersonalCalendar(executable, root);
-            CheckSyllabusAndDataSelection();
+            CheckSyllabusAndAutomaticData();
             CheckSyllabusChoices(executable, root);
             CheckStatusDetails();
             var monday = EventWeekStart(today);
@@ -78,7 +78,7 @@ internal static partial class Program
         RequireOrder("Settings", "settings-status", "settings-materials", "settings-events", "settings-account", "settings-class", "settings-countdown", "settings-personal",
             "syllabus-department", "use-pdf-recovery", "settings-notifications", "main-color", "link-opening-mode", "settings-setup", "settings-help", "settings-about");
         OpenSetting("materials"); RequireOrder("Timetable files", "refresh-materials", "select-material-Timetable", "select-material-Changes", "select-material-Exam", "select-material-ExamReturn");
-        OpenSetting("account"); RequireOrder("Data", "select-data-Links", "update-account", "shared-details-Links", "shared-details-Mapping", "shared-details-Times", "shared-details-Syllabus");
+        OpenSetting("account"); RequireOrder("Data", "shared-details-Links", "shared-details-Syllabus", "shared-details-Times", "update-account");
     }
 
     private static void OpenSetting(string name)
@@ -306,7 +306,7 @@ internal static partial class Program
         Wait(() => Find("page-personal") is not null && Identified("personal-calendar-").Length == 0, "removing the calendar leaves no registration");
     }
 
-    private static void CheckSyllabusAndDataSelection()
+    private static void CheckSyllabusAndAutomaticData()
     {
         OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
         Wait(() => Find("syllabus-needs-department")?.Current.Name.Contains("時間割・学習", StringComparison.Ordinal) == true, "the lesson's details ask for the syllabus department"); Capture("New-syllabus-department");
@@ -317,13 +317,13 @@ internal static partial class Program
         Capture("New-syllabus-data"); Invoke("syllabus-account");
         Wait(() => Find("page-account") is not null, "the details lead to the data page");
 
-        var kinds = Enum.GetValues<Takupoke.Infrastructure.Api.DataSet>();
         Wait(() => Find("update-account")?.Current.IsEnabled == true, "the data page is ready");
-        Require(kinds.All(kind => IsChecked("select-data-" + kind)), "All data is selected at first.");
-        foreach (var kind in kinds) Toggle("select-data-" + kind);
-        Wait(() => Find("update-account")?.Current.IsEnabled == false, "nothing selected leaves nothing to download");
-        Toggle("select-data-" + Takupoke.Infrastructure.Api.DataSet.Syllabus);
-        Wait(() => Find("update-account")?.Current.IsEnabled == true, "one kind can be downloaded alone");
+        Wait(() => Shows("自動で取得するデータ") && Shows("学校アカウントで取得するデータ"), "Automatic downloads and lesson times are separate.");
+        Invoke("shared-details-Links");
+        Wait(() => Find("refresh-Links") is not null && Shows("公開リンク") && Shows("学内限定のリンク"), "Both lists can be checked together.");
+        Confirm();
+        Invoke("shared-details-Syllabus");
+        WaitElement("refresh-Syllabus"); Confirm();
         if (WaitElement("update-account").TryGetCurrentPattern(ScrollItemPattern.Pattern, out var scroll)) ((ScrollItemPattern)scroll).ScrollIntoView();
         Capture("New-data-selection");
     }
@@ -333,8 +333,8 @@ internal static partial class Program
         Stop();
         var year = LessonWeekStart(SchoolDate.InJapan(DateTimeOffset.UtcNow)).SchoolYear();
         const string name = "架空科目甲（正式名称）";
-        var first = new SyllabusSubject("F1", "subject_code", name, "架空区分", "架空条件", [3], [], year);
-        var data = new SyllabusData(1, 1, [new("37", year, [first, first with { LinkParameter = "subject_id" }])]);
+        var first = new SyllabusSubject("F1", "subject_code", name, "架空区分", "架空条件", [3], [], year, ["架空教員A"]);
+        var data = new SyllabusData(2, 1, [new("37", year, [first, first with { LinkParameter = "subject_id" }])]);
         async Task SeedChoices()
         {
             await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
@@ -409,7 +409,7 @@ internal static partial class Program
     private static void CheckStatusDetails()
     {
         OpenSetting("status"); Capture("New-status");
-        foreach (var id in new[] { "links", "mappings", "times", "syllabus" })
+        foreach (var id in new[] { "links", "times", "syllabus" })
         {
             Invoke("status-" + id); WaitElement("shared-detail-status");
             Capture("New-status-" + id); Confirm();

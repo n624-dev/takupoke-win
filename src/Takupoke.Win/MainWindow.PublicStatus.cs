@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     /// <summary>Progress concerns only the pages that show it; the others keep their controls undisturbed.</summary>
     private void StatusChanged()
     {
-        if ((_page == "links" && _model.FetchingLinks && _model.Links is null) || ShowsStatus || _page is "settings" or "materials" or "events" or "notifications" or "setup" || _page.StartsWith("material.", StringComparison.Ordinal)) Render();
+        if ((_page == "links" && _model.FetchingLinks && _model.Links is null) || ShowsStatus || _page is "settings" or "account" or "materials" or "events" or "notifications" or "setup" || _page.StartsWith("material.", StringComparison.Ordinal)) Render();
     }
 
     /// <summary>Reads the service information every three minutes while a status page is on screen.</summary>
@@ -114,7 +114,7 @@ public sealed partial class MainWindow
         SettingsRow(title, () => OpenPage(page), id, status.Title, icon: ToneIcon(status.Tone), tone: ToneBrush(status.Tone));
     private Button SharedStatusRow(DataSet kind, string id)
     {
-        var status = _model.SharedStatus(kind);
+        var status = kind == DataSet.Links ? _model.LinksStatus : _model.SharedStatus(kind);
         return SettingsRow(AppViewModel.DataSetTitle(kind), () => SharedDetails(kind), id, status.Title,
             icon: ToneIcon(status.Tone), tone: ToneBrush(status.Tone));
     }
@@ -133,10 +133,9 @@ public sealed partial class MainWindow
         Add(SettingsSectionTitle(Tr("配信データ")));
         Add(SettingsGroup(StatusRow(Tr("学校行事"), events, "status.events", "status-events"),
             SharedStatusRow(DataSet.Links, "status-links"),
-            SharedStatusRow(DataSet.Mapping, "status-mappings"),
-            SharedStatusRow(DataSet.Times, "status-times"),
             SharedStatusRow(DataSet.Syllabus, "status-syllabus"),
-            SettingsRow(Tr("学校アカウントで更新"), () => OpenPage("account"), "status-account", icon: "download")));
+            SharedStatusRow(DataSet.Times, "status-times"),
+            SettingsRow(Tr("リンク・シラバス・授業時刻"), () => OpenPage("account"), "status-account", icon: "download")));
         Add(SettingsGroup(StatusRow(Tr("時間割ファイル"), _model.FileSummary, "materials", "status-files")));
 
         Add(SettingsSectionTitle(Tr("サービス稼働状況")));

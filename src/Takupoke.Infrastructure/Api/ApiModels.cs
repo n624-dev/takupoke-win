@@ -2,10 +2,11 @@ using Takupoke.Core;
 
 namespace Takupoke.Infrastructure.Api;
 
-public enum DataSet { Links, Mapping, Times, Syllabus }
-public enum ApiFailure { Unavailable, InvalidResponse, Authentication, Changed, UnsupportedYear, Storage, AuthenticationTimeout, AuthenticationUnavailable, SignInCancelled }
+public enum DataSet { Links, Times = 2, Syllabus, Campus }
+public enum ApiFailure { Unavailable, InvalidResponse, Authentication, Changed, UnsupportedYear, Storage, AuthenticationTimeout, AuthenticationUnavailable, SignInCancelled, OutsideSchool }
 public sealed class ApiException(ApiFailure failure) : Exception(failure switch
 {
+    ApiFailure.OutsideSchool => "学内ネットワークに接続すると、学内限定のリンクを自動で取得します。",
     ApiFailure.Authentication => "学校アカウントの認証を完了できませんでした。",
     ApiFailure.AuthenticationTimeout => "ブラウザでの認証結果を受け取れないか、認証処理が時間切れになりました。もう一度取得を開始してください。",
     ApiFailure.AuthenticationUnavailable => "認証サーバーと通信できませんでした。通信状態を確認して、もう一度取得を開始してください。保存済みのデータは保持しています。",
@@ -16,10 +17,8 @@ public sealed class ApiException(ApiFailure failure) : Exception(failure switch
     ApiFailure.Storage => "データを保存できませんでした。保存済みの結果は保持しています。",
     _ => "データを取得できませんでした。通信状態を確認して再試行してください。"
 }) { public ApiFailure Failure { get; } = failure; }
-public sealed record RevisionResult(string Revision, bool Changed);
-public sealed record SavedLinks(LinksPayload Payload, string ApiETag, DateTimeOffset CheckedAt, string Revision);
-public sealed record SavedMapping(string Revision, string Version, int SchemaVersion, string ArchiveETag,
-    string ArchiveSha256, string PublishedAt, DateTimeOffset FetchedAt, MappingRules Rules);
+public sealed record RevisionResult(string Revision, bool Changed, bool Downloaded = false);
+public sealed record SavedLinks(LinksPayload Payload, string ApiETag, DateTimeOffset CheckedAt, string Revision = "");
 public sealed record SavedTimes(string Revision, DateTimeOffset FetchedAt, ScheduleTimes Data);
 public sealed record SavedSyllabus(string Revision, DateTimeOffset FetchedAt, SyllabusData Data);
 public sealed record EventRow(string StartDate, string EndDate, string Title, string Tag)

@@ -27,16 +27,18 @@ class Program
     static async Task Main()
     {
         foreach (var scenario in new[] {
-            (Background:true, Tray:true, Setup:true, Before:false, During:false, Failure:false),
-            (Background:false, Tray:true, Setup:true, Before:false, During:false, Failure:false),
-            (Background:true, Tray:false, Setup:true, Before:false, During:false, Failure:false),
-            (Background:true, Tray:true, Setup:false, Before:false, During:false, Failure:false),
-            (Background:true, Tray:true, Setup:true, Before:true, During:false, Failure:false),
-            (Background:true, Tray:true, Setup:true, Before:false, During:true, Failure:false),
-            (Background:true, Tray:true, Setup:true, Before:false, During:false, Failure:true) })
+            (Background:true, Tray:true, Setup:true, Resume:false, Before:false, During:false, Failure:false),
+            (Background:true, Tray:true, Setup:true, Resume:true, Before:false, During:false, Failure:false),
+            (Background:false, Tray:true, Setup:true, Resume:false, Before:false, During:false, Failure:false),
+            (Background:true, Tray:false, Setup:true, Resume:false, Before:false, During:false, Failure:false),
+            (Background:true, Tray:true, Setup:false, Resume:false, Before:false, During:false, Failure:false),
+            (Background:true, Tray:true, Setup:true, Resume:false, Before:true, During:false, Failure:false),
+            (Background:true, Tray:true, Setup:true, Resume:false, Before:false, During:true, Failure:false),
+            (Background:true, Tray:true, Setup:true, Resume:false, Before:false, During:false, Failure:true) })
         {
             StartInBackground = scenario.Background;
             var model = new Model(scenario.Tray, scenario.Setup, scenario.Failure);
+            model.Preferences.Resume = scenario.Resume;
             var window = new MainWindow(model); window.Start();
             await model.LocalStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             if (scenario.Before) window.ShowRequested();
@@ -46,18 +48,18 @@ class Program
             {
                 Require(model.LocalReady, "Local data must be ready before network checks");
                 Require(window.TrayAvailable == scenario.Tray, "Tray preparation must finish before slow network checks");
-                var hidden = scenario.Background && scenario.Tray && scenario.Setup && !scenario.Before;
+                var hidden = scenario.Background && scenario.Tray && scenario.Setup && !scenario.Resume && !scenario.Before;
                 Require(window.AppWindow.Visible == !hidden, "Background visibility must be settled while network is still pending");
                 if (scenario.During) { window.ShowRequested(); Require(window.AppWindow.Visible, "An explicit show during network must remain visible"); }
             }
             finally { model.NetworkRelease.TrySetResult(); await window.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
-            Require(window.AppWindow.Visible == (!scenario.Background || !scenario.Tray || !scenario.Setup || scenario.Before || scenario.During),
+            Require(window.AppWindow.Visible == (!scenario.Background || !scenario.Tray || !scenario.Setup || scenario.Resume || scenario.Before || scenario.During),
                 "Network success/failure must not hide a later explicit show request");
         }
-        Console.WriteLine("Actual startup methods: seven background/foreground/tray/setup/network scenarios passed.");
+        Console.WriteLine("Actual startup methods: eight background/foreground/tray/setup/network scenarios passed.");
     }
 }
-class Preferences { public bool KeepInTray; public bool SetupCompleted; public bool AutoStart; }
+class Preferences { public bool Resume; public int SetupIndex() => Resume ? 1 : -1; public bool KeepInTray; public bool SetupCompleted; public bool AutoStart; }
 class FakeTimer { public void Start() {} }
 class Model
 {

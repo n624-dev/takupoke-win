@@ -66,7 +66,7 @@ public sealed partial class AppViewModel
     {
         Calendars = settings.Calendars.Select(calendar => calendar with
         {
-            Name = CalendarAddress.Hide(calendar.Name, calendar.Address)
+            Name = CalendarAddress.Hide(calendar.Name, calendar.Address).Trim() is { Length: > 0 and <= PersonalCalendar.MaximumName } safe ? safe : Tr("カレンダー")
         }).ToArray()
     };
     private static string DeletionWarning => Key("保存済みの予定の一部を削除できませんでした。次の起動時または設定変更時に、もう一度削除します。");
@@ -141,6 +141,7 @@ public sealed partial class AppViewModel
         {
             if (PersonalStorage != PersonalCalendarStorage.Ready || Locked) return false;
             previous = PersonalCalendars; var next = edit(previous);
+            if (next.Calendars.Any(calendar => string.IsNullOrWhiteSpace(calendar.Name))) return false;
             next = SafeNames(next);
             // Do not adopt files left over from an earlier failed disable.
             if (!previous.Enabled && next.Enabled && !await Task.Run(() => _personalStore.DeleteContents([])))
@@ -184,7 +185,7 @@ public sealed partial class AppViewModel
             : !PersonalCalendars.Enabled ? Tr("先に「カレンダーを表示」をオンにしてください。")
             : PersonalCalendars.Calendars.Count >= PersonalCalendarSettings.MaximumCalendars ? Trf($"登録できるカレンダーは{PersonalCalendarSettings.MaximumCalendars}件までです。")
             : PersonalCalendars.Calendars.Any(other => calendar.Address is not null ? CalendarAddress.SameDestination(other.Address, calendar.Address) : string.Equals(other.File, calendar.File, StringComparison.OrdinalIgnoreCase)) ? Tr("このカレンダーは登録済みです。") : null;
-        name = CalendarAddress.Hide(name.Trim(), calendar.Address);
+        name = CalendarAddress.Hide(name, calendar.Address).Trim();
         if (name.Length > 0 && !PersonalCalendar.ValidName(name)) return Trf($"名前は{PersonalCalendar.MaximumName}文字以内で入力してください。");
         if (Refused() is { } refused) return refused;
         using var session = CancellationTokenSource.CreateLinkedTokenSource(token, _personalSession.Token);
@@ -219,11 +220,13 @@ public sealed partial class AppViewModel
         if (calendar.File is { } path) content = await _calendarFeeds.ReadFileAsync(path, token);
         else if (OfflineTest && !_statusNetwork) throw new CalendarSourceException("オフライン検証中は通信しません。");
         else content = await _calendarFeeds.DownloadAsync(new(calendar.Address!), saved, token);
-        return (content, await Task.Run(() => ParsePersonalCalendar(calendar, content, token), token));
+        var retained = content.Content;
+        var file = await Task.Run(() => ParsePersonalCalendar(calendar, content, token, bytes => retained = bytes), token);
+        return (content with { Content = retained }, file);
     }
-    private static CalendarFile ParsePersonalCalendar(PersonalCalendar calendar, SavedCalendar saved, CancellationToken token)
+    private static CalendarFile ParsePersonalCalendar(PersonalCalendar calendar, SavedCalendar saved, CancellationToken token, Action<byte[]>? keep = null)
     {
-        var file = CalendarFile.Parse(saved.Content, token, calendar.Address);
+        var file = CalendarFile.Parse(saved.Content, token, calendar.Address, keep);
         if (file.Count == 0 && file.Unreadable > 0) throw new CalendarFileException("予定を1件も読み取れませんでした。カレンダーの内容を確認してください。");
         return file;
     }

@@ -161,11 +161,13 @@
         "src/Takupoke.Core/DisplayText.cs",
         "src/Takupoke.Core/LinkModels.cs",
         "src/Takupoke.Core/LinkSearch.cs",
+        "src/Takupoke.Core/SchoolNames.cs",
         "src/Takupoke.Core/MappingRules.cs"
       ],
       "checks": [
         "tests/Takupoke.Core.Tests/LinkSearchTests.cs",
         "tests/Takupoke.Core.Tests/MappingRulesTests.cs",
+        "tests/Takupoke.Core.Tests/SchoolNamesTests.cs",
         "tests/Takupoke.Core.Tests/LinkColorTests.cs"
       ]
     },
@@ -325,6 +327,7 @@
         "src/Takupoke.Core/HomeActivityClock.cs",
         "src/Takupoke.Core/ScheduleModels.cs",
         "src/Takupoke.Core/SchedulePresentation.cs",
+        "src/Takupoke.Core/LessonVisibility.cs",
         "src/Takupoke.Core/ScheduleTimes.cs",
         "src/Takupoke.Core/SchoolDate.cs",
         "src/Takupoke.Core/TimetableEngine.cs",
@@ -336,6 +339,7 @@
         "tests/Takupoke.Core.Tests/ClockEvidenceTests.cs",
         "tests/Takupoke.Core.Tests/HomeActivityClockTests.cs",
         "tests/Takupoke.Core.Tests/SchedulePresentationTests.cs",
+        "tests/Takupoke.Core.Tests/LessonVisibilityTests.cs",
         "tests/Takupoke.Core.Tests/TimetableEngineTests.cs"
       ]
     },
@@ -354,6 +358,8 @@
         "src/Takupoke.Infrastructure/Parsing/PdfTimetableGrid.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfPathEngine.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfPigLayoutReader.cs",
+        "src/Takupoke.Core/RoomLegend.cs",
+        "src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Legend.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.Special.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfScheduleParser.cs",
         "src/Takupoke.Infrastructure/Parsing/PdfTextEngine.cs",
@@ -367,6 +373,7 @@
       ],
       "checks": [
         "tests/Takupoke.Integration.Tests/PdfParsingTests.cs",
+        "tests/Takupoke.Integration.Tests/RoomLegendTests.cs",
         "tests/Takupoke.Integration.Tests/PdfBoundaryTests.cs",
         "tests/Takupoke.Integration.Tests/PdfVisibilityTests.cs"
       ]

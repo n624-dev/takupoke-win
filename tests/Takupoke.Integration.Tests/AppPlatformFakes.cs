@@ -92,8 +92,7 @@ namespace Takupoke.Win.Platform
         public void Cancel() { }
         /// <summary>A fictional sign-in for one test. Without it, signing in is an error.</summary>
         public static Func<string>? SignIn { get; set; }
-        public static IReadOnlyCollection<Takupoke.Infrastructure.Api.DataSet>? Requested { get; private set; }
-        public Task<string> AuthenticateAsync(IReadOnlyCollection<Takupoke.Infrastructure.Api.DataSet> kinds, CancellationToken token) { Requested = kinds; return Task.FromResult((SignIn ?? throw new InvalidOperationException("No authentication in lifecycle fixtures."))()); }
+        public Task<string> AuthenticateAsync(CancellationToken token) { return Task.FromResult((SignIn ?? throw new InvalidOperationException("No authentication in lifecycle fixtures."))()); }
         public void Dispose() { }
     }
     public sealed class WindowsCountdownScheduler : ICountdownScheduler

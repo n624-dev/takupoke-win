@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Text;
 using Takupoke.Core;
@@ -100,7 +99,7 @@ public sealed class ApiClientTests
     private static Task Request(ApiClient client, string kind, CancellationToken token) => kind switch
     {
         "revision" => client.CheckRevisionAsync(DataSet.Links, null, token),
-        "download" => client.DownloadLinksAsync("fake-token", Revision, token),
+        "download" => client.DownloadLinksAsync(DataSet.Links, token),
         _ => client.DownloadEventsAsync(2032, null, token)
     };
     [Theory]
@@ -133,6 +132,8 @@ public sealed class ApiClientTests
         using var http = new HttpClient(new Handler(request =>
         {
             Assert.Null(request.Headers.Authorization);
+            Assert.Equal("/v2/links/public/revision", request.RequestUri!.AbsolutePath);
+            Assert.Equal("local-http-v1", Assert.Single(request.Headers.GetValues("X-Takupoke-Link-Capabilities")));
             Assert.Equal('"' + Revision + '"', Assert.Single(request.Headers.IfNoneMatch).Tag);
             return Response(HttpStatusCode.NotModified);
         }));
@@ -152,19 +153,35 @@ public sealed class ApiClientTests
         using var http = new HttpClient(new Handler(request =>
         {
             Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
-            return Response(HttpStatusCode.OK, "{}", headers: [("X-Links-Revision", new string('B', 43))]);
+            return Response(HttpStatusCode.OK, "{}", headers: [("X-Timetable-Times-Revision", new string('B', 43))]);
         }));
-        Assert.Equal(ApiFailure.Changed, (await Assert.ThrowsAsync<ApiException>(() => Client(http).DownloadLinksAsync("fake-token", Revision))).Failure);
+        Assert.Equal(ApiFailure.Changed, (await Assert.ThrowsAsync<ApiException>(() => Client(http).DownloadTimesAsync("fake-token", Revision))).Failure);
     }
     [Fact]
     public async Task ValidLinksAreDecodedOnlyAfterHeadersAndContentTypeMatch()
     {
-        var payload = new LinksPayload("v1", "sha256-" + new string('a', 64),
-            [new("fake-category", "架空カテゴリ", 1, [new("fake-link", "fake-category", "架空リンク", "https://example.invalid/fake", "blue", true, 1, true, 1, ["かくう"], "かくう|fake")])]);
+        var payload = new LinksPayload("v2", "sha256-" + new string('a', 64),
+            [new("fake-category", "架空カテゴリ", 1, [new("fake-link", "fake-category", "架空リンク", "https://example.invalid/fake", "blue", true, 1, true, 1, ["かくう"], "かくう|fake")])], "public");
         using var http = new HttpClient(new Handler(_ => Response(HttpStatusCode.OK, Encoding.UTF8.GetString(DataCodec.Encode(payload)),
             headers: [("X-Links-Revision", Revision), ("ETag", "\"fake-links\"")])));
-        Assert.Equal("fake-link", Assert.Single((await Client(http).DownloadLinksAsync("fake-token", Revision)).Payload.Items).Id);
+        Assert.Equal(ApiFailure.InvalidResponse, (await Assert.ThrowsAsync<ApiException>(() => Client(http).DownloadLinksAsync(DataSet.Campus))).Failure);
+        Assert.Equal("fake-link", Assert.Single((await Client(http).DownloadLinksAsync(DataSet.Links)).Payload.Items).Id);
     }
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("架空の説明")]
+    public void LinkNotesSurviveSavingWithOrWithoutTheField(string? note)
+    {
+        var item = new LinkItem("fake", "group", "架空", "https://example.invalid/", "blue", true, 0, false, 0, [], "fake", note);
+        var data = new LinksPayload("v2", "sha256-" + new string('a', 64), [new("group", "架空", 0, [item])], "public");
+        var json = System.Text.Json.Nodes.JsonNode.Parse(DataCodec.Encode(data))!;
+        if (note is null) json["categories"]![0]!["buttons"]![0]!.AsObject().Remove("note");
+        var decoded = ApiPayloads.Links(Encoding.UTF8.GetBytes(json.ToJsonString()));
+        var saved = DataCodec.Decode<LinksPayload>(DataCodec.Encode(decoded));
+        Assert.Equal(note, Assert.Single(saved.Validated().Items).Note);
+    }
+
     [Fact]
     public async Task MatchingWeakEventsEtagReusesSavedPayload()
     {
@@ -292,57 +309,20 @@ public sealed class ApiClientTests
         using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new MemoryStream(new byte[1025])) };
         await Assert.ThrowsAsync<ApiException>(() => ApiClient.ReadBoundedAsync(response, 1024, CancellationToken.None));
     }
-    [Theory]
-    [InlineData("digest")]
-    [InlineData("extraFile")]
-    [InlineData("extraProperty")]
-    [InlineData("falseInternational")]
-    [InlineData("duplicateContext")]
-    public void MappingRejectsUnverifiedOrAmbiguousPackages(string mutation)
-    {
-        Assert.ThrowsAny<Exception>(() => ApiPayloads.Mapping(MappingZip(mutation), "fake-v1", Revision, "\"fake-archive\"", DateTimeOffset.UtcNow));
-    }
-    [Fact]
-    public void MappingAcceptsVerifiedV2ContextWithoutExposingSourceCsv()
-    {
-        var saved = ApiPayloads.Mapping(MappingZip(), "fake-v1", Revision, "\"fake-archive\"", DateTimeOffset.UtcNow);
-        Assert.Equal(2, saved.SchemaVersion);
-        Assert.Equal("架空教員A", Assert.Single(saved.Rules.TeacherContexts!).FullName);
-    }
     [Fact]
     public void ApiTimesRejectUnknownFieldsRatherThanIgnoringThem()
     {
         Assert.Throws<ApiException>(() => ApiPayloads.Times("{\"schemaVersion\":1,\"days\":[],\"extra\":true}"u8.ToArray()));
         Assert.Empty(ApiPayloads.Times("{\"schemaVersion\":1,\"days\":[]}"u8.ToArray()).Days);
     }
-    internal static byte[] MappingZip(string? mutation = null, string? rulesJson = null)
-    {
-        const string context = "{\"alias\":\"教A\",\"fullName\":\"架空教員A\",\"subject\":\"架空正式科目A\",\"className\":\"1_CN\",\"schoolYear\":2032}";
-        var json = "{\"subjects\":[{\"alias\":\"科A\",\"fullName\":\"架空正式科目A\"}],\"teachers\":[],\"rooms\":[],\"teacherContexts\":[" + context + "]}";
-        if (mutation == "extraProperty") json = json.Replace("\"alias\":\"科A\"", "\"alias\":\"科A\",\"source\":\"fake\"");
-        if (mutation == "falseInternational") json = json.Replace("\"alias\":\"科A\"", "\"alias\":\"科A\",\"internationalStudent\":false");
-        if (mutation == "duplicateContext") json = json.Replace(context, context + "," + context);
-        var bytes = Encoding.UTF8.GetBytes(rulesJson ?? json);
-        var manifest = DataCodec.Encode(new { schemaVersion = 2, version = "fake-v1", publishedAt = "2032-01-02T03:04:05Z", mappings = new { bytes = bytes.Length, sha256 = mutation == "digest" ? new string('0', 64) : NotificationDiff.Digest(bytes) } });
-        using var output = new MemoryStream();
-        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true))
-        {
-            using (var entry = archive.CreateEntry("manifest.json").Open()) entry.Write(manifest);
-            using (var entry = archive.CreateEntry("mappings.json").Open()) entry.Write(bytes);
-            if (mutation == "extraFile") { using var entry = archive.CreateEntry("fake.csv").Open(); entry.Write("fake"u8); }
-        }
-        return output.ToArray();
-    }
-
     [Fact]
-    public void VerifiedPackagePreservesScopedInternationalRuleBesideGenericAlias()
+    public void ScopedInternationalRuleSurvivesGenericAliasInEitherOrder()
     {
-        const string generic = "{\"alias\":\"架空科目A\",\"fullName\":\"架空正式科目A\"}";
-        const string scoped = "{\"alias\":\"留 架空科目A\",\"fullName\":\"架空正式科目A\",\"classes\":[\"1_CN\"],\"internationalStudent\":true}";
-        foreach (var subjects in new[] { generic + "," + scoped, scoped + "," + generic })
+        var generic = new MappingRule("架空科目A", "架空正式科目A");
+        var scoped = new MappingRule("留 架空科目A", "架空正式科目A", ["1_CN"], true);
+        foreach (var subjects in new[] { new[] { generic, scoped }, new[] { scoped, generic } })
         {
-            var json = "{\"subjects\":[" + subjects + "],\"teachers\":[],\"rooms\":[],\"teacherContexts\":[]}";
-            var rules = ApiPayloads.Mapping(MappingZip(rulesJson: json), "fake-v1", Revision, "\"fake-archive\"", DateTimeOffset.UtcNow).Rules;
+            var rules = new MappingRules(subjects, [], []);
             Assert.True(rules.IsInternational("架空科目A", "1_CN")); Assert.False(rules.IsInternational("架空科目A", "2_CN"));
             var day = new DateOnly(2032, 4, 5);
             foreach (var cls in new[] { "1_CN", "2_CN" })

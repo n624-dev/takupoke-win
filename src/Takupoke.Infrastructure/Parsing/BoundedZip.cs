@@ -8,7 +8,6 @@ public sealed class BoundedZip : IDisposable
     private readonly MemoryStream _stream;
     private readonly ZipArchive _archive;
     private readonly Dictionary<string, ZipArchiveEntry> _entries = new(StringComparer.Ordinal);
-    public IReadOnlyCollection<string> Names => _entries.Keys;
     public BoundedZip(byte[] data, int maximumBytes = 50 * 1024 * 1024, int maximumEntries = 2048,
         int maximumEntryBytes = 32 * 1024 * 1024, int maximumTotalBytes = 64 * 1024 * 1024)
     {

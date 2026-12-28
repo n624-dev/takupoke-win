@@ -1,7 +1,7 @@
 # 状況画面・更新の一括確認・サービス稼働状況
 
 対応関係・宣言名・実行方法のSHA-256：
-`bfa8083688856dec6ee69be3475aa4f92511ab2c7babb74c7d51ba3d2883c700`
+`ec620ee1477e84717a250f26e402e592b4e828ee682d1abb12b10ceb5c1cdaf8`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -31,7 +31,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## [tests/Takupoke.Integration.Tests/AppLifecycleTests.Status.cs](../../tests/Takupoke.Integration.Tests/AppLifecycleTests.Status.cs)
 
 - `OneStatusCheckCoversFilesDistributedDataEventsAndServicesWithoutSigningIn`
-- `StatusCheckWithoutSavedDataNeverStartsAFirstDownload`
+- `StatusCheckOnlyDownloadsAutomaticDataWithoutSavedData`
 - `StatusCheckNamesWhatNeedsAttentionAndKeepsTheSavedData`
 - `StoppingAStatusCheckKeepsDataAndAutomaticChecks`
 - `StoppingAQueuedStatusCheckLeavesTheEarlierOperationAlone`

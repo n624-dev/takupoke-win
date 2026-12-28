@@ -35,9 +35,11 @@ internal static partial class Program
         try
         {
             File.Delete(tokenRequests); File.Delete(privateRequests);
-            Invoke("settings-account");
-            Wait(() => Find("page-account") is not null, "account child screen");
             WriteProbe(mode, "fail"); File.Delete(state);
+            Invoke("settings-account");
+            Wait(() => Find("page-account") is not null && Find("update-account")?.Current.IsEnabled == true
+                && Find("shared-status-Links")?.Current.Name == "要確認", "automatic public check failed");
+            Require(!File.Exists(state) && !File.Exists(tokenRequests), "Automatic downloads require no callback.");
             Invoke("update-account");
             Wait(() => File.Exists(state) && Visible("cancel-operation"), "authentication waits for an OS callback");
             var attemptState = ReadProbe(state);
@@ -50,14 +52,17 @@ internal static partial class Program
             Require(ReadProbe(tokenRequests) == "1" && !File.Exists(privateRequests), "Token failure cannot download school data.");
             const string failure = "学校アカウントの認証を完了できませんでした。";
             Wait(() => Find("account-update-error")?.Current.Name == failure, "authentication failure is visible on the account screen");
+            if (WaitElement("account-update-error").TryGetCurrentPattern(System.Windows.Automation.ScrollItemPattern.Pattern, out var scroll))
+                ((System.Windows.Automation.ScrollItemPattern)scroll).ScrollIntoView();
+            Wait(() => FooterHidden() && Shows(failure), "The visible account warning replaces the duplicate footer");
             Invoke("back-settings");
             Wait(() => Find("page-settings") is not null && ResultVisible(failure),
                 "An error outside the current page still appears in the footer");
             Capture("New-offscreen-failure");
             Navigate("links");
             Wait(() => Find("links-retry") is not null && Find("link-fake-study") is not null, "The link warning and the saved links remain visible together");
-            Wait(() => FooterHidden() && Shows(failure),
-                "The visible link warning replaces the duplicate footer");
+            Wait(() => Shows("学内限定のリンクを取得できませんでした。 保存済みの一覧を表示しています。"),
+                "The campus warning remains visible with cached links");
             Capture("New-links-failed-update");
             // Leave the inline warning before the five-second result expires, then watch it expire.
             Navigate("settings");
@@ -66,9 +71,16 @@ internal static partial class Program
             Capture("New-expired-failure");
             Navigate("links");
             RequireOrder("Link update failure", "links-retry", "link-fake-study");
-            Invoke("links-retry"); WaitElement("page-account");
-            Wait(FooterHidden, "The expired error does not reopen the footer on the account page");
-            Require(Find("account-update-error")?.Current.Name == failure, "The account failure remains available after the transient footer disappears.");
+            WriteProbe(mode, "hold");
+            Invoke("links-retry");
+            Wait(() => Find("links-retry") is null && Find("link-fake-study") is not null && !File.Exists(privateRequests), "Retry downloads links without authentication.");
+            Navigate("settings"); Invoke("settings-account"); WaitElement("page-account");
+            // Opening the page can trigger a second render for the feed check. Its heading is created
+            // before the error panel, and the footer is already hidden during the transition.
+            Wait(() => FooterHidden() && Find("update-account")?.Current.IsEnabled == true
+                && Find("account-update-error")?.Current.Name == failure,
+                "The expired error does not reopen the footer on the account page");
+            Require(FooterHidden() && Find("account-update-error")?.Current.Name == failure, "The account failure remains available after the transient footer disappears.");
             Wait(() => Find("shared-details-Links")?.Current.IsEnabled == true, "The account screen stays usable after the footer disappears.");
             WriteProbe(mode, "hold"); File.Delete(state);
             Invoke("update-account");
@@ -95,8 +107,8 @@ internal static partial class Program
             WriteProbe(mode, "success");
             Wait(() => Find("update-account")?.Current.IsEnabled == true && !Visible("cancel-operation"), "Validated fake authentication completes downloads and releases the UI");
             Wait(() => ResultVisible(), "The successful download result appears in the footer");
-            Require(ReadProbe(privateRequests) == "4", "All four datasets require the verified token and download once.");
-            foreach (var kind in Enum.GetValues<DataSet>()) Require(Find("shared-status-" + kind)?.Current.Name == "取得済み", "Each independently saved dataset shows acquired status.");
+            Require(ReadProbe(privateRequests) == "1", "Only lesson times require the verified token.");
+            foreach (var kind in new[] { DataSet.Links, DataSet.Syllabus, DataSet.Times }) Require(Find("shared-status-" + kind)?.Current.Name == "取得済み", "Each independently saved dataset shows acquired status.");
             Wait(FooterHidden, "success footer automatically hides");
             WriteProbe(Path.Combine(root, "offline-auth-revision.txt"), new string('C', 43));
             WriteProbe(mode, "hold"); File.Delete(state);
@@ -110,8 +122,8 @@ internal static partial class Program
             Invoke("dismiss-status");
             Wait(FooterHidden, "Dismiss hides the result and all footer controls");
             Require(dismissal.Elapsed < TimeSpan.FromSeconds(2), "The result footer can be dismissed immediately.");
-            Require(ReadProbe(privateRequests) == "4", "Cancellation preserves previous data and starts no private downloads.");
-            foreach (var kind in Enum.GetValues<DataSet>()) Require(Find("shared-status-" + kind)?.Current.Name == "取得済み", "Canceled authentication retains all prior datasets.");
+            Require(ReadProbe(privateRequests) == "1", "Cancellation preserves previous data and starts no private downloads.");
+            foreach (var kind in new[] { DataSet.Links, DataSet.Syllabus, DataSet.Times }) Require(Find("shared-status-" + kind)?.Current.Name == "取得済み", "Canceled authentication retains all prior datasets.");
             Invoke("back-settings");
         }
         finally

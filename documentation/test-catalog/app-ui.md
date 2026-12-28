@@ -1,7 +1,7 @@
 # WinUIの表示と操作・リンクの列とTab順・設定とステータス・使い方とアプリ情報・ファイルとPDFの復旧・時間割の右ペインと変更のプレビュー・行選択・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`53273af45527dc772191c72751dda25d7555a7623188c641bccf8bf189c815df`
+`f3abe531f50b384ce405aa500990d5a5b86729beed9e7b43a052b953360f5398`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -93,6 +93,7 @@
 - `RetentionPauseRechecksWithoutActivationAndRespectsUserStop`
 - `HomeBoundaryNotificationsDoNotReplaceTheTimetablePeriodicClock`
 - `ProjectionOwnersReuseAcceptedInputsAndDiscardPrivateReferencesOnLock`
+- `ArtChangesDiscardOnlyTheAffectedTimetableProjection`
 - `LinkNavigationCoalescesAndCachedChecksAvoidBusyAndRedrawWithoutHidingErrorsOrRetention`
 - `InstalledLinkRevisionChangeInvalidatesNavigationCache`
 - `EventMetadataDoesNotOwnBusyAndConcurrentCallersShareOneActualRequest`
@@ -165,7 +166,7 @@
 - `CheckCountdown`
 - `CheckNavigationDuringWrites`
 - `CheckPersonalCalendar`
-- `CheckSyllabusAndDataSelection`
+- `CheckSyllabusAndAutomaticData`
 - `CheckSyllabusChoices`
 - `CheckStatusDetails`
 - `CheckWeekEvents`

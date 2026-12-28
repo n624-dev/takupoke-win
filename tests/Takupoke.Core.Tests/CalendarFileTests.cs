@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Takupoke.Core;
@@ -311,16 +312,22 @@ public sealed class CalendarFileTests
     [Theory]
     [InlineData("https://feed.example.invalid/key-a/?one=key-b&two=key-c")]
     [InlineData("https://feed.example.invalid/key-a/")]
-    public void SubscriptionIsHiddenBeforeTruncationWithoutChangingParameterizedUid(string address)
+    public void SubscriptionIsHiddenBeforeTruncationAndParameterizedUidHashSurvivesReload(string address)
     {
         var text = $"BEGIN:VCALENDAR\nNAME:({address})\nBEGIN:VEVENT\nUID;VALUE=TEXT:{address}\nDTSTART:20320401T090000\n"
             + $"SUMMARY:前 ({address}) 後\nLOCATION:{address}\nEND:VEVENT\nEND:VCALENDAR";
-        var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address);
+        byte[] saved = [];
+        var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address, keep: bytes => saved = bytes);
         Assert.Equal("(feed.example.invalid)", file.Name);
         var item = Assert.Single(Events(file).Events);
         Assert.Equal("前 (feed.example.invalid) 後", item.Title);
         Assert.Equal("feed.example.invalid", item.Location);
-        Assert.Contains("|" + address + "|", item.Id);
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(address)));
+        Assert.Contains("|sha256:" + hash + "|", item.Id);
+        Assert.DoesNotContain(address, item.Id);
+        Assert.DoesNotContain(address, Encoding.UTF8.GetString(saved));
+        var reloaded = CalendarFile.Parse(saved, address: address);
+        Assert.Equal(item.Id, Assert.Single(Events(reloaded).Events).Id);
     }
 
     [Theory]
@@ -392,6 +399,34 @@ public sealed class CalendarFileTests
         Assert.Equal("Zoom:feed.example.invalid", CalendarAddress.Hide("Zoom:" + address, address));
         Assert.Equal("feed.example.invalid" + separator + "Zoom:" + meeting,
             CalendarAddress.Hide(address + separator + "Zoom:" + meeting, address));
+    }
+
+    [Fact]
+    public void CalendarAddressesEndAtPunctuationUnlessItBelongsToTheRegistration()
+    {
+        const string address = "https://feed.example.invalid/calendar";
+        Assert.Equal("予定はfeed.example.invalid,明日", CalendarAddress.Hide("予定はfeed.example.invalid/calendar,明日", address));
+        Assert.Equal("feed.example.invalid,会議", CalendarAddress.Hide(address + ",会議", address));
+        Assert.Equal("other.feed.example.invalid/calendar", CalendarAddress.Hide("other.feed.example.invalid/calendar", address));
+        foreach (var mark in new[] { ",", "、", "。" })
+            Assert.Equal("feed.example.invalid", CalendarAddress.Hide(address + mark + "後半", address + Uri.EscapeDataString(mark) + "後半"));
+    }
+
+    [Fact]
+    public void CalendarIdentifiersAreHiddenEvenWhenShownOutsideALink()
+    {
+        const string id = "fictional-calendar-2032";
+        const string account = "fictional@example.invalid";
+        const string address = "https://feed.example.invalid/" + account + "/" + id;
+        const string meeting = "https://meeting.example.invalid/?user=fictional%40example.invalid";
+        Assert.Equal("予定の確認", CalendarAddress.Hide("予定のfictional%2Dcalendar-2032確認", address));
+        Assert.Equal(meeting, CalendarAddress.Hide(meeting, address));
+        var text = $"BEGIN:VCALENDAR\nNAME:{id}\nBEGIN:VEVENT\nUID:a\nDTSTART:20320401\nSUMMARY:{id}\nLOCATION:{account}\nEND:VEVENT\nEND:VCALENDAR";
+        var file = CalendarFile.Parse(Encoding.UTF8.GetBytes(text), address: address);
+        Assert.Null(file.Name);
+        var item = Assert.Single(Events(file).Events);
+        Assert.Equal("（タイトルなし）", item.Title);
+        Assert.Null(item.Location);
     }
 
     [Fact]

@@ -7,7 +7,7 @@ public sealed record MappingRule(string Alias, string FullName, IReadOnlyList<st
 public sealed record TeacherContextRule(string Alias, string FullName, string Subject, string ClassName, int SchoolYear);
 public sealed record ChangePresentation(LessonNames Before, LessonNames After)
 {
-    /// <summary>The fields as written, used while no name data is installed.</summary>
+    /// <summary>The fields as written when no local rules are available.</summary>
     public static ChangePresentation Source(ScheduleChange change)
     {
         if (!change.IsRoomChange) return new(new(change.BeforeSubject), new(change.AfterSubject, change.Teacher, change.Room));
@@ -18,12 +18,13 @@ public sealed record ChangePresentation(LessonNames Before, LessonNames After)
     }
 }
 public sealed record MappingRules(IReadOnlyList<MappingRule> Subjects, IReadOnlyList<MappingRule> Teachers,
-    IReadOnlyList<MappingRule> Rooms, IReadOnlyList<TeacherContextRule>? TeacherContexts = null)
+    IReadOnlyList<MappingRule> Rooms, IReadOnlyList<TeacherContextRule>? TeacherContexts = null,
+    IReadOnlyList<MappingRule>? ReturnRooms = null, int? SchoolYear = null, IReadOnlyList<RoomLegend.Elective>? Electives = null)
 {
     public static string Comparable(string value) => value.Normalize(NormalizationForm.FormKC).Trim();
     /// <summary>A rule with its names prepared for comparison.</summary>
     private sealed record Entry(MappingRule Rule, string Alias, string FullName);
-    /// <summary>The rules of one list by every text that can select them, in list order. Built once per installed list.</summary>
+    /// <summary>The rules of one list by every text that can select them, in list order. Built once per list.</summary>
     private sealed class RuleIndex
     {
         private readonly Dictionary<string, List<Entry>> _aliases = new(StringComparer.Ordinal), _subjects = new(StringComparer.Ordinal);
@@ -46,12 +47,43 @@ public sealed record MappingRules(IReadOnlyList<MappingRule> Subjects, IReadOnly
     private static readonly ConditionalWeakTable<IReadOnlyList<MappingRule>, RuleIndex> Indexes = new();
     private static RuleIndex Index(IReadOnlyList<MappingRule> rules) => Indexes.GetValue(rules, static list => new(list));
     private static readonly ConditionalWeakTable<IReadOnlyList<TeacherContextRule>, ILookup<(string Alias, string Class, int Year), TeacherContextRule>> Contexts = new();
-    public LessonNames Apply(LessonNames names, string className) => names with
+    public LessonNames Apply(LessonNames names, string className, MaterialKind? kind = null) => names with
     {
-        SubjectFullName = Match(names.Subject, Subjects, className) ?? names.SubjectFullName,
-        TeacherFullName = MetadataName(names.Teacher, Teachers) ?? names.TeacherFullName,
-        RoomFullName = MetadataName(names.Room, Rooms) ?? names.RoomFullName
+        // A self-mapping records a printed subject even when the syllabus has no match.
+        SubjectFullName = Match(names.Subject, Subjects, className) is { } full && (full != names.Subject || string.IsNullOrWhiteSpace(names.SubjectFullName))
+            ? full : names.SubjectFullName,
+        TeacherFullName = MetadataName(names.Teacher, Teachers, alias => ContextualTeacher(alias, names.Subject, className, SchoolYear)) ?? names.TeacherFullName,
+        RoomFullName = (kind == MaterialKind.ExamReturn && ReturnRooms is not null ? Match(names.Room, ReturnRooms) : null)
+            ?? MetadataName(names.Room, Rooms) ?? names.RoomFullName
     };
+    public LessonNames Weekly(NormalLesson lesson, string? art)
+    {
+        var names = Apply(lesson.Names, lesson.ClassName);
+        if (!ArtElective.Applies(lesson.ClassName) || ArtElective.Options(names.Subject) is not { Length: 0 }) return names;
+        var options = Electives is { Count: > 0 } ? Electives.Select(e => e.Option).ToArray() : ArtElective.Choices.ToArray();
+        var teachers = SchoolNames.Parts(names.Teacher);
+        var rooms = SchoolNames.Parts(names.Room);
+        LessonNames Option(int i)
+        {
+            var single = Apply(new(ArtElective.Title([options[i]]), teachers.Length == options.Length ? teachers[i] : names.Teacher,
+                rooms.Length == options.Length ? rooms[i] : names.Room), lesson.ClassName);
+            return single with
+            {
+                SubjectFullName = null,
+                TeacherFullName = teachers.Length == options.Length ? single.TeacherFullName : names.TeacherFullName,
+                RoomFullName = rooms.Length != options.Length ? names.RoomFullName
+                    : Electives is { Count: > 0 } ? Electives[i].Room : single.RoomFullName
+            };
+        }
+        var index = Array.IndexOf(options, art);
+        if (index >= 0) return Option(index);
+        return names with
+        {
+            Subject = ArtElective.Title(options), SubjectFullName = null,
+            TeacherFullName = teachers.Length == options.Length
+                ? string.Join("・", options.Select((_, i) => Option(i).DetailTeacher)) : names.TeacherFullName
+        };
+    }
     private MappingRule[] SubjectCandidates(string source, string className)
     {
         var text = Comparable(source);
@@ -133,7 +165,7 @@ public sealed record MappingRules(IReadOnlyList<MappingRule> Subjects, IReadOnly
         return Unique((exact.Length > 0 ? exact : candidates).Select(r => r.FullName));
     }
     /// <summary>The last parenthesis of a field, full- or half-width: 「架空科目A（架空教員A）」 → (架空科目A, 架空教員A).</summary>
-    private static (string Subject, string Token)? Suffix(string value)
+    internal static (string Subject, string Token)? Suffix(string value)
     {
         if (value.Length == 0 || value[^1] is not (')' or '）')) return null;
         var closing = value[^1]; var opening = closing == ')' ? '(' : '（'; var depth = 0;

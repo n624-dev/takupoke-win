@@ -24,13 +24,13 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(status, Trf($"ステータス、{summary.Title}、利用中のデータ"));
         if (serviceWarning is not null) AutomationProperties.SetHelpText(status, serviceWarning);
         Add(SettingsGroup(status));
-        var update = Enum.GetValues<DataSet>().Any(kind => _model.HasData(kind) && _model.Revisions.GetValueOrDefault(kind)?.Changed == true);
+        var update = _model.HasUpdate(DataSet.Times);
         var failed = _model.SharedCheckFailed || _model.SharedUpdateMessage is not null || _model.DamagedData.Count > 0;
         Add(SettingsSectionTitle(Tr("データ")));
         Add(SettingsGroup(
             SettingsRow(Tr("時間割ファイル"), () => OpenPage("materials"), "settings-materials"),
             SettingsRow(Tr("学校行事"), () => OpenPage("events"), "settings-events"),
-            SettingsRow(Tr("リンク・名称・授業時刻"), () => OpenPage("account"), "settings-account",
+            SettingsRow(Tr("リンク・シラバス・授業時刻"), () => OpenPage("account"), "settings-account",
                 update ? Tr("更新あり") : failed ? Tr("要確認") : null, icon: !update && failed ? "warning" : "download-circle", tone: update || failed ? WarningBrush : null)));
         var initialMainColor = _model.Preferences.MainColor;
         var mainColor = PreferenceControl(new ComboBox { MinWidth = 155 });
@@ -225,16 +225,17 @@ public sealed partial class MainWindow
         ValidateYear();
         Add(Card(Panel(SettingsSectionTitle(Tr("年のない変更日を補完")), SettingInput(year), warning, saveYear)));
     }
-    private void BuildEventsSettings()
+    private void BuildEventsSettings(bool setup = false)
     {
-        TitleText(Tr("学校行事"), "page-events"); BackToSettings();
+        if (setup) Add(SettingsSectionTitle(Tr("学校行事")));
+        else { TitleText(Tr("学校行事"), "page-events"); BackToSettings(); }
         var input = OperationControl(new TextBox { Text = _model.EventsYearText ?? "" });
         var label = Text(Tr("学校年度（空欄なら現在の学校年度）"));
         AutomationProperties.SetName(input, label.Text);
         AutomationProperties.SetAutomationId(input, "events-school-year");
         var details = Panel();
         int? selectedYear = null;
-        var fetch = OperationButton("", () => selectedYear is { } year ? _model.FetchEventsAsync(year) : Task.CompletedTask, "fetch-events");
+        var fetch = OperationButton("", () => selectedYear is { } year ? _model.FetchEventsAsync(year) : Task.CompletedTask, setup ? "setup-events" : "fetch-events");
         void ShowYear()
         {
             details.Children.Clear();
@@ -288,6 +289,11 @@ public sealed partial class MainWindow
     private void BuildNotificationSettings()
     {
         TitleText(Tr("通知・バックグラウンド"), "page-notifications"); BackToSettings();
+        AddNotificationOptions();
+        AddBackgroundOptions();
+    }
+    private void AddNotificationOptions()
+    {
         var changes = PreferenceControl(Switch(Tr("時間割変更"), _model.Preferences.NotifyChanges));
         BindPreferenceToggle(changes, current => current.NotifyChanges, (current, enabled) => current with { NotifyChanges = enabled, NotificationsSetupCompleted = true });
         var special = PreferenceControl(Switch(Tr("試験・返却"), _model.Preferences.NotifySpecials));
@@ -295,6 +301,9 @@ public sealed partial class MainWindow
         Add(Card(Panel(changes, special)));
         Add(Card(Panel(SettingsSectionTitle(Tr("通知の状態")), SettingsDescription(_model.NotificationStatus))));
         if (_model.PlatformPreferenceMessage is { } platformWarning) Add(Card(SettingsDescription(platformWarning)));
+    }
+    private void AddBackgroundOptions()
+    {
         Add(SettingsSectionTitle(Tr("バックグラウンド")));
         var tray = Switch(Tr("通知領域に常駐"), _model.Preferences.KeepInTray, _desktop is not null);
         BindPreferenceToggle(tray, current => current.KeepInTray, (current, enabled) => current with { KeepInTray = enabled },

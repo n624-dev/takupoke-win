@@ -94,7 +94,7 @@ public sealed partial class MainWindow : Window
         };
         AppWindow.Closing += (_, args) =>
         { if (!_exitRequested && _model.Preferences.KeepInTray && _desktop?.TrayAvailable == true) { args.Cancel = true; AppWindow.Hide(); } };
-        Closed += async (_, _) => { _windowActive = false; UpdateStatusVisibility(); _themeTimer?.Stop(); CloseBrowser(); _installerClose?.Dispose(); _desktop?.Dispose(); Program.OpenRequested = null; await _model.DisposeAsync(); };
+        Closed += async (_, _) => { _linkSearch = null; _windowActive = false; UpdateStatusVisibility(); _themeTimer?.Stop(); CloseBrowser(); _installerClose?.Dispose(); _desktop?.Dispose(); Program.OpenRequested = null; await _model.DisposeAsync(); };
         Program.OpenRequested = () => DispatcherQueue.TryEnqueue(ShowWindow);
         // Without this the installer still ends the app, only later and by force.
         try { _installerClose = new(WinRT.Interop.WindowNative.GetWindowHandle(this), () => DispatcherQueue.TryEnqueue(() => { _exitRequested = true; Close(); })); }
@@ -137,15 +137,23 @@ public sealed partial class MainWindow : Window
                 try { await DesktopIntegration.SetAutoStartAsync(true); }
                 catch { await Message(Tr("自動起動を設定できません"), Tr("Windowsへのサインイン時に起動する設定を反映できませんでした。設定の「通知・バックグラウンド」で設定し直してください。")); }
             }
-            if (_desktop.TrayAvailable && Program.StartInBackground && _model.Preferences.SetupCompleted && !_foregroundRequested) AppWindow.Hide();
+            if (_desktop.TrayAvailable && Program.StartInBackground && _model.Preferences.SetupCompleted && _model.Preferences.SetupIndex() < 0 && !_foregroundRequested) AppWindow.Hide();
         }
         await _model.RefreshAfterInitializationAsync();
         OfferInitialSetup();
     }
     private void OfferInitialSetup()
     {
-        if (_ready && !_initialSetupOffered && !_model.OfflineTest && !_model.Locked && !_model.Busy && _model.PreferencesReady && !_model.Preferences.SetupCompleted)
-            _ = InitialSetup();
+        if (!_ready || _initialSetupOffered || _model.Locked || _model.Busy || !_model.PreferencesReady) return;
+        if (_model.PeriodChangedNotice || _model.RetentionReadFailed || _model.RetentionRecoveryNeeded) return;
+        if (_model.Preferences.SetupIndex() >= 0) { _ = InitialSetup(); return; }
+        if (_model.OfflineTest || _model.Preferences.SetupCompleted) return;
+        if (_model.TimesRecord is not null || _model.Materials.Values.Any(item => item.Source is not null))
+        {
+            _initialSetupOffered = true;
+            _ = _model.SavePreferencesAsync(p => p with { SetupCompleted = true });
+        }
+        else _ = InitialSetup();
     }
     private void ShowWindow() { _foregroundRequested = true; AppWindow.Show(); Activate(); }
     private void Navigation_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -209,25 +217,29 @@ public sealed partial class MainWindow : Window
         Activity.Visibility = CancelButton.Visibility = _model.Busy ? Visibility.Visible : Visibility.Collapsed;
         PageHost.IsEnabled = WeekPane.IsEnabled = !_model.Locked;
         foreach (var control in _operationControls)
-            control.IsEnabled = !_model.Busy && _model.PreferencesReady && !_model.Locked &&
-                (_selectedData.Count > 0 || AutomationProperties.GetAutomationId(control) is not ("setup-account" or "update-account"));
+            control.IsEnabled = !_model.Busy && _model.PreferencesReady && !_model.Locked;
         foreach (var control in _preferenceControls) control.IsEnabled = _model.PreferencesReady && !_model.Locked;
     }
     private (bool, bool, bool, bool) _renderedRecovery;
+    private int _renderedSetupIndex = -1;
     private void Render()
     {
         if (_dialogOpen || DeferRenderForPopups()) { UpdateStatus(); return; }
         _popupRenderPending = false;
         var recoveryState = (_model.PeriodChangedNotice, _model.RetentionReadFailed, _model.RetentionRecoveryNeeded, _model.Locked);
         if (_renderedRecovery != recoveryState) { _formPage = null; _renderedRecovery = recoveryState; }
+        var setupIndex = _page == "setup" ? _model.Preferences.SetupIndex() : -1;
+        var stepChanged = _renderedSetupIndex != setupIndex;
+        _renderedSetupIndex = setupIndex;
+        if (stepChanged) _formPage = null;
         if (RefreshForm()) return;
-        var pageChanged = _renderedPage != _page;
+        var pageChanged = _renderedPage != _page || stepChanged;
         if (!pageChanged && _page == "timetable" && !_restoringTimetableScroll && _timetableScroller is { } previousScroller)
             _timetableScrollPosition = (_timetableScrollKey, previousScroller.HorizontalOffset, _pageScrollTarget ?? PageScroller.VerticalOffset);
         else if (pageChanged) _timetableScrollPosition = null;
         _timetableScroller = null; _renderedPage = _page;
         var focused = RootGrid.XamlRoot is null ? null : FocusManager.GetFocusedElement(RootGrid.XamlRoot) as FrameworkElement;
-        var focusId = focused is null ? "" : AutomationProperties.GetAutomationId(focused);
+        var focusId = stepChanged || focused is null ? "" : AutomationProperties.GetAutomationId(focused);
         // Keep body text on theme brushes; tint only standard controls and explicit actions.
         RootGrid.Resources.ThemeDictionaries.Clear();
         if (_model.Preferences.MainColor != "default")
@@ -254,6 +266,7 @@ public sealed partial class MainWindow : Window
             ((SolidColorBrush)((ResourceDictionary)Navigation.Resources.ThemeDictionaries[theme])["NavigationViewSelectionIndicatorForeground"]).Color = MainAccentColor(theme == "Dark");
         _inlineStatus = null; _statusInView = false;
         ResetWeekPane(pageChanged);
+        _linkSearch = null;
         PageContent.Children.Clear(); _operationControls.Clear(); _preferenceControls.Clear();
         UpdatePageLayout();
         PageContent.Spacing = 24;
@@ -283,7 +296,7 @@ public sealed partial class MainWindow : Window
         if (_model.PeriodChangedNotice && !_model.Locked)
         {
             PageContent.Children.Insert(0, Card(Panel(SettingsSectionTitle(Tr("保存データを削除しました")),
-                Text(Tr("保存期間が切り替わりました。ファイルを選び直し、学校アカウントでデータを再取得してください。")),
+                Text(Tr("保存期間が切り替わりました。ファイルを選び直し、学校アカウントで授業時刻を再取得してください。")),
                 PreferenceControl(Button(Tr("設定する"), () => { _model.DismissPeriodNotice(); return InitialSetup(); }, "period-setup")),
                 Button(Tr("あとで"), () => { _model.DismissPeriodNotice(); Render(); return Task.CompletedTask; }, "period-later"))));
         }
@@ -416,8 +429,11 @@ public sealed partial class MainWindow : Window
         }
         finally { _selectingMaterial = false; Render(); }
     }
-    private Task InitialSetup()
+    private async Task InitialSetup()
     {
-        _initialSetupOffered = true; _setupStep = 0; return OpenPage("setup");
+        _initialSetupOffered = true;
+        var visit = _pageVersion;
+        if (_model.Preferences.SetupIndex() < 0 && !await _model.SavePreferencesWithResultAsync(p => p.AtSetupStep(0))) return;
+        if (visit == _pageVersion && !_model.Locked) await OpenPage("setup");
     }
 }

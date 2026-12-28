@@ -1,7 +1,7 @@
 # リンク・検索・名称対応
 
 対応関係・宣言名・実行方法のSHA-256：
-`51e42d320c0a319722b3f30c783c4d6b27085803017ec85e2937c5e6c3fcc4fa`
+`4fd9e071d3d744011a197ea0b68634260b4719a68063f02a7f5e3eeff84070f8`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -15,10 +15,12 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - [src/Takupoke.Core/DisplayText.cs](../../src/Takupoke.Core/DisplayText.cs)
 - [src/Takupoke.Core/LinkModels.cs](../../src/Takupoke.Core/LinkModels.cs)
 - [src/Takupoke.Core/LinkSearch.cs](../../src/Takupoke.Core/LinkSearch.cs)
+- [src/Takupoke.Core/SchoolNames.cs](../../src/Takupoke.Core/SchoolNames.cs)
 - [src/Takupoke.Core/MappingRules.cs](../../src/Takupoke.Core/MappingRules.cs)
 
 ## [tests/Takupoke.Core.Tests/LinkSearchTests.cs](../../tests/Takupoke.Core.Tests/LinkSearchTests.cs)
 
+- `SetupUsesTheExactFileListLabelFromThePublicFeed`
 - `LateSearchTermsRetainMatchesAndMatchKindPriority`
 - `LongVowelVariantsKeepTheirVowel`
 - `LongUVowelNeverBecomesO`
@@ -42,8 +44,17 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ScopedInternationalRuleWinsOverGenericAliasRegardlessOfOrder`
 - `ContextualTeacherAndConfirmedRoomSeparateInEitherOrder`
 
+## [tests/Takupoke.Core.Tests/SchoolNamesTests.cs](../../tests/Takupoke.Core.Tests/SchoolNamesTests.cs)
+
+- `IdentityRuleKeepsTheSavedLessonNameUntilASyllabusMatchIsFound`
+- `OnlyTheMatchingYearGradeDepartmentAndSubjectsTeachersCanExpandNames`
+- `ChangeOnlyAbbreviationsUseConfirmedSuffixesAndKeepUnknownParentheses`
+- `ReturnNotesWinOnlyForReturnsAndConflictingRoomsStayUnchanged`
+- `FirstYearUsesAllDepartmentsAndThePrintedElectiveOrder`
+
 ## [tests/Takupoke.Core.Tests/LinkColorTests.cs](../../tests/Takupoke.Core.Tests/LinkColorTests.cs)
 
 - `ListWithAnUnknownColorIsAcceptedAndShowsThatLinkInGray`
+- `MergedListsPreferPublicIdsAndPreserveTieOrder`
 - `OtherDefectsStillRejectTheWholeList`
 - `UnknownPersonalColorIsKeptButNeverNewlyAccepted`

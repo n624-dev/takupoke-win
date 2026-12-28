@@ -109,12 +109,12 @@ internal static partial class Program
                 Wait(() =>
                 {
                     if (Shows("検索結果") != search || Find("link-fake-study") is not { } study || Find("link-fake-second") is not { } other) return false;
-                    var a = study.Current.BoundingRectangle; var b = other.Current.BoundingRectangle;
+                    var a = other.Current.BoundingRectangle; var b = study.Current.BoundingRectangle;
                     return !a.IsEmpty && !b.IsEmpty && (wide ? a.Top == b.Top && a.Right < b.Left : a.Bottom < b.Top && a.Left == b.Left);
                 }, "Links follow reading order at both widths");
-                RequireOrder("Links", "link-fake-study", "link-menu-fake-study", "link-fake-second", "link-menu-fake-second");
-                WaitElement("link-fake-study").SetFocus();
-                foreach (var id in new[] { "link-menu-fake-study", "link-fake-second", "link-menu-fake-second" })
+                RequireOrder("Links", "link-fake-second", "link-menu-fake-second", "link-fake-study", "link-menu-fake-study");
+                WaitElement("link-fake-second").SetFocus();
+                foreach (var id in new[] { "link-menu-fake-second", "link-fake-study", "link-menu-fake-study" })
                 {
                     System.Windows.Forms.SendKeys.SendWait("{TAB}");
                     Wait(() => Find(id)?.Current.HasKeyboardFocus == true, "Tab moves to " + id);
@@ -390,23 +390,31 @@ internal static partial class Program
                     if (child == "help")
                     {
                         Invoke("はじめに");
-                        Wait(() => Shows("2. データを取得する") && Shows("5. クラスを選ぶ"), "Setup help has distinct sections");
+                        Wait(() => Shows("1. データを取得する") && Shows("4. クラスを選ぶ") && Shows("6. 学校行事を取得する"), "Setup help has distinct sections");
                         Capture(theme + "-help-setup"); Confirm();
                     }
                     if (child == "setup")
                     {
-                        Invoke("setup-next"); WaitElement("setup-onedrive"); Capture(theme + "-setup-files");
+                        Invoke("setup-next"); WaitElement("setup-onedrive"); WaitElement("setup-file-list"); Capture(theme + "-setup-onedrive");
+                        Invoke("setup-next"); WaitElement("select-material-Timetable"); Capture(theme + "-setup-files");
                         Invoke("setup-next"); WaitElement("setup-class"); Capture(theme + "-setup-class");
+                        Invoke("setup-next"); WaitElement("setup-notifications"); Capture(theme + "-setup-notifications");
+                        Invoke("setup-enable"); Wait(() => Shows("通知の状態") && Find("setup-enable") is null, "Notification types are available after enabling");
+                        Capture(theme + "-setup-notification-options");
+                        Invoke("setup-next"); WaitElement("setup-events"); Capture(theme + "-setup-events");
+                        Invoke("setup-next"); WaitElement("page-home");
                     }
                     if (child == "account")
-                        foreach (var kind in Enum.GetValues<DataSet>())
+                    {
+                        foreach (var kind in new[] { DataSet.Links, DataSet.Syllabus, DataSet.Times })
                         {
                             Invoke("shared-details-" + kind); WaitElement("shared-detail-status");
-                            if (kind == DataSet.Mapping) Require(Shows("バージョン") && Shows("件数"), "The mapping detail includes its total");
+                            if (kind == DataSet.Links) Require(Shows("公開リンク") && Shows("学内限定のリンク") && Shows("件数"), "The links detail separates the two lists.");
                             if (kind == DataSet.Times) Require(Shows("08:50〜09:35") && Shows("1限"), "The time and period are separate fields");
                             Capture(theme + "-data-" + kind); Invoke(ByName("閉じる"));
                             Wait(() => Find("shared-detail-status") is null, "Data detail closed");
                         }
+                    }
                     if (child == "events")
                     {
                         Enter("events-school-year", "9999");
@@ -440,7 +448,7 @@ internal static partial class Program
             }
             finally { Stop(); }
         }
-        foreach (var (theme, percent) in new[] { ("Light", 200), ("Dark", 150) })
+        foreach (var (theme, percent) in new[] { ("Light", 200), ("Dark", 150), ("Dark", 200) })
         {
             SetTextScale(accessibility, percent);
             Environment.SetEnvironmentVariable("TAKUPOKE_TEST_THEME", theme);
@@ -490,6 +498,17 @@ internal static partial class Program
                 var window = _window!.Current.BoundingRectangle;
                 Require(SetWindowPos(_process!.MainWindowHandle, 0, (int)window.Left, (int)window.Top, 680, 680, 0x0044), "Resize the enlarged review window");
                 Navigate("settings"); Capture(theme + "-" + percent + "-settings-narrow");
+                OpenSetting("setup"); Invoke("setup-next"); WaitElement("setup-file-list");
+                Capture(theme + "-" + percent + "-setup-onedrive-narrow");
+                var page = (ScrollPattern)WaitElement("page-scroller").GetCurrentPattern(ScrollPattern.Pattern);
+                page.SetScrollPercent(ScrollPattern.NoScroll, 42);
+                Capture(theme + "-" + percent + "-setup-shortcut-narrow");
+                page.SetScrollPercent(ScrollPattern.NoScroll, 68);
+                Capture(theme + "-" + percent + "-setup-destination-narrow");
+                page.SetScrollPercent(ScrollPattern.NoScroll, 100);
+                Wait(() => Visible("setup-later"), "OneDrive setup scrolls to the end");
+                Capture(theme + "-" + percent + "-setup-sync-narrow");
+                Invoke("setup-later"); WaitElement("page-home");
                 OpenSetting("status"); WaitElement("status-events"); Capture(theme + "-" + percent + "-status-narrow");
                 OpenSetting("materials"); Capture(theme + "-" + percent + "-materials-narrow"); Invoke("material-details-Changes"); WaitElement("materials-school-year");
                 Capture(theme + "-" + percent + "-changes-narrow");
@@ -522,6 +541,10 @@ internal static partial class Program
         await store.WriteAsync(lease, "api.times", new SavedTimes(new string('A', 43), now,
             new ScheduleTimes(1, [new(monday.Iso(), ScheduleTimes.Normal.OrderBy(pair => pair.Key)
                 .Select(pair => new PeriodTime(pair.Key, pair.Value.Start, pair.Value.End)).ToArray())]).Validated()));
+        var fileList = new LinkItem("fake-files", "fake-files-group", "デンパポータル ファイル一覧",
+            "https://example.invalid/files", "blue", false, 1, false, 0, [], "架空ファイル一覧");
+        await store.WriteAsync(lease, "api.links.public", new SavedLinks(new("v2", "sha256-" + new string('a', 64),
+            [new("fake-files-group", "架空資料", 2, [fileList])], "public"), "\"fake-public\"", now, new string('A', 43)));
         // Review screenshots show complete, entirely fictional input states.
         // Main regressions independently delete their source to check retention.
         var bytes = new byte[] { 0x50, 0x4b, 0x03, 0x04 }.Concat(Encoding.UTF8.GetBytes("Entirely fictional accepted change-list fixture.")).ToArray();

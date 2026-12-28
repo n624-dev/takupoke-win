@@ -88,17 +88,25 @@ public sealed class CalendarFile
     private CalendarFile() { }
 
     /// <exception cref="CalendarFileException">The content cannot be used as a calendar.</exception>
-    public static CalendarFile Parse(byte[] bytes, CancellationToken token = default, string? address = null)
+    public static CalendarFile Parse(byte[] bytes, CancellationToken token = default, string? address = null, Action<byte[]>? keep = null)
     {
         token.ThrowIfCancellationRequested();
         if (bytes.Length > MaximumBytes) throw new CalendarFileException("カレンダーのサイズが上限（10MB）を超えています。");
         var file = new CalendarFile();
-        var calendars = Components(Text(bytes), token);
-        file.Name = calendars.Select(calendar => (calendar.First("X-WR-CALNAME") ?? calendar.First("NAME"))?.Value).Select(value => Display(Line(value), PersonalCalendar.MaximumName, address)).FirstOrDefault(value => value.Length > 0);
+        var filter = CalendarAddress.Filter(address);
+        var retained = keep is null ? null : new StringBuilder();
+        var calendars = Components(Text(bytes), token, retained, filter);
+        file.Name = calendars.Select(calendar => (calendar.First("X-WR-CALNAME") ?? calendar.First("NAME"))?.Value).Select(value => Display(Line(value), PersonalCalendar.MaximumName, filter)).FirstOrDefault(value => value.Length > 0);
         file.Color = calendars.Select(calendar => calendar.First("X-APPLE-CALENDAR-COLOR")?.Value).Select(HexColor).FirstOrDefault(value => value is not null);
         var entries = new List<Entry>();
-        foreach (var calendar in calendars) file.Read(calendar, entries, address, token);
+        foreach (var calendar in calendars) file.Read(calendar, entries, filter, token);
         file.Resolve(entries, token);
+        if (retained is not null)
+        {
+            var content = Encoding.UTF8.GetBytes(retained.ToString());
+            if (content.Length > MaximumBytes) throw new CalendarFileException("カレンダーのサイズが上限（10MB）を超えています。");
+            keep!(content);
+        }
         return file;
     }
 
@@ -170,7 +178,7 @@ public sealed class CalendarFile
     private static DateTime Shift(DateTime value, TimeSpan by) =>
         new(Math.Clamp(value.Ticks + by.Ticks, DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks));
 
-    private void Read(Component calendar, List<Entry> entries, string? address, CancellationToken token)
+    private void Read(Component calendar, List<Entry> entries, Func<string, string> filter, CancellationToken token)
     {
         var described = calendar.Children.Where(child => child.Name == "VTIMEZONE").Select(child => (Id: child.First("TZID")?.Value.Trim() ?? "", Zone: child))
             .GroupBy(item => item.Id).ToDictionary(group => group.Key, group => group.Last().Zone);
@@ -193,7 +201,7 @@ public sealed class CalendarFile
             token.ThrowIfCancellationRequested();
             try
             {
-                var entry = Event(component, Zone, dateZone, "#" + (entries.Count + 1), cancel, address);
+                var entry = Event(component, Zone, dateZone, "#" + (entries.Count + 1), cancel, filter);
                 if (entry.ThisAndFuture && !entry.Cancelled) Unreadable++;
                 entries.Add(entry);
             }
@@ -247,7 +255,7 @@ public sealed class CalendarFile
         });
     }
 
-    private static Entry Event(Component component, Func<string, CalendarZone> zone, string? dateZone, string fallback, bool cancel, string? address)
+    private static Entry Event(Component component, Func<string, CalendarZone> zone, string? dateZone, string fallback, bool cancel, Func<string, string> filter)
     {
         if (component.Broken || component.All("RECURRENCE-ID").Skip(1).Any()) throw new FormatException("Broken event.");
         var uid = component.First("UID")?.Value.Trim();
@@ -302,7 +310,8 @@ public sealed class CalendarFile
         {
             Uid = string.IsNullOrEmpty(uid) ? fallback : uid, Anonymous = string.IsNullOrEmpty(uid),
             OriginalTitle = PersonalEventDay.Normalized(title), OriginalLocation = PersonalEventDay.Normalized(location),
-            Title = Display(title, MaximumText, address), Location = location.Length == 0 ? null : Display(location, MaximumText, address),
+            Title = Display(title, MaximumText, filter) is { Length: > 0 } shown ? shown : Tr("（タイトルなし）"),
+            Location = Display(location, MaximumText, filter) is { Length: > 0 } place ? place : null,
             Start = start, Length = length, Replaces = replaces, Rule = rule, Ended = ended,
             Sequence = sequence
         };
@@ -441,7 +450,27 @@ public sealed class CalendarFile
         try { return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(joined, 0, length).TrimStart('\uFEFF'); }
         catch (DecoderFallbackException) { throw new CalendarFileException("カレンダーの文字コードを確認できません。UTF-8の.ics形式で書き出してください。"); }
     }
-    private static List<Component> Components(string text, CancellationToken token)
+    private static bool Used(string component, string name) => component switch
+    {
+        "VCALENDAR" => name is "METHOD" or "NAME" or "X-WR-CALNAME" or "X-WR-TIMEZONE" or "X-APPLE-CALENDAR-COLOR",
+        "VEVENT" => name is "DTSTART" or "DTEND" or "DURATION" or "UID" or "SUMMARY" or "LOCATION" or "STATUS" or "SEQUENCE"
+            or "RRULE" or "EXRULE" or "RDATE" or "EXDATE" or "RECURRENCE-ID" or "X-MICROSOFT-CDO-ALLDAYEVENT",
+        "VTIMEZONE" => name == "TZID",
+        "STANDARD" or "DAYLIGHT" => name is "DTSTART" or "TZOFFSETFROM" or "TZOFFSETTO" or "RRULE" or "RDATE",
+        _ => false
+    };
+
+    private static string SavedLine(Property property, string line, Func<string, string> filter)
+    {
+        if (property.Name is not ("SUMMARY" or "LOCATION" or "UID" or "NAME" or "X-WR-CALNAME")) return line;
+        // Text parameters can themselves contain an address. None are used for these fields.
+        if (property.Name == "UID") return "UID:" + property.Value;
+        var text = Line(property.Value);
+        var safe = filter(text);
+        return property.Name + ":" + (safe == text ? property.Value : safe.Replace("\\", "\\\\"));
+    }
+
+    private static List<Component> Components(string text, CancellationToken token, StringBuilder? retained, Func<string, string> filter)
     {
         static CalendarFileException Broken() => new("カレンダー（.ics形式）として読み取れません。");
         var calendars = new List<Component>(); var open = new Stack<Component>(); var lines = 0; var components = 0;
@@ -455,6 +484,8 @@ public sealed class CalendarFile
             {
                 if (open.Count == 0 || open.Peek().Name != "VEVENT") throw Broken();
                 open.Peek().Broken = true;
+                // Preserve the unreadable event on reload without keeping its malformed text.
+                retained?.Append("\n!");
                 continue;
             }
             if (property.Name == "BEGIN")
@@ -468,7 +499,27 @@ public sealed class CalendarFile
             }
             else if (open.Count == 0) throw Broken();
             else if (property.Name == "END") { if (open.Pop().Name != property.Value.Trim().ToUpperInvariant()) throw Broken(); }
-            else open.Peek().Properties.Add(property);
+            else
+            {
+                if (!Used(open.Peek().Name, property.Name)) continue;
+                if (property.Name == "UID")
+                {
+                    // Use the same opaque ID before and after reload, including for cancellations.
+                    var id = Line(property.Value);
+                    if (filter(id) != id)
+                    {
+                        var bytes = Encoding.UTF8.GetBytes(property.Value.Trim());
+                        property = property with { Value = "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) };
+                    }
+                }
+                open.Peek().Properties.Add(property);
+                if (retained is not null) line = SavedLine(property, line, filter);
+            }
+            if (retained is not null)
+            {
+                if (retained.Length != 0) retained.Append('\n');
+                retained.Append(line);
+            }
         }
         if (calendars.Count == 0) throw Broken();
         if (open.Count > 0) throw new CalendarFileException("カレンダーが途中で切れています。");
@@ -508,9 +559,9 @@ public sealed class CalendarFile
         }
         return text.ToString().Trim();
     }
-    private static string Display(string value, int maximum, string? address)
+    private static string Display(string value, int maximum, Func<string, string> filter)
     {
-        var result = CalendarAddress.Hide(value, address);
+        var result = filter(value).Trim();
         if (result.Length <= maximum) return result;
         var elements = StringInfo.GetTextElementEnumerator(result);
         for (var count = 0; count < maximum; count++)

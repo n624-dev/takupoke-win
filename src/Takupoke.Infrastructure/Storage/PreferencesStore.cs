@@ -63,9 +63,11 @@ public sealed class PreferencesStore(string root)
     private async Task WriteAsync(UserPreferences preferences, CancellationToken token)
     {
         var saved = JsonNode.Parse(DataCodec.Encode(preferences.Validated()))!.AsObject();
+        if (string.IsNullOrEmpty(preferences.SetupStep)) saved.Remove("setupStep");
         if (preferences.MainColor == "default") saved.Remove("mainColor");
         if (preferences.Language == "system") saved.Remove("language");
         if (preferences.SyllabusDepartment.Length == 0) saved.Remove("syllabusDepartment");
+        if (preferences.ArtElective.Length == 0) saved.Remove("artElective");
         await DataCodec.AtomicWriteAsync(_file, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(saved, DataCodec.Options), token);
     }
 }

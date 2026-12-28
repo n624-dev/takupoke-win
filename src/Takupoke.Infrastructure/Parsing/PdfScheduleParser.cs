@@ -8,8 +8,8 @@ namespace Takupoke.Infrastructure.Parsing;
 
 public static partial class PdfScheduleParser
 {
-    public const int TimetableVersion = 17;
-    public const int SpecialVersion = 17;
+    public const int TimetableVersion = 18;
+    public const int SpecialVersion = 18;
     private const int MaximumRecords = 10000;
     private static string Joined(IEnumerable<PdfGlyph> glyphs) => string.Concat(glyphs.Select(g => g.Text));
     private static string Heading(PdfPageLayout page, double fraction) => PdfGrid.Key(string.Concat(PdfGrid.Rows(page.Glyphs.Where(g => g.Cy < page.Height * fraction)).Select(Joined)));
@@ -73,7 +73,7 @@ public static partial class PdfScheduleParser
                 }
         }
         if (classes.Count == 0 || output.Count == 0) throw new PdfParseException("P04", 1);
-        return new(year, heading.Contains("前期") ? "前期" : "後期", output.Select(ClassAssignment.Assign).ToArray());
+        return new(year, heading.Contains("前期") ? "前期" : "後期", output.Select(ClassAssignment.Assign).ToArray()) { Legend = ReadLegend(pages, token) };
     }
 
     private static bool IsPeriodAnnotation(string text) =>

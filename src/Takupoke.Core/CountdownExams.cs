@@ -115,11 +115,11 @@ public sealed record CountdownCard(Guid Id, string Title, CountdownDates? Dates,
         && c.Preferences.Lookahead.Includes(dates.Phase(today))), today).Take(3).ToArray();
 }
 
-public sealed record CountdownClassSelection(IReadOnlyList<string> Classes, bool International)
+public sealed record CountdownClassSelection(IReadOnlyList<string> Classes, bool International, string ArtRevision = "")
 {
     /// <summary>Identifies the selection without storing the class names.</summary>
     public string? Scope => Classes.Count == 0 ? null : CountdownText.Digest(
-        [International ? "true" : "false", .. Classes.Order(StringComparer.Ordinal)]);
+        [(International ? "true" : "false") + ArtRevision, .. Classes.Order(StringComparer.Ordinal)]);
 }
 internal static class CountdownText
 {
@@ -211,7 +211,7 @@ public static class CountdownEvaluator
                 source.Issue, null, source.Expiry, subjects,
                 // Any accepted input that could move the exam makes a new target, so old reservations never stay behind.
                 CountdownText.Digest([text, source.ExamDigest, source.ChangeDigest, source.MappingRevision,
-                    selection.International ? "true" : "false", .. selection.Classes, .. subjects]), scope,
+                    (selection.International ? "true" : "false") + selection.ArtRevision, .. selection.Classes, .. subjects]), scope,
                 Progress(key, start, day, inputs.ClassOrigins ?? [], new(null, scope, day), inputs)));
         }
         return results.Count > 0 ? results

@@ -16,7 +16,7 @@ namespace Takupoke.Win.UITests;
 
 internal static partial class Program
 {
-    private static void Start(string executable)
+    private static void Start(string executable, bool resumeSetup = false)
     {
         _process = Process.Start(new ProcessStartInfo(Path.GetFullPath(executable)) { UseShellExecute = false }) ?? throw new InvalidOperationException("App did not start.");
         Wait(() =>
@@ -29,7 +29,8 @@ internal static partial class Program
                 throw new InvalidOperationException("The isolated app could not be positioned on the test desktop.");
             _window = AutomationElement.FromHandle(_process.MainWindowHandle); return _window is not null;
         }, "WinUI window");
-        Wait(() => Find("page-home") is not null && Find("refresh-home")?.Current.IsEnabled == true, "app initialization");
+        if (resumeSetup) Wait(() => Find("page-setup") is not null && Find("setup-onedrive") is not null, "Resume OneDrive setup after restart");
+        else Wait(() => Find("page-home") is not null && Find("refresh-home")?.Current.IsEnabled == true, "app initialization");
     }
     private static void Stop()
     {

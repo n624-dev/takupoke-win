@@ -63,11 +63,8 @@ public sealed partial class MaterialCoordinator
             reconcile(settled);
         }
         if (view.RequiresLayoutConfirmation || view.Conflicts.Count > 0) throw new ChangeParseException(ChangeErrorCode.StaleConfirmation);
-        var (analysis, personal) = await ParseInBackground(() => AnalyzeCorrected(source, view, view.Edits, year, now, previous, manual: false, token), token);
-        // Nobody has seen this file yet, so it must not empty the schedule by itself.
-        if (analysis.Changes!.Count == 0 && analysis.UnresolvedChanges is null && saved.ReviewedDigest != source.Digest)
-            throw new ChangeParseException(ChangeErrorCode.StaleConfirmation);
-        return (analysis, personal);
+        // Resolve accepts an empty result only when every remaining row has a confirmed exclusion.
+        return await ParseInBackground(() => AnalyzeCorrected(source, view, view.Edits, year, now, previous, manual: false, token), token);
     }
 
     private static (MaterialAnalysis Analysis, PersonalChangeSettings Personal) AnalyzeCorrected(SourceRecord source, ChangeWorkbookReview view,

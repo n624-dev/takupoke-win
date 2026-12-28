@@ -1,7 +1,7 @@
 # 原本取得・更新・保存・監視
 
 対応関係・宣言名・実行方法のSHA-256：
-`340693d58bf989d5a259f8f9b0e1c7dd199bef4a16128b634348ca7fd1279e11`
+`ce4f0e7676c80afee2b6fc024c896809c77d41eb49cb10bf48ff6f047113a9fc`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -56,7 +56,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `CorrectionsBelongToOneYearAndOnePath`
 - `ExclusionsOfEarlierVersionsBecomeCorrectionsForTheirOwnFileOnly`
 - `StaleOrUnsettledInputAndCancellationCannotSave`
-- `ExcludingEveryChangeIsAConfirmedEmptyResultUntilTheFileChanges`
+- `RefreshAcceptsAnEmptyResultWhenOnlyPreviouslyExcludedRowsRemain`
+- `ExcludingEveryChangeStillRequiresANonemptyWorkbook`
 - `StorageFailureRollsBackCorrectionsAnalysisAndAttemptTogether`
 - `PayloadsOfEarlierVersionsRemainReadableAndCorrectionsRoundTrip`
 - `ProposedLayoutCannotRetireCorrectionsOrTrustAnOldReviewFlag`
@@ -80,6 +81,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `RetentionPauseRechecksWithoutActivationAndRespectsUserStop`
 - `HomeBoundaryNotificationsDoNotReplaceTheTimetablePeriodicClock`
 - `ProjectionOwnersReuseAcceptedInputsAndDiscardPrivateReferencesOnLock`
+- `ArtChangesDiscardOnlyTheAffectedTimetableProjection`
 - `LinkNavigationCoalescesAndCachedChecksAvoidBusyAndRedrawWithoutHidingErrorsOrRetention`
 - `InstalledLinkRevisionChangeInvalidatesNavigationCache`
 - `EventMetadataDoesNotOwnBusyAndConcurrentCallersShareOneActualRequest`
@@ -123,6 +125,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs](../../tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs)
 
+- `FirstSetupIsResumableBeforeAnyOtherPreferenceIsChanged`
+- `SetupRestoresEveryStepAndClearsOnlyProgressOnFinish`
 - `DamagedStoreIsReplacedOnlyOnRequestAndItsFilesAreKeptUntilThePeriodEnds`
 - `DataOfANewerVersionIsNotOfferedForAReset`
 - `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`
@@ -143,7 +147,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AFileInUseIsReadAgainAtMostTwice`
 - `AMissingFileOrAStoppedCheckIsNotReadAgain`
 - `TheLastComparisonWithTheDistributedDataSurvivesARestart`
-- `OnlyTheSelectedDataIsDownloaded`
+- `OnlyLessonTimesStartAuthentication`
+- `PublicChecksAndFooterExpiryKeepAccountFailureUntilTheNextDownload`
 - `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
 - `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`
 - `IndividualStopCancelsItsRetryAndAReplacementIsNotReadTwice`

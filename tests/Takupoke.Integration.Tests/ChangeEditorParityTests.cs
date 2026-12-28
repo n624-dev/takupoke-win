@@ -83,7 +83,10 @@ public sealed class ChangeEditorParityTests
                 {
                     var row = int.Parse(pair.Key); var edit = Edit(pair.Value!);
                     foreach (var (column, value) in edit.Values) draft.SetValue(row, column, value);
-                    if (edit.DeriveWeekday || edit.KeepPrintedWeekday) draft.SetWeekday(row, edit.DeriveWeekday);
+                    // The Swift exporter can set derive directly after choosing the printed weekday for a formula.
+                    if (edit.KeepPrintedWeekday) draft.SetWeekday(row, false);
+                    if (edit.DeriveWeekday && edit.KeepPrintedWeekday) draft.Set(row, draft.Edit(row) with { DeriveWeekday = true });
+                    else if (edit.DeriveWeekday) draft.SetWeekday(row, true);
                     if (edit.Excluded) draft.SetExcluded(row, true);
                 }
                 Assert.True(await draft.VerifyAsync(default));

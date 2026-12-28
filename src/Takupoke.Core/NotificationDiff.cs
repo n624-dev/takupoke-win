@@ -22,12 +22,12 @@ public sealed record ChangeNoticeTarget(string Date, string ClassName, string Pe
     string? Row = null, ChangeVisibility? Visibility = null, string? Rules = null);
 /// <summary>What the user's timetable shows now. Only changes seen there are announced.</summary>
 /// <param name="Rules">Identifies the name rules that decided which rows are for international students.</param>
-public sealed record ChangeNoticeScope(bool ShowsChanges, bool International, string Rules);
+public sealed record ChangeNoticeScope(bool ShowsChanges, bool International, string Rules, string ArtRevision = "");
 /// <summary>Fingerprint identifies one delivery across retries. Older notices used the revision itself as the tag.</summary>
 public sealed record PendingNotice(string Fingerprint, int Count, IReadOnlyList<ChangeNoticeTarget>? ChangeTargets = null, string? Revision = null);
 public sealed record NotificationBaseline(IReadOnlyList<ChangeFingerprint>? Changes = null,
     IReadOnlyDictionary<string, string>? SpecialDigests = null, IReadOnlyDictionary<string, PendingNotice>? Pending = null,
-    ChangeRevisionSource? Source = null, string? Rules = null);
+    ChangeRevisionSource? Source = null, string? Rules = null, string ArtRevision = "");
 /// <summary>Identifies which file and parser version produced the compared rows.</summary>
 public sealed record ChangeRevisionSource(string Digest, int ParserVersion);
 
@@ -53,10 +53,11 @@ public static class NotificationDiff
         return new(change.ChangeDate, change.DisplayClassName, period, Digest(JsonSerializer.SerializeToUtf8Bytes(fields)), group);
     }
     /// <summary>Rows kept from an earlier file are evidence for display only and never announce a change.</summary>
-    public static IReadOnlyList<ChangeFingerprint> Fingerprints(IEnumerable<ScheduleChange> changes, Func<ScheduleChange, bool>? international = null) => changes
+    public static IReadOnlyList<ChangeFingerprint> Fingerprints(IEnumerable<ScheduleChange> changes, Func<ScheduleChange, bool>? international = null,
+        LessonVisibility? visibility = null) => changes
         .Where(change => change.RetainedFrom is null).Select(change => Fingerprint(change) with
         {
-            Visibility = change.DetailPeriods is null ? ChangeVisibility.NotInTimetable
+            Visibility = change.DetailPeriods is null || visibility?.Hides(change) == true ? ChangeVisibility.NotInTimetable
                 : (international ?? (row => TimetableEngine.IsInternationalChange(row)))(change) ? ChangeVisibility.International : ChangeVisibility.Everyone
         }).Distinct().OrderBy(f => f.Date, StringComparer.Ordinal).ThenBy(f => f.ClassName, StringComparer.Ordinal).ThenBy(f => f.Period, StringComparer.Ordinal)
         .ThenBy(f => f.Fingerprint, StringComparer.Ordinal).ToArray();
@@ -142,9 +143,14 @@ public static class NotificationDiff
             if (unresolved is not null)
             {
                 bool Held(ChangeFingerprint row) => unresolved.Includes(row.Date, row.ClassName, row.Period);
-                // A held row was judged by the earlier rules; under new ones it is not known to be for everyone.
-                ChangeFingerprint Kept(ChangeFingerprint row) => scope is not null && previous.Rules != scope.Rules && row.Visibility == ChangeVisibility.Everyone
-                    ? row with { Visibility = ChangeVisibility.International } : row;
+                // A held row cannot be checked against a new elective until its class is confirmed.
+                ChangeFingerprint Kept(ChangeFingerprint row)
+                {
+                    if (scope is null) return row;
+                    if (previous.ArtRevision != scope.ArtRevision) return row with { Visibility = ChangeVisibility.NotInTimetable };
+                    return previous.Rules != scope.Rules && row.Visibility == ChangeVisibility.Everyone
+                        ? row with { Visibility = ChangeVisibility.International } : row;
+                }
                 changes = changes.Where(row => !Held(row)).Concat(rows.Where(Held).Select(Kept)).Distinct().ToArray();
             }
             // An app update can read the same file differently. That is not a change by the school.
@@ -209,7 +215,8 @@ public static class NotificationDiff
         if (!notifySpecials) { pending.Remove("exam"); pending.Remove("examReturn"); }
         return new(State("changes") == NotificationSourceState.Absent ? null : changes ?? previous.Changes, specials, pending,
             State("changes") == NotificationSourceState.Absent ? null : changes is null ? previous.Source : source ?? previous.Source,
-            State("changes") == NotificationSourceState.Absent ? null : changes is null ? previous.Rules : scope?.Rules ?? previous.Rules);
+            State("changes") == NotificationSourceState.Absent ? null : changes is null ? previous.Rules : scope?.Rules ?? previous.Rules,
+            State("changes") == NotificationSourceState.Absent ? "" : changes is null ? previous.ArtRevision : scope?.ArtRevision ?? previous.ArtRevision);
     }
     public static string ChangeRevision(IReadOnlyList<ChangeFingerprint> changes) =>
         Digest(JsonSerializer.SerializeToUtf8Bytes(changes.Select(c => c.Fingerprint).Order(StringComparer.Ordinal)));

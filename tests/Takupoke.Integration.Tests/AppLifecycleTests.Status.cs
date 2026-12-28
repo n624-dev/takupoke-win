@@ -53,7 +53,7 @@ public sealed partial class AppLifecycleTests
             {
                 case "status.n624.jp/index.json": return MonitoringFails ? new(HttpStatusCode.ServiceUnavailable) : Json(Monitoring());
                 case "takupoke-api.n624.jp/status":
-                    return StatusFails ? new(HttpStatusCode.ServiceUnavailable) : Json(Functional("takupoke-api", ["events", "links", "mappings", "timetable-times"], true));
+                    return StatusFails ? new(HttpStatusCode.ServiceUnavailable) : Json(Functional("takupoke-api", ["events", "links", "timetable-times"], true));
                 case "takuma-gakunin.n624.jp/status": return StatusFails ? new(HttpStatusCode.ServiceUnavailable) : Json(Functional("takunin", ["database", "oidc"], false));
             }
             Assert.Equal("example.invalid", uri.Host);
@@ -87,8 +87,10 @@ public sealed partial class AppLifecycleTests
             await File.WriteAllBytesAsync(Workbook, XlsxChangeReaderTests.Workbook());
             await Model.SelectAsync(MaterialKind.Changes, Workbook); Assert.NotNull(Model.Data.Changes);
             BrowserAuthenticator.SignIn = () => "fake-offline-access";
-            await Model.UpdateSharedAsync(); BrowserAuthenticator.SignIn = null;
-            Assert.All(Model.SharedUpdateResults, result => Assert.True(result.Updated)); Assert.Equal(4, Model.SharedUpdateResults.Count);
+            await Model.CheckLinkRevisionAsync(includeSyllabus: true);
+            await Model.UpdateTimesAsync(); BrowserAuthenticator.SignIn = null;
+            Assert.All(Model.SharedUpdateResults, result => Assert.True(result.Updated)); Assert.Equal(DataSet.Times, Assert.Single(Model.SharedUpdateResults).Kind);
+            Assert.All(new[] { DataSet.Links, DataSet.Campus, DataSet.Syllabus }, kind => Assert.True(Model.Revisions[kind].Downloaded));
             await Model.FetchEventsAsync(2032); await Model.CheckEventSourceAsync(2032, force: true);
             Assert.True(Model.EventRecords.ContainsKey(2032));
             Server.Requests.Clear(); Server.Authorized = 0;
@@ -105,7 +107,7 @@ public sealed partial class AppLifecycleTests
         f.Model.EventsYearText = "2031"; Assert.Equal(2031, f.Model.StatusYear);
         f.Model.EventsYearText = "9999"; Assert.Null(f.Model.StatusYear);
         f.Model.EventsYearText = ""; Assert.Equal(2032, f.Model.StatusYear);
-        Assert.All(Enum.GetValues<DataSet>(), kind => Assert.Equal("取得済み", f.Model.SharedStatus(kind).Title));
+        Assert.All(new[] { DataSet.Links, DataSet.Campus, DataSet.Syllabus, DataSet.Times }, kind => Assert.Equal("取得済み", f.Model.SharedStatus(kind).Title));
         var steps = new HashSet<string>(); var rowSteps = new HashSet<string>();
         f.Model.StatusChanged += () =>
         {
@@ -119,7 +121,7 @@ public sealed partial class AppLifecycleTests
         Assert.Contains("時間割変更を取得中", rowSteps); Assert.Contains("時間割変更の変更を確認中", rowSteps);
         Assert.Contains("時間割変更を取得中", steps); Assert.Contains("時間割変更の変更を確認中", steps);
         Assert.Equal(0, f.Server.Authorized); Assert.False(f.Model.StatusChecking); Assert.Null(f.Model.FileCheck);
-        Assert.All(Enum.GetValues<DataSet>(), kind => Assert.Equal("更新確認済み", f.Model.SharedStatus(kind).Title));
+        Assert.All(new[] { DataSet.Links, DataSet.Campus, DataSet.Syllabus, DataSet.Times }, kind => Assert.Equal("更新確認済み", f.Model.SharedStatus(kind).Title));
         Assert.Equal(StatusTone.Good, f.Model.ServiceStatus(PublicService.Api).Tone); Assert.Empty(f.Model.ServiceWarnings);
         Assert.Equal(("配信版と一致", "確認済み"), (f.Model.EventsRevision(2032).Title, f.Model.EventsReview(2032).Title));
         Assert.Equal(EventSourceEvidence.Matched, f.Model.EventsSource(2032)!.Evidence); Assert.Null(f.Model.EventsWarning);
@@ -128,12 +130,13 @@ public sealed partial class AppLifecycleTests
     }
 
     [Fact]
-    public async Task StatusCheckWithoutSavedDataNeverStartsAFirstDownload()
+    public async Task StatusCheckOnlyDownloadsAutomaticDataWithoutSavedData()
     {
         await using var f = new StatusFixture(); await f.Start(); await f.Model.CheckStatusAsync();
         Assert.Equal(StatusTone.Good, f.Model.StatusResult!.Tone); Assert.Empty(f.Model.StatusResult.Details);
         Assert.Equal(0, f.Server.Authorized); Assert.DoesNotContain(f.Server.Requests, path => path.Contains("/events"));
-        Assert.Null(f.Model.LinksRecord); Assert.Empty(f.Model.EventRecords);
+        Assert.NotNull(f.Model.LinksRecord); Assert.NotNull(f.Model.CampusRecord); Assert.NotNull(f.Model.SyllabusRecord);
+        Assert.Null(f.Model.TimesRecord); Assert.Empty(f.Model.Mappings!.Subjects); Assert.Empty(f.Model.EventRecords);
     }
 
     [Fact]
@@ -143,13 +146,13 @@ public sealed partial class AppLifecycleTests
         f.Server.Publish(new('C', 43)); f.Server.Events.FailedYears.Add(2032); File.Delete(f.Workbook);
         await f.Model.CheckStatusAsync(); var result = f.Model.StatusResult!;
         Assert.Equal(("確認が必要なデータがあります。", StatusTone.Attention), (result.Headline, result.Tone));
-        Assert.Equal(["時間割変更は確認できませんでした。", "リンク一覧、名称データ、授業時刻、シラバスに更新があります。学校アカウントで更新できます。", "学校行事を確認できませんでした。"], result.Details);
+        Assert.Equal(["時間割変更は確認できませんでした。", "授業時刻に更新があります。学校アカウントで更新できます。", "学校行事を確認できませんでした。"], result.Details);
         Assert.NotNull(f.Model.Data.Changes); Assert.NotNull(f.Model.LinksRecord); Assert.True(f.Model.EventRecords.ContainsKey(2032));
         Assert.True(f.Model.DataSummary.NeedsAttention); Assert.Equal(0, f.Server.Authorized);
         // The next check answers for itself.
         f.Server.Publish(new('B', 43)); f.Server.Events.FailedYears.Remove(2032); await File.WriteAllBytesAsync(f.Workbook, XlsxChangeReaderTests.Workbook());
         f.Server.RevisionsFail = true; await f.Model.CheckStatusAsync();
-        Assert.Contains("リンク一覧、名称データ、授業時刻、シラバスの更新状況を確認できませんでした。", f.Model.StatusResult!.Details); Assert.Equal(2, f.Model.StatusResult.Details.Count(line => !line.Contains("リンク一覧")));
+        Assert.Contains("リンク一覧、学内限定のリンク、シラバス、授業時刻の更新状況を確認できませんでした。", f.Model.StatusResult!.Details); Assert.Equal(2, f.Model.StatusResult.Details.Count(line => !line.Contains("リンク一覧")));
         f.Server.RevisionsFail = false; await f.Model.CheckStatusAsync(); Assert.Equal(StatusTone.Good, f.Model.StatusResult!.Tone);
     }
 
@@ -266,10 +269,10 @@ public sealed partial class AppLifecycleTests
         await f.Start(); Assert.Contains("subject_code=fake-1&year=2030", Assert.IsType<SyllabusDestination.Subject>(Open()).Url.Query);
         await f.Model.SetLockedAsync(true); Assert.Null(f.Model.SyllabusRecord); await f.Model.SetLockedAsync(false); Assert.NotNull(f.Model.SyllabusRecord);
         await using (var store = new SchoolDataStore(f.App.Root, f.App.Protector, f.Clock))
-            await store.WriteAsync(await store.BeginAsync(), "api.syllabus", new SavedSyllabus(new('B', 43), f.Clock.Now, new(2, 39, [])));
+            await store.WriteAsync(await store.BeginAsync(), "api.syllabus", new SavedSyllabus(new('B', 43), f.Clock.Now, new(3, 39, [])));
         await f.Start(); Assert.IsType<SyllabusDestination.NeedsData>(Open()); Assert.NotNull(f.Model.LinksRecord);
-        BrowserAuthenticator.SignIn = () => "fake-offline-access"; await f.Model.UpdateSharedAsync();
-        Assert.Equal([DataSet.Syllabus], f.Model.SharedUpdateResults.Where(result => result.Updated).Select(result => result.Kind)); Assert.IsType<SyllabusDestination.Subject>(Open());
+        await f.Model.RefreshSyllabusAsync();
+        Assert.Equal([DataSet.Syllabus], f.Model.Revisions.Where(pair => pair.Value.Downloaded).Select(pair => pair.Key)); Assert.IsType<SyllabusDestination.Subject>(Open());
         await f.Model.SavePreferencesAsync(current => current with { SyllabusDepartment = "" }); Assert.DoesNotContain("syllabusDepartment", await File.ReadAllTextAsync(file));
     }
 
@@ -383,7 +386,7 @@ public sealed partial class AppLifecycleTests
         await using var f = new StatusFixture(); await f.Start(); await f.Model.CheckStatusAsync();
         Assert.All(Enum.GetValues<DataSet>(), kind => Assert.False(f.Model.HasUpdate(kind)));
         BrowserAuthenticator.SignIn = () => "fake-offline-access";
-        await f.Model.UpdateSharedAsync([DataSet.Times]); f.Server.Publish(new('C', 43));
+        await f.Model.UpdateTimesAsync(); f.Server.Publish(new('C', 43));
         await f.Model.CheckStatusAsync();
         Assert.Equal([DataSet.Times], Enum.GetValues<DataSet>().Where(f.Model.HasUpdate));
         Assert.Contains(f.Model.StatusResult!.Details, line => line.Contains("授業時刻"));

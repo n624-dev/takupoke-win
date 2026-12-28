@@ -235,8 +235,7 @@ public sealed partial class MainWindow
     {
         TitleText(Tr("たくポケ"), "page-home");
         Add(OperationControl(IconButton(Tr("更新を確認"), "refresh", _model.RefreshAsync, "refresh-home")));
-        var updates = Enum.GetValues<DataSet>().Where(_model.HasUpdate).Select(AppViewModel.DataSetTitle).ToArray();
-        if (updates.Length > 0) Add(SettingsRow(Trf($"{string.Join(Tr("・"), updates)}に更新があります"), () => OpenPage("account"), "home-updates", icon: "refresh"));
+        if (_model.HasUpdate(DataSet.Times)) Add(SettingsRow(Trf($"{AppViewModel.DataSetTitle(DataSet.Times)}に更新があります"), () => OpenPage("account"), "home-updates", icon: "refresh"));
         if (_model.SharedCheckFailed) Add(ScheduleNotice(Tr("更新を確認できませんでした"), "", Tr("もう一度確認"), "refresh", _model.RefreshAsync));
         var classes = _model.Preferences.SelectedClasses;
         var engine = _model.HomeEngine; var day = _model.Today; var plan = engine.Plan(day);
@@ -263,11 +262,6 @@ public sealed partial class MainWindow
                 var pending = engine.PendingTargets([cls], day);
                 if (blocks.Count == 0 && plan.EmptyLessonMessage(_model.Data.Changes is not null && _model.HasCurrentAnalysis(MaterialKind.Changes),
                     _model.SavedEventYears.Contains(day.SchoolYear()), missing.Count > 0, pending.Count > 0) is { } empty) group.Children.Add(SettingsDescription(empty));
-                if (_model.Mappings is null && _model.DamagedData.Contains(DataSet.Mapping))
-                {
-                    group.Children.Add(ScheduleWarning(Tr("名称データを読み込めません。資料に記載された名称で表示しています。")));
-                    group.Children.Add(OperationButton(Tr("再試行"), _model.RetryScheduleReadAsync, "home-reload-mapping-" + Uri.EscapeDataString(cls)));
-                }
                 foreach (var message in missing) group.Children.Add(ScheduleWarning(message));
                 if (pending.Count > 0) group.Children.Add(PendingWarning(pending, "home-change-pending-targets"));
                 if (missing.Count > 0) group.Children.Add(IconButton(Tr("時間割ファイルを確認"), "document", () => OpenPage("materials")));

@@ -60,6 +60,23 @@ public sealed class PdfBoundaryTests
     }
 
     [Fact]
+    public void OptionalNotesNeverDecideWhetherTheTableIsAccepted()
+    {
+        var (page, expected) = Table(24, 0, false, false, 0, 0);
+        TimetableAnalysis Parse(string text)
+        {
+            var note = text.Select((c, i) => new PdfGlyph(c.ToString(), 20 + i * 4, 450, 4, 8));
+            return PdfScheduleParser.Timetable([page with { Glyphs = [.. page.Glyphs, .. note] }]);
+        }
+        var named = Parse("*甲：架空室（架空棟）");
+        Assert.Equal(expected, named.Lessons);
+        Assert.Equal("架空室（架空棟）", Assert.Single(named.Legend!.Rooms).FullName);
+        var oversized = Parse("*甲:" + new string('架', 81));
+        Assert.Equal(expected, oversized.Lessons);
+        Assert.Null(oversized.Legend);
+    }
+
+    [Fact]
     public void ClassRowsCanMeetAtADoubleRule()
     {
         var (page, expected) = Table(24, 0, false, false, 0, 0);

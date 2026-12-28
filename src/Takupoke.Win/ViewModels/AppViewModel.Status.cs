@@ -12,7 +12,7 @@ public sealed partial class AppViewModel
 {
     public static IReadOnlyList<(PublicService Service, string Title, (string Id, string Title)[] Features)> StatusServices =>
     [
-        (PublicService.Api, Tr("たくポケAPI"), [("events", Tr("行事配信")), ("links", Tr("リンク集")), ("mappings", Tr("名称データ")), ("timetable-times", Tr("授業時刻"))]),
+        (PublicService.Api, Tr("たくポケAPI"), [("events", Tr("行事配信")), ("links", Tr("リンク集")), ("timetable-times", Tr("授業時刻"))]),
         (PublicService.Authentication, Tr("たくにん"), [("database", Tr("認証データベース")), ("oidc", Tr("認証設定と署名"))])
     ];
     private static readonly TimeSpan MonitoringLifetime = TimeSpan.FromMinutes(3);
@@ -26,7 +26,7 @@ public sealed partial class AppViewModel
     private readonly HashSet<DataSet> _adopted = [];
     private Task _servicesRefresh = Task.CompletedTask;
     private PublicMonitoringResult? _monitoring;
-    private bool _publisherLoaded, _sharedBusy;
+    private bool _publisherLoaded, _sharedBusy, _timesBusy;
     private int? _eventsFetching;
 
     /// <summary>Progress and results of checks and the service information. The data itself is reported by SnapshotChanged.</summary>
@@ -196,20 +196,33 @@ public sealed partial class AppViewModel
 
     // MARK: Distributed data and files
 
-    public static string DataSetTitle(DataSet kind) => kind switch { DataSet.Links => Tr("リンク一覧"), DataSet.Mapping => Tr("名称データ"), DataSet.Syllabus => Tr("シラバス"), _ => Tr("授業時刻") };
-    public bool HasData(DataSet kind) => kind switch { DataSet.Links => LinksRecord is not null, DataSet.Mapping => MappingRecord is not null,
+    private static readonly DataSet[] DistributedKinds = [DataSet.Links, DataSet.Campus, DataSet.Syllabus, DataSet.Times];
+    public static string DataSetTitle(DataSet kind) => kind switch { DataSet.Links => Tr("リンク一覧"), DataSet.Campus => Tr("学内限定のリンク"), DataSet.Syllabus => Tr("シラバス"), _ => Tr("授業時刻") };
+    public bool HasData(DataSet kind) => kind switch { DataSet.Links => LinksRecord is not null, DataSet.Campus => CampusRecord is not null,
         DataSet.Syllabus => SyllabusRecord is not null, _ => TimesRecord is not null };
     public bool HasUpdate(DataSet kind) => SharedState(kind) == DataUpdateState.UpdateAvailable;
-    public bool SharedCheckFailed => Enum.GetValues<DataSet>().Any(SharedFailed);
+    public bool SharedCheckFailed => DistributedKinds.Any(SharedFailed);
     private bool SharedFailed(DataSet kind) => RevisionFailures.ContainsKey(kind) || SharedUpdateResults.Any(result => result.Kind == kind && result.Failure is not null);
-    private DataUpdateState SharedState(DataSet kind) => DamagedData.Contains(kind) && !_sharedBusy ? DataUpdateState.Unavailable : StatusPresentation.Distributed(HasData(kind), Revisions.GetValueOrDefault(kind)?.Changed == true,
-        SharedFailed(kind), _sharedBusy, Revisions.ContainsKey(kind) ? true : null);
-    public StatusPresentation SharedStatus(DataSet kind) => DamagedData.Contains(kind) && !_sharedBusy
-        ? new(Tr("保存データを読み込めません"), StatusTone.Attention, Tr("学校アカウントで取得し直してください。取得と保存が完了するまで、保存済みの内容は変更しません。")) : StatusPresentation.Downloaded(SharedState(kind), HasData(kind), _adopted.Contains(kind));
-    private async Task CheckRevisionsAsync(CancellationToken token)
+    private bool Checking(DataSet kind) => _sharedBusy || kind == DataSet.Times && _timesBusy
+        || (kind is DataSet.Links or DataSet.Campus) && FetchingLinks || kind == DataSet.Syllabus && _fetchingSyllabus;
+    private DataUpdateState SharedState(DataSet kind) => DamagedData.Contains(kind) && !Checking(kind) ? DataUpdateState.Unavailable : StatusPresentation.Distributed(HasData(kind), Revisions.GetValueOrDefault(kind)?.Changed == true,
+        SharedFailed(kind), Checking(kind), Revisions.ContainsKey(kind) ? true : null);
+    public StatusPresentation LinksStatus
+    {
+        get
+        {
+            var everyone = SharedStatus(DataSet.Links);
+            var campus = SharedStatus(DataSet.Campus);
+            if (everyone.NeedsAttention) return everyone;
+            return campus.NeedsAttention || LinksRecord is null && CampusRecord is not null ? campus : everyone;
+        }
+    }
+    public StatusPresentation SharedStatus(DataSet kind) => DamagedData.Contains(kind) && !Checking(kind)
+        ? new(Tr("保存データを読み込めません"), StatusTone.Attention, Tr("保存済みのデータを読み込めませんでした。更新を試してください。")) : StatusPresentation.Downloaded(SharedState(kind), HasData(kind), _adopted.Contains(kind));
+    private async Task CheckRevisionsAsync(CancellationToken token, bool force)
     {
         _sharedBusy = true; StatusChanged?.Invoke();
-        try { ApplyRevisionCheck(await _shared.CheckDetailedAsync(token)); }
+        try { ApplyRevisionCheck(await _shared.RefreshAsync(DistributedKinds, force, token)); }
         finally { _sharedBusy = false; }
     }
 
@@ -236,7 +249,7 @@ public sealed partial class AppViewModel
     public StatusPresentation FileSummary => StatusPresentation.DataSummary(FileStates().ToArray());
     /// <summary>All the data in use, in one sentence.</summary>
     public StatusPresentation DataSummary => StatusPresentation.DataSummary([(Tr("学校行事"), StatusYear is { } year ? EventsState(year) : DataUpdateState.Unavailable),
-        .. Enum.GetValues<DataSet>().Select(kind => (DataSetTitle(kind), _displayPeriod is null ? SchoolDataUnavailable ? DataUpdateState.Unavailable : DataUpdateState.Checking : SharedState(kind))), .. FileStates()]);
+        .. DistributedKinds.Select(kind => (DataSetTitle(kind), _displayPeriod is null ? SchoolDataUnavailable ? DataUpdateState.Unavailable : DataUpdateState.Checking : SharedState(kind))), .. FileStates()]);
     public StatusPresentation StorageStatus => RetentionRecoveryNeeded || StorageRecoveryNeeded || PreferencesDamaged ? new(Tr("保存データを利用できません"), StatusTone.Unavailable, Tr("画面上部の案内から復旧できます。"))
         : _schoolReadFailed || PreferencesMessage is not null ? new(Tr("保存データを読み込めません"), StatusTone.Unavailable, Tr("保存先を確認して、もう一度お試しください。保存済みの内容は変更していません。"))
         : _eventDirectoryFailed ? new(Tr("保存データを読み込めません"), StatusTone.Unavailable)
@@ -454,9 +467,9 @@ public sealed partial class AppViewModel
                 {
                     if (_statusNetwork && !linked.IsCancellationRequested)
                     {
-                        await CheckRevisionsAsync(linked.Token);
-                        updates = Enum.GetValues<DataSet>().Where(HasUpdate).Select(DataSetTitle).ToArray();
-                        failures = Enum.GetValues<DataSet>().Where(SharedFailed).Select(DataSetTitle).ToArray();
+                        await CheckRevisionsAsync(linked.Token, force: true);
+                        updates = DistributedKinds.Where(HasUpdate).Select(DataSetTitle).ToArray();
+                        failures = DistributedKinds.Where(SharedFailed).Select(DataSetTitle).ToArray();
                     }
                     // Only a year that is already saved; a first download stays an explicit operation.
                     if (_statusNetwork && !linked.IsCancellationRequested && selectedYear.HasValue && EventRecords.ContainsKey(year))

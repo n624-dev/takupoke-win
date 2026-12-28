@@ -102,7 +102,7 @@ func exportSpecialPdfCases() throws -> [[String: Any]] {
             for date in result.coveredDates {
                 let day = SchoolDate(iso8601: date)!
                 for name in Set(result.lessons.map(\.className)).sorted() {
-                    for block in schedule.blocks(on: day, className: name, international: true) {
+                    for block in schedule.blocks(on: day, className: name, visibility: true) {
                         cards.append(["date": date, "className": name, "start": block.startPeriod, "end": block.endPeriod,
                                       "time": range(schedule.cardTime(block, on: day, className: name)),
                                       "active": schedule.activityMinuteRanges(block, on: day, className: name).map { [$0.lowerBound, $0.upperBound] as [Int] }.sorted { $0[0] < $1[0] }])

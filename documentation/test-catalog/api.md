@@ -1,7 +1,7 @@
 # API・年度別行事・更新失敗
 
 対応関係・宣言名・実行方法のSHA-256：
-`8823b20d4ffea9a68d6c2c4663794a9e233dea2e2f7874074ec11d543c07acdd`
+`1f59ebd8d8348c923feb2f9290473a2702768c38de30bf38e87b00d0345064d5`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -28,16 +28,15 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `RejectsRevisionBodyOrMalformedIdentifier`
 - `ChangedDuringDownloadDoesNotProduceNewPayload`
 - `ValidLinksAreDecodedOnlyAfterHeadersAndContentTypeMatch`
+- `LinkNotesSurviveSavingWithOrWithoutTheField`
 - `MatchingWeakEventsEtagReusesSavedPayload`
 - `EventChecksPreserveKnownAndUnknownChangeDatesUntilTheVersionChanges`
 - `EventsFirstDownloadThenRepeatedWeakEtagChecksReachTheServer`
 - `SavedEventsWithoutIdsAreReplacedOnlyByACompleteIdentifiedResponse`
 - `WeakEventsChecksRejectMismatchedValidatorsAndNonempty304Bodies`
 - `StreamingLimitAppliesWithoutContentLength`
-- `MappingRejectsUnverifiedOrAmbiguousPackages`
-- `MappingAcceptsVerifiedV2ContextWithoutExposingSourceCsv`
 - `ApiTimesRejectUnknownFieldsRatherThanIgnoringThem`
-- `VerifiedPackagePreservesScopedInternationalRuleBesideGenericAlias`
+- `ScopedInternationalRuleSurvivesGenericAliasInEitherOrder`
 - `UnknownLengthStopsAtTheFirstExcessByte`
 
 ## [tests/Takupoke.Integration.Tests/EventSourceCheckerTests.cs](../../tests/Takupoke.Integration.Tests/EventSourceCheckerTests.cs)
@@ -67,19 +66,22 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## [tests/Takupoke.Integration.Tests/SharedDataUpdaterTests.cs](../../tests/Takupoke.Integration.Tests/SharedDataUpdaterTests.cs)
 
 - `LinksThatFailDecryptionAreReportedAsDamagedAndNotAsNeverDownloaded`
-- `InvalidLinksCacheDoesNotBlockChecksOrAuthenticatedReplacement`
+- `InvalidLinksCacheDoesNotBlockUnauthenticatedReplacement`
 - `CorruptTimeCacheCanBeReplacedAfterAuthentication`
 - `FailedTimeRequestPreservesCorruptCacheAndDatabaseFailuresStillStop`
 - `SingleAuthenticationAndFailureOfOneDatasetDoesNotRollBackOthers`
 - `AuthenticationCancellationLeavesPreviouslySavedDataUntouched`
+- `OutsideCampusRetriesAfterOneMinuteWithoutRefetchingCurrentPublicData`
+- `LegacyLinksRemainUntilCampusSucceedsAndOnlyV1SyllabusIsRetired`
 - `CurrentRevisionsRequireNeitherAuthenticationNorDownloads`
 - `PublicFailureIsReportedIndependentlyAndRetryClearsOnlyItsFailure`
 - `PublicCheckCancellationPropagatesWithoutReplacingKnownState`
-- `CorruptMappingCanBeAuthenticatedAndReplacedWithoutPrematureDeletion`
-- `NullTeacherContextClassInCacheDoesNotBlockAuthenticatedRepair`
+- `ObsoleteNamesAreRemovedWithoutLosingTimesOrTheirLastCheck`
 
 ## [tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs](../../tests/Takupoke.Integration.Tests/SavedDataRecoveryTests.cs)
 
+- `FirstSetupIsResumableBeforeAnyOtherPreferenceIsChanged`
+- `SetupRestoresEveryStepAndClearsOnlyProgressOnFinish`
 - `DamagedStoreIsReplacedOnlyOnRequestAndItsFilesAreKeptUntilThePeriodEnds`
 - `DataOfANewerVersionIsNotOfferedForAReset`
 - `DamagedSelectionIsReportedKeepsEveryOriginalAndIsReplacedBySelectingAgain`
@@ -107,7 +109,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AFileInUseIsReadAgainAtMostTwice`
 - `AMissingFileOrAStoppedCheckIsNotReadAgain`
 - `TheLastComparisonWithTheDistributedDataSurvivesARestart`
-- `OnlyTheSelectedDataIsDownloaded`
+- `OnlyLessonTimesStartAuthentication`
+- `PublicChecksAndFooterExpiryKeepAccountFailureUntilTheNextDownload`
 - `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
 - `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`
 - `IndividualStopCancelsItsRetryAndAReplacementIsNotReadTwice`

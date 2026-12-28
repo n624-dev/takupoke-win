@@ -118,6 +118,63 @@ public sealed partial class AppLifecycleTests
         Assert.Equal("calendar.example.invalid", Assert.Single(f.Model.PersonalItems(new(2032, 4, 6))).Event.CalendarTitle);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    public void OptionalCalendarSourcesSurviveSavingAndLoading(string? empty)
+    {
+        const string prefix = "https://feed.example.invalid/";
+        var address = prefix + new string('予', 1000) + new string('a', CalendarAddress.MaximumLength - prefix.Length - 3000);
+        Assert.True(CalendarAddress.TryRead(address, out var uri, out _));
+        Assert.False(CalendarAddress.TryRead(address + "a", out _, out _));
+        var settings = new PersonalCalendarSettings { Enabled = true, Calendars = [
+            new(Guid.NewGuid(), "架空の予定表") { Address = uri.AbsoluteUri },
+            new(Guid.NewGuid(), "架空のファイル") { File = "fictional.ics", Shown = false }
+        ] };
+        var json = System.Text.Json.Nodes.JsonNode.Parse(DataCodec.Encode(settings))!;
+        var rows = json["calendars"]!.AsArray();
+        void Optional(int index, string key)
+        {
+            if (empty is null) rows[index]!.AsObject().Remove(key);
+            else rows[index]![key] = empty;
+        }
+        Optional(0, "file");
+        Optional(1, "address");
+        var old = DataCodec.Decode<PersonalCalendarSettings>(Encoding.UTF8.GetBytes(json.ToJsonString()));
+        Assert.True(old.Valid);
+        var saved = DataCodec.Decode<PersonalCalendarSettings>(DataCodec.Encode(old));
+        Assert.True(saved.Valid);
+        Assert.Equal(settings.Calendars.ToArray(), saved.Calendars.ToArray());
+    }
+
+    [Fact]
+    public async Task OfflineCalendarKeepsOnlyUsedFieldsAndDistinctRecurringIds()
+    {
+        await using var f = new PersonalFixture(); await f.Start(enable: true);
+        var first = FictionalFeed + "/one";
+        var second = FictionalFeed + "/two";
+        f.Server.Body = Feed("予定 " + FictionalFeed, more:
+            $"BEGIN:VEVENT\r\nUID:{second}\r\nDTSTART:20320406\r\nSUMMARY:別の予定\r\nEND:VEVENT\r\n" +
+            $"BEGIN:VEVENT\r\nUID:{first}\r\nRECURRENCE-ID:20320413T090000\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n")
+            .Replace("UID:a\r\n", $"UID:{first}\r\n")
+            .Replace("SUMMARY:予定", $"DESCRIPTION:架空の説明\r\nSUMMARY;ALTREP=\"{FictionalFeed}\":予定");
+        var calendar = await f.Add();
+        var store = new PersonalCalendarStore(f.App.Root, f.App.Protector);
+        var bytes = (await store.LoadContentAsync(calendar.Id))!.Content;
+        var text = Encoding.UTF8.GetString(bytes);
+        Assert.DoesNotContain("架空の説明", text);
+        Assert.DoesNotContain(FictionalFeed, text);
+        Assert.DoesNotContain("ALTREP", text);
+        var before = f.Titles();
+        Assert.Equal(2, before.Length);
+        Assert.All(f.Model.PersonalItems(new(2032, 4, 6)), item => Assert.DoesNotContain(FictionalFeed, item.Event.Id));
+        Assert.Empty(f.Titles("2032-04-13"));
+        f.Server.Offline = true;
+        await f.Start();
+        Assert.Equal(before, f.Titles());
+        Assert.Empty(f.Titles("2032-04-13"));
+    }
+
     [Fact]
     public async Task ForwardedSubscriptionStaysHiddenAfterOfflineRestart()
     {
@@ -375,6 +432,9 @@ public sealed partial class AppLifecycleTests
         await f.Model.EditPersonalCalendarAsync(first.Id, calendar => calendar with { Shown = true }); Assert.Equal(2, f.Titles().Length);
         Assert.False(await f.Model.EditPersonalCalendarAsync(first.Id, calendar => calendar with { Name = " " })); Assert.Equal(2, f.Titles().Length);
 
+        Assert.Equal("隠した", f.Model.PersonalCalendars.Calendars.Single(calendar => calendar.Id == first.Id).Name);
+        var saved = await new PersonalCalendarStore(f.App.Root, f.App.Protector).LoadAsync();
+        Assert.Equal("隠した", saved.Calendars.Single(calendar => calendar.Id == first.Id).Name);
         await f.Model.RemovePersonalCalendarAsync(first.Id); Assert.Equal(["二つ目 09:00〜10:00"], f.Titles()); Assert.Single(Directory.GetFiles(f.Folder, "*.calendar"));
         await f.Model.SavePersonalCalendarsAsync(settings => settings with { Enabled = false });
         Assert.Empty(f.Titles()); Assert.Empty(Directory.GetFiles(f.Folder, "*.calendar")); Assert.Single(f.Model.PersonalCalendars.Calendars);

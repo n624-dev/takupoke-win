@@ -337,7 +337,7 @@ public sealed partial class MainWindow
     private void BuildPersonalAdd()
     {
         TitleText(Tr("カレンダーをURLで追加"), "page-personal-add"); Add(WrappingIconButton(Tr("戻る"), "back", () => { _personalAddress = _personalName = ""; _personalError = null; return OpenPage("personal"); }, "back-personal"));
-        var address = Identified(new TextBox { Text = _personalAddress, PlaceholderText = "https://…/basic.ics", IsSpellCheckEnabled = false, MaxLength = CalendarAddress.MaximumLength }, "personal-address");
+        var address = Identified(new TextBox { Text = _personalAddress, PlaceholderText = "https://…/basic.ics", IsSpellCheckEnabled = false }, "personal-address");
         var name = Identified(new TextBox { Text = _personalName, PlaceholderText = Tr("空欄ならカレンダーの名前"), IsSpellCheckEnabled = false }, "personal-name");
         void UpdateName()
         {

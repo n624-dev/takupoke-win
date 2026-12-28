@@ -33,8 +33,8 @@ public sealed class SyllabusTests
     [Fact]
     public void DuplicateSyllabusChoicesAddOnlyTheNecessaryDistinctions()
     {
-        SyllabusSubject Item(string code, int grade, int year) => new(code, "subject_code", "架空科目A", "架空区分", "架空条件", [grade], [], year);
-        var data = new SyllabusData(1, 1, [new("49", 2032, [Item("A", 1, 2032), Item("B", 2, 2031), Item("C", 2, 2032), Item("D", 2, 2032)])]);
+        SyllabusSubject Item(string code, int grade, int year) => new(code, "subject_code", "架空科目A", "架空区分", "架空条件", [grade], [], year, ["架空教員A"]);
+        var data = new SyllabusData(2, 1, [new("49", 2032, [Item("A", 1, 2032), Item("B", 2, 2031), Item("C", 2, 2032), Item("D", 2, 2032)])]);
         var choices = Assert.IsType<SyllabusDestination.Candidates>(SyllabusLookup.Destination("架空科目A", "3_IT", "49", 2032, data));
         Assert.Equal(["架空科目A（1年）", "架空科目A（2年、2031年度）", "架空科目A（2年、2032年度、C）", "架空科目A（2年、2032年度、D）"],
             choices.Items.Select(choice => choice.Label));
@@ -60,9 +60,23 @@ public sealed class SyllabusTests
             catch (Exception error) when (error is ApiException or InvalidDataException or System.Text.Json.JsonException) { valid = false; }
             Assert.True(valid == row["valid"]!.GetValue<bool>(), row.ToJsonString());
         }
-        // A teacher in the file is not kept.
-        var kept = Takupoke.Infrastructure.Storage.DataCodec.Encode(Decode(Rows("validation").ElementAt(1)["file"]!));
-        Assert.DoesNotContain("架空教員", System.Text.Json.JsonDocument.Parse(kept).RootElement.ToString()); Assert.DoesNotContain("teacher", Encoding.UTF8.GetString(kept));
+    }
+
+    [Fact]
+    public void TeachersAreRequiredOrderedAndValidated()
+    {
+        var data = Decode(Reference["data"]!);
+        var subject = data.Departments.First(d => d.Subjects.Count > 0).Subjects[0];
+        SyllabusData With(params string[] teachers) => new(2, 1, [new("37", 2032, [subject with { Teachers = teachers }])]);
+        var bytes = Takupoke.Infrastructure.Storage.DataCodec.Encode(With("架空教員B", "架空教員A"));
+        Assert.Equal(["架空教員B", "架空教員A"], ApiPayloads.Syllabus(bytes).Departments[0].Subjects[0].Teachers);
+        With().Validated();
+        foreach (var bad in new[] { With(""), With(" a"), With("a\nb"), With("a", "a"), With(new string('a', 81)),
+            With(Enumerable.Range(0, 31).Select(i => i.ToString()).ToArray()), With() with { SchemaVersion = 1 } })
+            Assert.Throws<InvalidDataException>(() => bad.Validated());
+        var json = JsonNode.Parse(bytes)!;
+        json["departments"]![0]!["subjects"]![0]!.AsObject().Remove("teachers");
+        Assert.Throws<InvalidDataException>(() => ApiPayloads.Syllabus(Encoding.UTF8.GetBytes(json.ToJsonString())));
     }
 
     [Fact]
@@ -78,9 +92,10 @@ public sealed class SyllabusTests
     [Fact]
     public void EqualSubjectCodesUseOrdinalsAndKeepBothDestinations()
     {
-        var first = new SyllabusSubject("F1", "subject_code", "架空科目甲", "架空区分", "架空条件", [3], [], 2032);
-        var data = new SyllabusData(1, 1, [new("37", 2032, [first, first with { LinkParameter = "subject_id" }, first])]);
+        var first = new SyllabusSubject("F1", "subject_code", "架空科目甲", "架空区分", "架空条件", [3], [], 2032, ["架空教員A"]);
+        var data = new SyllabusData(2, 1, [new("37", 2032, [first, first with { LinkParameter = "subject_id" }, first])]);
         var choices = Assert.IsType<SyllabusDestination.Candidates>(SyllabusLookup.Destination(first.Name, "3_IT", "37", 2032, data.Validated()));
+        Assert.All(choices.Items, item => Assert.Equal("架空科目甲（科目コードF1・2032年度）", item.Name));
         Assert.Equal(2, choices.Items.Select(choice => choice.Label).Distinct().Count());
         Assert.Equal(["（1）架空科目甲（3年、2032年度、F1）", "（2）架空科目甲（3年、2032年度、F1）"],
             choices.Items.Select(choice => choice.Label));

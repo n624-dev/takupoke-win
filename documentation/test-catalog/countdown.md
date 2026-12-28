@@ -1,7 +1,7 @@
 # カウントダウン・起点日・通知予約
 
 対応関係・宣言名・実行方法のSHA-256：
-`49a0533adb878dddb251f3bbce041ffd8d02e8384c91c2277c71adf04814817d`
+`47bc7e561ca3ffdab104735dbbfc70336b88fb397c31a76c1a1e6eb65c415b87`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -52,7 +52,8 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `AFileInUseIsReadAgainAtMostTwice`
 - `AMissingFileOrAStoppedCheckIsNotReadAgain`
 - `TheLastComparisonWithTheDistributedDataSurvivesARestart`
-- `OnlyTheSelectedDataIsDownloaded`
+- `OnlyLessonTimesStartAuthentication`
+- `PublicChecksAndFooterExpiryKeepAccountFailureUntilTheNextDownload`
 - `ALongTimeWithoutAnEventCheckIsNoticedAcrossRestarts`
 - `DamagedClassOriginsAreReplacedOnlyByANewChoiceAndKeptAside`
 - `IndividualStopCancelsItsRetryAndAReplacementIsNotReadTwice`

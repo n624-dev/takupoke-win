@@ -4,9 +4,9 @@ using System.Text.RegularExpressions;
 namespace Takupoke.Core;
 
 public sealed record SyllabusSubject(string SubjectCode, string LinkParameter, string Name, string Category, string Requirement,
-    IReadOnlyList<int> Grades, IReadOnlyList<string> Quarters, int LinkYear);
+    IReadOnlyList<int> Grades, IReadOnlyList<string> Quarters, int LinkYear, IReadOnlyList<string> Teachers);
 public sealed record SyllabusDepartment(string DepartmentId, int OpeningYear, IReadOnlyList<SyllabusSubject> Subjects);
-/// <summary>Subjects of the public syllabus site per department and opening year. The data holds no teachers.</summary>
+/// <summary>Subjects of the public syllabus site per department and opening year. Teachers retain their published order.</summary>
 public sealed record SyllabusData(int SchemaVersion, int SchoolId, IReadOnlyList<SyllabusDepartment> Departments)
 {
     public const int MaximumBytes = 1024 * 1024;
@@ -20,9 +20,11 @@ public sealed record SyllabusData(int SchemaVersion, int SchoolId, IReadOnlyList
         static bool Subject(SyllabusSubject? subject) => subject is { Grades.Count: > 0, Quarters: not null }
             && subject.SubjectCode is not null && Regex.IsMatch(subject.SubjectCode, @"\A[A-Za-z0-9_-]{1,32}\z") && subject.LinkParameter is "subject_code" or "subject_id"
             && Text(subject.Name, 200) && Text(subject.Category, 40) && Text(subject.Requirement, 40) && Year(subject.LinkYear)
+            && subject.Teachers is { Count: <= 30 } && subject.Teachers.All(name => Text(name, 80))
+            && subject.Teachers.Select(name => name.Normalize()).Distinct().Count() == subject.Teachers.Count
             && subject.Grades.All(grade => grade is >= 1 and <= 5) && Ascending(subject.Grades)
             && subject.Quarters.All(QuarterNames.Contains) && Ascending(subject.Quarters.Select(quarter => Array.IndexOf(QuarterNames, quarter)));
-        if (SchemaVersion != 1 || SchoolId <= 0 || Departments is not { Count: <= 100 }
+        if (SchemaVersion != 2 || SchoolId <= 0 || Departments is not { Count: <= 100 }
             || Departments.Any(department => department?.Subjects is null || department.DepartmentId is null
                 || !Regex.IsMatch(department.DepartmentId, @"\A[0-9]{1,6}\z") || !Year(department.OpeningYear))
             || Departments.DistinctBy(department => (department.DepartmentId, department.OpeningYear)).Count() != Departments.Count
@@ -114,7 +116,15 @@ public static class SyllabusLookup
                 } while (!used.Add(labels[index]));
                 ordinals[label] = ordinal;
             }
-            return items.Select((item, index) => new SyllabusCandidate(item.Name,
+            var codes = items.CountBy(item => (item.Name, item.SubjectCode)).ToDictionary();
+            string CandidateName(SyllabusSubject item)
+            {
+                if (names[item.Name] == 1) return item.Name;
+                return codes[(item.Name, item.SubjectCode)] == 1
+                    ? Trf($"{item.Name}（科目コード{item.SubjectCode}）")
+                    : Trf($"{item.Name}（科目コード{item.SubjectCode}・{item.LinkYear}年度）");
+            }
+            return items.Select((item, index) => new SyllabusCandidate(CandidateName(item),
                 new($"{Pages}PublicSyllabus?school_id={school}&department_id={departmentId}&{item.LinkParameter}={item.SubjectCode}&year={item.LinkYear}&lang=ja"))
                 { Label = labels[index] }).ToArray();
         }

@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -40,7 +39,12 @@ internal sealed class OfflineTestNetwork : HttpMessageHandler
         if (Mode == "disabled") throw new InvalidOperationException("CI does not perform network requests.");
         var uri = request.RequestUri!;
         if (uri.Host != "takupoke-api.n624.jp" && uri.Host != "takuma-gakunin.n624.jp") throw new InvalidOperationException("Unexpected offline request.");
-        if (uri.AbsolutePath.EndsWith("-revision", StringComparison.Ordinal))
+        if (uri.AbsolutePath.StartsWith("/v2/", StringComparison.Ordinal))
+        {
+            if (request.Headers.Authorization is not null) throw new InvalidOperationException("Unexpected credentials.");
+            if (Mode == "fail" && uri.AbsolutePath.StartsWith("/v2/links/", StringComparison.Ordinal)) return new(HttpStatusCode.ServiceUnavailable);
+        }
+        if (uri.AbsolutePath.EndsWith("-revision", StringComparison.Ordinal) || uri.AbsolutePath.EndsWith("/revision", StringComparison.Ordinal))
         {
             var response = Response([]); response.Headers.ETag = new('"' + Revision + '"'); return response;
         }
@@ -63,30 +67,25 @@ internal sealed class OfflineTestNetwork : HttpMessageHandler
             return Response(DataCodec.Encode(new { keys = new[] { new { kid = "fake-offline-key", kty = "EC", crv = "P-256", alg = "ES256", use = "sig",
                 x = OidcClient.Base64Url(key.Q.X!), y = OidcClient.Base64Url(key.Q.Y!) } } }), "application/json");
         }
-        if (request.Headers.Authorization?.Parameter != "fake-offline-access") throw new InvalidOperationException("A validated fake token is required.");
-        WriteProbe("offline-private-requests.txt", (++_privateRequests).ToString());
-        if (uri.AbsolutePath == "/links")
+        if (!uri.AbsolutePath.StartsWith("/v2/", StringComparison.Ordinal))
+        {
+            if (request.Headers.Authorization?.Parameter != "fake-offline-access") throw new InvalidOperationException("A validated fake token is required.");
+            WriteProbe("offline-private-requests.txt", (++_privateRequests).ToString());
+        }
+        if (uri.AbsolutePath is "/v2/links/public" or "/v2/links/campus")
         {
             var link = new LinkItem("fake-study", "fake-category", "架空学習リンク", "https://example.invalid/", "blue", true, 1, true, 1, [], "架空学習リンク|かくうがくしゅうりんく|kakuugakushuurinku");
-            var payload = new LinksPayload("v1", "sha256-" + new string('a', 64), [new("fake-category", "架空カテゴリ", 1,
-                [link, link with { Id = "fake-second", Label = "架空の別リンク", SortOrder = 0, SearchTerms = "別リンク" }])]);
+            var payload = new LinksPayload("v2", "sha256-" + new string('a', 64), [new("fake-category", "架空カテゴリ", 1,
+                [link, link with { Id = "fake-second", Label = "架空の別リンク", SortOrder = 0, SearchTerms = "別リンク" }])], "public");
+            if (uri.AbsolutePath == "/v2/links/campus") payload = payload with { Access = "campus", Categories = [] };
             var response = Response(DataCodec.Encode(payload), "application/json"); response.Headers.Add("X-Links-Revision", Revision); return response;
         }
         if (uri.AbsolutePath == "/timetable-times")
         { var response = Response(DataCodec.Encode(new { schemaVersion = 1, days = Array.Empty<object>() }), "application/json"); response.Headers.Add("X-Timetable-Times-Revision", Revision); return response; }
-        if (uri.AbsolutePath == "/syllabus")
+        if (uri.AbsolutePath == "/v2/syllabus")
         {
-            var data = new SyllabusData(1, 39, [new("37", 2032, [new("fake-1", "subject_code", "架空科目A", "専門", "必修", [3], ["1Q"], 2030)])]);
+            var data = new SyllabusData(2, 39, [new("37", 2032, [new("fake-1", "subject_code", "架空科目A", "専門", "必修", [3], ["1Q"], 2030, ["Fictional Instructor A"])])]);
             var response = Response(DataCodec.Encode(data), "application/json"); response.Headers.Add("X-Syllabus-Revision", Revision); return response;
-        }
-        if (uri.AbsolutePath == "/mappings/current")
-        {
-            var bytes = DataCodec.Encode(new { subjects = Array.Empty<object>(), teachers = Array.Empty<object>(), rooms = Array.Empty<object>() });
-            var manifest = DataCodec.Encode(new { schemaVersion = 1, version = "fake-v1", publishedAt = "2032-04-01T00:00:00Z", mappings = new { sha256 = NotificationDiff.Digest(bytes), bytes = bytes.Length } });
-            using var output = new MemoryStream();
-            using (var zip = new ZipArchive(output, ZipArchiveMode.Create, true))
-            { using (var entry = zip.CreateEntry("mappings.json").Open()) entry.Write(bytes); using (var entry = zip.CreateEntry("manifest.json").Open()) entry.Write(manifest); }
-            var response = Response(output.ToArray(), "application/zip"); response.Headers.Add("X-Mapping-Version", "fake-v1"); response.Headers.Add("X-Mapping-Revision", Revision); return response;
         }
         throw new InvalidOperationException("Unexpected offline request.");
     }

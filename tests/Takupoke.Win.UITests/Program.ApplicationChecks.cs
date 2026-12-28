@@ -33,7 +33,7 @@ internal static partial class Program
         Wait(() => Find("link-fake-study") is not null && Find("link-fake-second") is not null, "saved links are displayed");
         var firstLink = WaitElement("link-fake-study").Current.BoundingRectangle;
         var nextLink = WaitElement("link-fake-second").Current.BoundingRectangle;
-        Require(firstLink.Top < nextLink.Top || (firstLink.Top == nextLink.Top && firstLink.Right < nextLink.Left), "Link order follows the API array rather than sort-order metadata.");
+        Require(nextLink.Top < firstLink.Top || (firstLink.Top == nextLink.Top && nextLink.Right < firstLink.Left), "Link order follows sortOrder across the merged lists.");
         SetSearch("存在しない架空検索語");
         Wait(() => Find("link-fake-study") is null && Shows("検索結果") && Shows("該当するリンクがありません。"), "search excludes nonmatching links");
         SetSearch("かくうがくしゅう");
@@ -97,10 +97,15 @@ internal static partial class Program
         Invoke(ByName("閉じる")); Invoke("back-settings");
         Invoke("settings-setup");
         Wait(() => Find("page-setup") is not null, "guided setup");
-        Require(Enum.GetValues<DataSet>().All(kind => IsChecked("select-data-" + kind)), "Setup offers all four datasets");
-        Invoke("setup-next"); Wait(() => Find("setup-events") is not null && Find("setup-onedrive") is not null, "setup material and event step");
+        RequireOrder("Setup", "shared-details-Links", "shared-details-Syllabus", "shared-details-Times", "setup-account");
+        Invoke("setup-next"); Wait(() => Find("setup-onedrive") is not null && Find("setup-retry") is not null, "OneDrive offers retry without a public file link");
+        Stop(); Start(args[0], resumeSetup: true);
+        Invoke("setup-next"); WaitElement("select-material-Timetable");
         Invoke("setup-next"); Wait(() => Find("setup-class") is not null && Shows("1年生は追加クラスも選べます。"), "setup class step");
-        Invoke("setup-later"); Navigate("settings");
+        Invoke("setup-next"); WaitElement("setup-notifications");
+        Invoke("setup-next"); Wait(() => Find("setup-events") is not null && Shows("手順 6 / 6"), "School events finish setup");
+        Invoke("setup-back"); WaitElement("setup-notifications");
+        Invoke("setup-later"); WaitElement("page-home"); Stop(); Start(args[0]); Navigate("settings");
         Invoke("settings-about");
         Wait(() => Find("page-about") is not null, "about contains the legal documents");
         Wait(() => Find("about-source") is not null && Find("about-contact") is not null,
@@ -124,10 +129,12 @@ internal static partial class Program
         Invoke("settings-class");
         WaitElement("class-international");
         var homeroom = WaitElement("class-1_1"); Toggle(homeroom);
+        WaitElement("class-art-elective");
         var department = WaitElement("class-1_CN"); Toggle(department);
         Require(Checked(homeroom) && Checked(department), "Year one allows a homeroom and department together.");
         var upper = WaitElement("class-3_IT"); Toggle(upper);
         Require(Checked(upper) && !Checked(homeroom) && !Checked(department), "Selecting another class removes incompatible selections.");
+        Wait(() => !Visible("class-art-elective"), "The art elective is hidden outside the first year.");
         Invoke(ByName("保存"));
         Wait(() => SavedClass(preferences) == "3_IT", "class preference is persisted");
         OpenLessonWeek();

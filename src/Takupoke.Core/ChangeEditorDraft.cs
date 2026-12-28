@@ -46,7 +46,7 @@ public sealed class ChangeEditorDraft
     public IReadOnlyList<ChangeIssue> Issues(int row) => Verification?.Issues.GetValueOrDefault(row) ?? [];
 
     private void Touch() { _revision++; Changed = true; }
-    private void Set(int row, ChangeRowEdit edit)
+    internal void Set(int row, ChangeRowEdit edit)
     {
         if (edit == Edit(row)) return;
         if (edit.IsEmpty) _edits.Remove(row); else _edits[row] = edit;

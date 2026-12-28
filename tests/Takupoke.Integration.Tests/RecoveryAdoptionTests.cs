@@ -169,6 +169,7 @@ public sealed class RecoveryAdoptionTests : IDisposable
             var adopted = (await Read<MaterialAnalysis>(store, "analysis"))!; var source = (await Read<SourceRecord>(store, "selection"))!;
             Assert.Equal((source.Id, source.Digest, 2026, _clock.Now), (adopted.OriginalId, adopted.SourceDigest, adopted.SchoolYear, adopted.ParsedAt));
             Assert.Equal("架空科目D", adopted.Special!.Lessons[0].Names.Subject); Assert.Equal(17, adopted.Special.CoveredClasses.Count);
+            Assert.Null(adopted.Special.Legend);
             Assert.Null((await Read<MaterialAttempt>(store, "attempt"))!.Failure); Assert.True(MaterialCoordinator.AnalysisMatches(adopted, source, Kind, 2026));
 
             _clock.Now = _clock.Now.AddDays(1);
@@ -199,8 +200,8 @@ public sealed class RecoveryAdoptionTests : IDisposable
     [InlineData(true, 16)]
     public async Task EarlierGridRulesRequireFreshConfirmationAfterRestart(bool manual, int parserVersion)
     {
-        Assert.Equal(17, PdfScheduleParser.TimetableVersion);
-        Assert.Equal(17, PdfScheduleParser.SpecialVersion);
+        Assert.Equal(18, PdfScheduleParser.TimetableVersion);
+        Assert.Equal(18, PdfScheduleParser.SpecialVersion);
         var oldRules = parserVersion == 13 ? new RecoveryMetadata("rule", "rules", "3", "3", "1", 2, 9, "2")
             : parserVersion == 14 ? new RecoveryMetadata("rule", "rules", "4", "4", "1", 3, 10, "3")
             : new RecoveryMetadata("rule", "rules", "4", "4", "1", 3, parserVersion == 15 ? 11 : 12, "4");

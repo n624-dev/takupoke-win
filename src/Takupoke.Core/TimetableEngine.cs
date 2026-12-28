@@ -63,7 +63,7 @@ public sealed record DayPlan(IReadOnlyList<SchoolEvent> Events, bool IsNoClass, 
 
 /// <summary>Read-only projection shared by the home page, timetable and details.</summary>
 public sealed partial class TimetableEngine(ScheduleData data, bool includesChanges = true, bool international = false,
-    Func<string, string, int?, bool>? internationalRule = null)
+    Func<string, string, int?, bool>? internationalRule = null, LessonVisibility? visibility = null)
 {
     private readonly Memo<DateOnly, DayPlan> _plans = new(512);
     private readonly Memo<(DateOnly Day, int Period, string Class), ScheduleSlot> _slots = new(4096);
@@ -143,9 +143,10 @@ public sealed partial class TimetableEngine(ScheduleData data, bool includesChan
             .Where(pair => SchoolDate.TryParse(pair.Date, out var day) && Blocks(day, pair.ClassName, classes)
                 .Any(block => block.Content is SpecialContent special && special.Kind == kind)).Select(pair => pair.Date);
 
-    private bool Visible(string className, params string[] subjects) => international ||
-        !subjects.Any(s => DisplayText.IsInternational(s) || internationalRule?.Invoke(s, className, null) == true);
-    private bool Visible(ScheduleChange change) => international || !IsInternationalChange(change, internationalRule);
+    private bool Visible(string className, string subject, string? full = null) =>
+        visibility?.Hides(className, subject) != true && (international || !IsInternational(className, subject, full ?? ""));
+    private bool Visible(ScheduleChange change) => visibility?.Hides(change) != true
+        && (international || !IsInternationalChange(change, internationalRule));
     /// <summary>Whether the row is only for international students, by its own marking or by the name rules.</summary>
     public static bool IsInternationalChange(ScheduleChange change, Func<string, string, int?, bool>? rule = null)
     {

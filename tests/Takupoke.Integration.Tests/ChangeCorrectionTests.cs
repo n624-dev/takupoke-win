@@ -200,7 +200,22 @@ public sealed class ChangeCorrectionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ExcludingEveryChangeIsAConfirmedEmptyResultUntilTheFileChanges()
+    public async Task RefreshAcceptsAnEmptyResultWhenOnlyPreviouslyExcludedRowsRemain()
+    {
+        await Save(await Open(), Excluding(3, 4));
+        Assert.NotEmpty((await Analysis())!.Changes!);
+        await File.WriteAllBytesAsync(FilePath, FictionalChangeWorkbook.Create(sheet => Remove(sheet, "2", "5")));
+        Assert.True((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
+        var source = await Source();
+        var result = (await Analysis())!;
+        Assert.Equal([3, 4], ExcludedRows(source));
+        Assert.Empty(result.Changes!);
+        Assert.False(result.IsPartial);
+        Assert.True(MaterialCoordinator.AnalysisMatches(result, source, MaterialKind.Changes, 2032));
+    }
+
+    [Fact]
+    public async Task ExcludingEveryChangeStillRequiresANonemptyWorkbook()
     {
         await File.WriteAllBytesAsync(FilePath, FictionalChangeWorkbook.Create(sheet => Remove(sheet, "2", "5")));
         Assert.False((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
@@ -210,7 +225,7 @@ public sealed class ChangeCorrectionTests : IAsyncLifetime
         Assert.True(MaterialCoordinator.AnalysisMatches(empty, source, MaterialKind.Changes, 2032));
         Assert.Null((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Error); Assert.Empty((await Analysis())!.Changes!);
         Assert.True((await _coordinator.ReparseAsync(MaterialKind.Changes, 2032)).Parsed);
-        // A file without any row is still not taken for a withdrawal, nor is an unseen one that the old decisions would empty.
+        // A file without any row is still not taken for a withdrawal.
         await File.WriteAllBytesAsync(FilePath, FictionalChangeWorkbook.Create(sheet => Remove(sheet, "2", "3", "4", "5")));
         Assert.False((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
         Assert.Equal(empty.OriginalId, (await Analysis())!.OriginalId);
@@ -288,11 +303,28 @@ public sealed class ChangeCorrectionTests : IAsyncLifetime
         public void Dispose() => _cipher.Dispose();
     }
 
+    private static byte[] WorkbookWithExtraColumn() => FictionalChangeWorkbook.Create(sheet =>
+    {
+        var ns = FictionalChangeWorkbook.Namespace;
+        var row = sheet.Descendants(ns + "row").Single(item => (string?)item.Attribute("r") == "2");
+        var extra = new System.Xml.Linq.XElement(row.Elements(ns + "c").Last());
+        extra.SetAttributeValue("r", "H2"); row.Add(extra);
+    });
+
     [Fact]
     public async Task ProposedLayoutCannotRetireCorrectionsOrTrustAnOldReviewFlag()
     {
         await Save(await Open(), Excluding(3, 4));
         var original = await Source();
+        var bytes = await File.ReadAllBytesAsync(FilePath);
+        await File.WriteAllBytesAsync(FilePath, WorkbookWithExtraColumn());
+        Assert.False((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
+        Assert.True((await Open()).Review.RequiresLayoutConfirmation);
+        Assert.Equal(original.PersonalChanges, (await Source()).PersonalChanges);
+        await File.WriteAllBytesAsync(FilePath, bytes);
+        Assert.True((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
+        Assert.Equal([3, 4], ExcludedRows(await Source()));
+
         await File.WriteAllBytesAsync(FilePath, FictionalChangeWorkbook.Create(sheet => Subject(sheet, "時限", "校 時")));
         Assert.False((await _coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed);
         Assert.Equal(original.PersonalChanges, (await Source()).PersonalChanges);
@@ -483,13 +515,7 @@ public sealed class ChangeCorrectionTests : IAsyncLifetime
     [Fact]
     public async Task LegacySkipsCannotApproveAProposedLayout()
     {
-        var bytes = FictionalChangeWorkbook.Create(sheet =>
-        {
-            var ns = FictionalChangeWorkbook.Namespace;
-            var row = sheet.Descendants(ns + "row").Single(item => (string?)item.Attribute("r") == "2");
-            var extra = new System.Xml.Linq.XElement(row.Elements(ns + "c").Last());
-            extra.SetAttributeValue("r", "H2"); row.Add(extra);
-        });
+        var bytes = WorkbookWithExtraColumn();
         await File.WriteAllBytesAsync(FilePath, bytes);
         await _coordinator.RefreshAsync(MaterialKind.Changes, 2032);
         var source = await Source();
