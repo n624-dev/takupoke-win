@@ -1,7 +1,7 @@
 # カウントダウン・起点日・通知予約
 
 対応関係・宣言名・実行方法のSHA-256：
-`47bc7e561ca3ffdab104735dbbfc70336b88fb397c31a76c1a1e6eb65c415b87`
+`5968a4858a8bb51bf4c35ea76c524cd5630947e4d232a5ec416a0c41f7a968ef`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -29,7 +29,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ReminderDaysAndTimesMatchSwift`
 - `AnnouncementOriginsAndExamPeriodsMatchSwift`
 - `OrderHomeRowsAndNoticesMatchSwift`
-- `RegisteredEventsFollowPublishedDatesAndStateWhyTheyCannotNotify`
+- `RegisteredEventsFollowPublishedDatesAndReportTheirSourceState`
 - `AutomaticSchoolExamsPlanEveryPeriodButLeaveFixedOnesToTheirRegistration`
 - `ClassExamsUseTheAcceptedTimetableAndChangeTheirTargetWithIt`
 - `DraftsKeepUnfinishedInputAndSaveOnlyValidSettings`
@@ -38,12 +38,15 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 - `PersonalCountdownSurvivesRestartAndItsNoticesFollowEditsAndDeletion`
 - `RefusedOrFailedWindowsNoticesAreReportedAndRetriedWithoutLosingSettings`
-- `SchoolEventNoticesNeedARecentMatchAndFollowPublishedDates`
+- `UnreadableWindowsSettingKeepsBothScheduledAndDeliveredUntilRetry`
+- `MissingDatesOnlyKeepActiveRemindersForTheSameExamSelection`
+- `SchoolEventNoticesSurviveAnExpiredMatchAndFollowPublishedDates`
 - `ClassExamStaysReservedWhileLockedAndIsWithdrawnWithTheSchoolData`
 - `ProgressOriginBelongsToOneExamAndClassOriginsStayInTheEncryptedStore`
 - `UnreadableSettingsKeepTheOriginalAndNoticesUntilTheUserDecides`
 - `NoticeLinksOpenTheirItemAndNeverReachAuthentication`
-- `ParserUpgradeKeepsReservationsUntilTheLocalExamCopyIsTried`
+- `ReplacedExamWithUnreadableDatesWarnsOnceAndKeepsEarlierDates`
+- `ParserUpgradeKeepsReservationsAndUsesThePreviousResultAfterFailure`
 - `StaleEditorsCannotRestoreDeletedItemsOrOverwriteNewSettings`
 - `FailedSettingsCommitLeavesTheOldPrivateOriginAcrossRestart`
 

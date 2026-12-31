@@ -121,7 +121,7 @@ public sealed record EventSourceObservation(SavedEventSourceStatus? Saved, bool 
     public bool IsUpdateWaiting(SavedEvents events) => Saved?.Response.Matches(events) == true
         && Saved.Successful?.LastSuccessfulStatus == "source_differs";
 
-    /// <summary>Whether a countdown may notify from these events: only while a match with the original PDF is under 24 hours old.</summary>
+    /// <summary>The displayed source status and the next time to refresh it.</summary>
     public (Takupoke.Core.CountdownAvailability State, DateTimeOffset? FreshUntil) CountdownEvidence(SavedEvents events, bool checking, DateTimeOffset now)
     {
         if (Saved is { } saved && saved.Response.Matches(events) && saved.Successful is { LastSuccessAt: { } at } success && at <= saved.ReceivedAt)

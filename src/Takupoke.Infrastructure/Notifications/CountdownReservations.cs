@@ -3,7 +3,7 @@ using Takupoke.Core;
 namespace Takupoke.Infrastructure.Notifications;
 
 /// <summary>A notice held by Windows. The tag is <see cref="CountdownNotice.Tag"/>.</summary>
-public readonly record struct CountdownReservation(string Tag, bool IsPrivate);
+public readonly record struct CountdownReservation(string Tag, bool IsPrivate, bool LegacySchoolExam = false);
 
 /// <summary>The Windows schedule and notification history of countdowns only.</summary>
 public interface ICountdownScheduler
@@ -21,7 +21,10 @@ public sealed class CountdownReservations(ICountdownScheduler scheduler, TimePro
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
-    /// <param name="holdPrivate">Keep class exam reservations as they are while the school data is not loaded.</param>
+    private string? _initialScope;
+    private HashSet<string>? _initialReminders;
+
+    /// <param name="holdPrivate">Keep class exam reservations as they are while class preferences cannot be read.</param>
     /// <returns>A message for each item that has notifications on, by target.</returns>
     public IReadOnlyDictionary<(Guid Id, string Target), string> Reconcile(IReadOnlyList<CountdownCard> cards, bool holdPrivate = false)
     {
@@ -35,10 +38,26 @@ public sealed class CountdownReservations(ICountdownScheduler scheduler, TimePro
         try
         {
             var now = _clock.GetUtcNow();
-            var allowed = wanted.Length > 0 && scheduler.IsAllowed();
+            var automatic = wanted.FirstOrDefault(card => card.IsAutomatic);
+            if (_initialReminders is null && !holdPrivate)
+            {
+                _initialScope = automatic?.ClassScope;
+                _initialReminders = automatic?.Preferences.Reminders.Select(r => r.Key).ToHashSet() ?? [];
+            }
+            var allowed = scheduler.IsAllowed();
+            var waiting = automatic is { Dates: null } && automatic.Availability.KeepsReservations();
             var planned = allowed ? CountdownNotice.Planned(wanted, now) : [];
             var keep = planned.Select(notice => new CountdownReservation(notice.Tag, notice.IsPrivate)).ToHashSet();
-            bool Held(CountdownReservation item) => holdPrivate && allowed && item.IsPrivate;
+            bool Held(CountdownReservation item)
+            {
+                if (!allowed) return false;
+                if (holdPrivate && item.IsPrivate) return true;
+                if (!waiting || automatic is null || item.IsPrivate != (automatic.ClassScope is not null)) return false;
+                if (!item.Tag.StartsWith('r')) return (item.IsPrivate || item.LegacySchoolExam) && automatic.ClassScope == _initialScope
+                    && _initialReminders?.SetEquals(automatic.Preferences.Reminders.Select(r => r.Key)) == true;
+                return automatic.Preferences.Reminders.Any(r => item.Tag.StartsWith(
+                    CountdownNotice.AutomaticPrefix(automatic.ClassScope, r.Key), StringComparison.Ordinal));
+            }
             foreach (var item in scheduler.Scheduled()) if (!keep.Contains(item) && !Held(item)) scheduler.RemoveScheduled(item);
             var current = scheduler.Scheduled().ToHashSet();
             foreach (var notice in planned)
@@ -55,9 +74,10 @@ public sealed class CountdownReservations(ICountdownScheduler scheduler, TimePro
             current = scheduler.Scheduled().ToHashSet();
             return Messages(card =>
             {
-                if (card.Availability == CountdownAvailability.Loading) return Tr("資料の読み込み後に予約を確認します。");
-                if (!card.Availability.AllowsNotification() || now >= card.FreshUntil) return Tr("通知は保留中です。");
                 if (!allowed) return Tr("Windowsでこのアプリの通知が許可されていません。");
+                if (card.Availability == CountdownAvailability.Loading) return Tr("資料の読み込み後に予約を確認します。");
+                if (card.Dates is null && current.Any(Held)) return Tr("前に予約した通知を残しています。");
+                if (card.Dates is null || !card.Availability.UsesSavedDates()) return Tr("通知する日程がありません。");
                 var expected = planned.Where(n => n.Id == card.Id && n.TargetKey == card.TargetKey).ToArray();
                 if (expected.Length == 0) return Tr("これからの通知日時はありません。");
                 var count = expected.Count(n => current.Contains(new(n.Tag, n.IsPrivate)));

@@ -115,18 +115,16 @@ func exportCountdownCases() -> [String: Any] {
             preferences.notifications = seed % 3 != 2
             preferences.reminders = [.init(daysBefore: seed % 2, hour: 12, minute: 0), .init(daysBefore: 7, hour: 12, minute: 1)]
             let reference: CountdownEventReference? = seed % 2 == 0 ? .init(year: 2032, eventID: "event-\(index)") : nil
-            let fresh: Int? = reference == nil || seed % 5 == 0 ? nil : [-1, 0, 1][seed % 3]
             inputs.append(["id": id.uuidString, "state": name, "dates": null(item.map(json)), "home": preferences.showsOnHome, "lookahead": preferences.lookahead.rawValue,
                 "notifications": preferences.notifications, "reminders": preferences.reminders.map { [$0.daysBefore, $0.hour, $0.minute] as [Int] },
-                "event": null(reference?.eventID), "freshSeconds": null(fresh)])
-            return CountdownCard(id: id, title: "架空予定\(index)", dates: item, preferences: preferences, availability: state, reference: reference,
-                publicSourceFreshUntil: fresh.map { now.addingTimeInterval(Double($0)) })
+                "event": null(reference?.eventID)])
+            return CountdownCard(id: id, title: "架空予定\(index)", dates: item, preferences: preferences, availability: state, reference: reference)
         }
         let today = day("2032-06-07")
         return ["cards": inputs, "today": today.iso8601, "now": Int(now.timeIntervalSince1970),
             "sorted": CountdownCard.sorted(cards, today: today).map(\.id.uuidString), "home": CountdownCard.home(cards, today: today).map(\.id.uuidString),
             "finished": cards.filter { $0.isFinished(on: today) }.map(\.id.uuidString),
-            "notices": CountdownNotice.planned(for: cards, at: now).map { "\($0.targetID.uuidString) \(Int($0.fireAt.timeIntervalSince1970))" }.sorted()]
+            "notices": CountdownNotice.planned(for: cards, at: now).map { "\($0.targetID.uuidString) \(Int($0.fireAt.timeIntervalSince1970)) \($0.caveat?.rawValue ?? "-")" }.sorted()]
     }
     return ["phases": phases, "days": days, "fires": fires, "events": published.map(json), "origins": origins, "periods": periods, "lists": lists]
 }

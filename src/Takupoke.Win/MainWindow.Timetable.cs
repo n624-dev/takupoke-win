@@ -608,7 +608,7 @@ public sealed partial class MainWindow
             reset = true;
             return Task.CompletedTask;
         }));
-        string Group(string cls) => cls is "1_1" or "1_2" or "1_3" ? Tr("1年 ホームルーム") : cls.StartsWith("AI_", StringComparison.Ordinal) ? Tr("専攻科") : cls.Length > 1 && cls[1] == '_' && cls[0] is >= '1' and <= '5' ? Trf($"{cls[0]}年 学科") : Tr("その他");
+        string Group(string cls) => ClassSelection.IsHomeroom(cls) ? Tr("1年 ホームルーム") : cls.StartsWith("AI_", StringComparison.Ordinal) ? Tr("専攻科") : cls.Length > 1 && cls[1] == '_' && cls[0] is >= '1' and <= '5' ? Trf($"{cls[0]}年 学科") : Tr("その他");
         foreach (var group in checks.GroupBy(check => Group((string)check.Tag)))
         {
             var heading = Text(group.Key, 18); heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;

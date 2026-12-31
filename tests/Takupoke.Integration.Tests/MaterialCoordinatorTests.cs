@@ -71,6 +71,53 @@ public sealed class MaterialCoordinatorTests
         finally { Directory.Delete(root, true); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OldUnknownAllFailureIsReparsedFromTheSavedWorkbookWithoutItsProvider(bool previousResult)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "takupoke-all-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root); using var protector = new Protector();
+        try
+        {
+            var path = Path.Combine(root, "fictional.xlsx");
+            var bytes = XlsxChangeReaderTests.ContentWorkbook("変更", "架空備考", edit: sheet =>
+            {
+                System.Xml.Linq.XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+                foreach (var cell in sheet.Descendants(ns + "c"))
+                    if ((string?)cell.Attribute("r") is "B2" or "C2")
+                        cell.Descendants(ns + "t").Single().Value = (string?)cell.Attribute("r") == "B2" ? "全" : "2026/4/6";
+            });
+            var now = DateTimeOffset.UtcNow;
+            var source = new SourceRecord(Guid.NewGuid().ToString("N"), MaterialKind.Changes, path, "fake-file-identity",
+                "fictional.xlsx", NotificationDiff.Digest(bytes), bytes.Length, now, now, now);
+            var version = MaterialCoordinator.ParserVersion(MaterialKind.Changes);
+            await using (var store = new SchoolDataStore(root, protector))
+            {
+                if (previousResult)
+                {
+                    await File.WriteAllBytesAsync(path, XlsxChangeReaderTests.Workbook());
+                    Assert.True((await new MaterialCoordinator(store, new(new FakeIdentity())).SelectAsync(MaterialKind.Changes, path, 2032)).Parsed);
+                    File.Delete(path);
+                }
+                var lease = await store.BeginAsync();
+                await store.SaveFailureAsync(lease, source, bytes, new(now, "全", true, source.Digest, 2026,
+                    ChangeErrorCode.UnknownAll, version - 1), default);
+                Assert.Equal(previousResult, await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes") is not null);
+            }
+            await using var reopened = new SchoolDataStore(root, protector);
+            var result = await new MaterialCoordinator(reopened, new(new FakeIdentity())).RefreshAsync(MaterialKind.Changes, 2026);
+            Assert.True(result.Parsed && result.Reanalyzed); Assert.False(File.Exists(path));
+            var current = await reopened.BeginAsync();
+            var analysis = (await reopened.ReadAsync<MaterialAnalysis>(current, "analysis.Changes"))!;
+            Assert.Equal(version, analysis.ParserVersion); Assert.Equal(source.Digest, analysis.SourceDigest);
+            Assert.Equal(ClassCatalog.Editions[2026].ClassesByGrade["1"].Order(), analysis.Changes!.Select(row => row.ClassName).Order());
+            Assert.Null((await reopened.ReadAsync<MaterialAttempt>(current, "attempt.Changes"))!.Failure);
+            Assert.Equal(bytes, await reopened.ReadOriginalAsync(current, source.Id));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task UnconfirmedAllKeepsTheEarlierRowsOfItsPlaceUntilTheFileConfirmsThem()
     {

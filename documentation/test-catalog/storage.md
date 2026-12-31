@@ -1,7 +1,7 @@
 # 暗号化DB・原子保存・設定・年度期限
 
 対応関係・宣言名・実行方法のSHA-256：
-`7b6fa6ed9b723785c1b94191bc99e26bee6236d92a9996bb079b26bef6e0ea28`
+`4030eb4522507f07093eb989781330a43eb7b552811e908316f81db38cf5a874`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -109,6 +109,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ClosingWithRegistrationPendingStopsRetries`
 - `AcceptedNoticeWithFailedPendingSaveIsAcknowledgedOnRestartWithoutResending`
 - `ActualRetentionChangeClearsOsHistoryAndOldPending`
+- `UnansweredNotificationRemovalDoesNotBlockTheNewTerm`
 - `RetentionClearStillRunsWhenTheOldOperationIsCancelledBeforeReload`
 - `ActualSelectionHandlerPreservesRoundTripsDuringNotificationWaitAndRestart`
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`

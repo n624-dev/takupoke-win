@@ -140,7 +140,7 @@ public sealed class IosParityTests
     public void TextSearchClassesAndColorsMatchOriginalSwift()
     {
         var reference = Reference;
-        Assert.Equal("793aa771bd0f6492e00a4be864234d27767f9b14", reference["iosCommit"]!.GetValue<string>());
+        Assert.Equal("b958e006910a40519139e4e1b23bc97d8d94c2e5", reference["iosCommit"]!.GetValue<string>());
         foreach (var row in reference["text"]!.AsArray())
         {
             var source = row!["source"]!.GetValue<string>();

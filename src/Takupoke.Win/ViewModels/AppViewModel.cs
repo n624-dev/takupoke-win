@@ -58,7 +58,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private readonly DispatcherQueue _dispatcher;
     private readonly SemaphoreSlim _operations = new(1, 1);
     private readonly SemaphoreSlim _preferenceOperations = new(1, 1);
-    private readonly SemaphoreSlim _notificationResets = new(1, 1);
+    private readonly object _notificationResets = new();
+    private Task _resetWork = Task.CompletedTask;
     private CancellationTokenSource _session = new();
     private readonly HttpClient _http;
     private readonly SchoolDataStore _school;
@@ -694,8 +695,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         catch { Status = Tr("個人設定を保存できませんでした。もう一度お試しください。"); return false; }
         finally
         {
-            try { await ClearExpiredNotificationsAsync(); }
-            catch { Status = Tr("保存期間が切り替わりましたが、以前の通知履歴を削除できませんでした。"); }
+            await ClearExpiredNotificationsAsync();
             _preferenceOperations.Release(); RefreshCountdown(); SnapshotChanged?.Invoke();
         }
     }
@@ -799,6 +799,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Data = data;
         RetentionReadFailed = false;
         if (_lastLoadedPeriod is { } previousPeriod && previousPeriod != lease.Period) PeriodChangedNotice = true;
+        if (_lastLoadedPeriod is null)
+            _notifications.RememberLocalFiles(snapshots.Where(p => p.Value.Source is not null)
+                .ToDictionary(p => p.Key, p => p.Value.Source!.Digest));
         _lastLoadedPeriod = _displayPeriod = lease.Period;
         UpdateNavigationPeriod();
         _retentionRetry = null;
@@ -817,30 +820,54 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         // Without the settings nobody knows which notices are wanted, so the pending ones stay as they are.
         if (!PreferencesReady) return;
+        if (Volatile.Read(ref _notificationReset) != Volatile.Read(ref _clearedNotificationReset))
+        {
+            _notificationCheckFailed = true;
+            return;
+        }
         var eligible = Materials.Where(p => HasCurrentAnalysis(p.Key)).ToDictionary(p => p.Key, p => p.Value.Analysis!.SourceDigest);
         var availability = new[] { MaterialKind.Changes, MaterialKind.Exam, MaterialKind.ExamReturn }.ToDictionary(
             kind => kind == MaterialKind.Changes ? "changes" : kind == MaterialKind.Exam ? "exam" : "examReturn",
             kind => Materials[kind] is { Source: null, Damaged: false } ? NotificationSourceState.Absent
                 : eligible.ContainsKey(kind) ? NotificationSourceState.Available : NotificationSourceState.Unavailable);
+        var failed = Materials.Where(p => !p.Value.Damaged && p.Value.Source is { } source
+            && p.Value.ParseAttempt is { Parsing: true, Failure.Length: > 0 } attempt
+            && attempt.SourceDigest == source.Digest && attempt.ParserVersion == MaterialCoordinator.ParserVersion(p.Key)
+            && (p.Key != MaterialKind.Changes || attempt.SchoolYear == AnalysisYear
+                && attempt.ChangeError is not (ChangeErrorCode.Cancelled or ChangeErrorCode.Storage)))
+            .ToDictionary(p => p.Key, p => p.Value.Source!.Digest);
         _notificationCheckFailed = true;
         await _notifications.CheckAsync(eligible.ContainsKey(MaterialKind.Changes) ? Data : Data with { Changes = null, PendingChanges = null, PersonalChanges = null }, eligible, Preferences, Today, token, availability,
-            Mappings is { } rules ? change => TimetableEngine.IsInternationalChange(change, rules.IsInternationalChangeField) : null, MappingRevision, registered: _notificationSink.IsRegistered);
+            Mappings is { } rules ? change => TimetableEngine.IsInternationalChange(change, rules.IsInternationalChangeField) : null, MappingRevision, registered: _notificationSink.IsRegistered, failedDigests: failed);
         _notificationCheckFailed = false;
     }
+    // A late removal must finish before new notices are sent. Never block opening the next term on Windows.
     private async Task ClearExpiredNotificationsAsync()
     {
-        await _notificationResets.WaitAsync();
-        try
+        var reset = Volatile.Read(ref _notificationReset);
+        if (reset == Volatile.Read(ref _clearedNotificationReset)) return;
+        Task cleanup;
+        lock (_notificationResets)
         {
-            var reset = Volatile.Read(ref _notificationReset);
-            if (reset == _clearedNotificationReset) return;
-            await _notifications.ClearAsync(CancellationToken.None);
-            if (!await ClearCountdownNoticesAsync(privateOnly: true)
-                && Countdown.Automatic is { Enabled: true, Mode: CountdownExamMode.SelectedClass, Preferences.Notifications: true })
-                throw new InvalidOperationException("Class exam reservations could not be withdrawn.");
-            _clearedNotificationReset = reset;
+            if (!_resetWork.IsCompleted) return;
+            if (reset == Volatile.Read(ref _clearedNotificationReset)) return;
+            cleanup = _resetWork = ClearBothAsync();
         }
-        finally { _notificationResets.Release(); }
+        await Task.WhenAny(cleanup, Task.Delay(TimeSpan.FromSeconds(1)));
+
+        async Task ClearBothAsync()
+        {
+            try
+            {
+                var updates = Task.Run(() => _notifications.ClearAsync());
+                var exams = ClearCountdownNoticesAsync(privateOnly: true);
+                // Countdown removal already serializes with its next plan, which retries any leftovers.
+                await updates;
+                Volatile.Write(ref _clearedNotificationReset, reset);
+                await exams;
+            }
+            catch { /* Retry on the next refresh. */ }
+        }
     }
     private CancellationToken OperationToken()
     {
@@ -893,8 +920,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         {
             // Retention can cancel the operation before ReloadAsync is reached.
             // Its obsolete OS history must still be removed after cancellation.
-            try { await ClearExpiredNotificationsAsync(); }
-            catch { Status = Tr("保存期間が切り替わりましたが、以前の通知履歴を削除できませんでした。"); }
+            await ClearExpiredNotificationsAsync();
             if (entered) _operations.Release();
             if (started)
             {
@@ -966,7 +992,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _statusLifetime.Cancel(); Cancel(); _personalSession.Cancel(); _timer.Stop(); _watcher.Dispose(); _authentication.Dispose();
         await Task.WhenAll(sourceTasks); await _servicesRefresh; await NotificationRecovery;
         if (_idle is { } idle) await idle.Task;
-        await _operations.WaitAsync(); await _preferenceOperations.WaitAsync(); await _countdownEdits.WaitAsync(); await _countdownWork; await _personalRefresh; await _personalEdits.WaitAsync();
-        await _school.DisposeAsync(); _notificationSink.Dispose(); _http.Dispose(); _session.Dispose(); _operations.Dispose(); _preferenceOperations.Dispose(); _notificationResets.Dispose(); _countdownEdits.Dispose(); _countdownNotices.Dispose();
+        await _operations.WaitAsync(); await _preferenceOperations.WaitAsync(); await _countdownEdits.WaitAsync();
+        await Task.WhenAny(Task.WhenAll(_countdownWork, _resetWork), Task.Delay(TimeSpan.FromSeconds(1)));
+        await _personalRefresh; await _personalEdits.WaitAsync();
+        await _school.DisposeAsync(); _notificationSink.Dispose(); _http.Dispose(); _session.Dispose(); _operations.Dispose(); _preferenceOperations.Dispose(); _countdownEdits.Dispose();
+        if (_resetWork.IsCompleted && _countdownWork.IsCompleted) _countdownNotices.Dispose();
     }
 }

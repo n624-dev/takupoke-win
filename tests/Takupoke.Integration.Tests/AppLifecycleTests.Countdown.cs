@@ -100,7 +100,47 @@ public sealed partial class AppLifecycleTests
     }
 
     [Fact]
-    public async Task SchoolEventNoticesNeedARecentMatchAndFollowPublishedDates()
+    public async Task UnreadableWindowsSettingKeepsBothScheduledAndDeliveredUntilRetry()
+    {
+        await using var f = new CountdownFixture(); await f.App.Preferences(); await f.Start();
+        var item = Personal();
+        Assert.True(await f.Model.SaveCountdownAsync(item)); await f.Settle();
+        var earlier = WindowsCountdownScheduler.Reserved.Keys.First();
+        WindowsCountdownScheduler.History.Add(earlier);
+        WindowsCountdownScheduler.SettingFailed = true;
+        Assert.True(await f.Model.DeleteCountdownAsync(item.Id)); await f.Settle();
+        Assert.Equal(2, f.Fires().Length); Assert.Contains(earlier, WindowsCountdownScheduler.History);
+        WindowsCountdownScheduler.SettingFailed = false; await f.Start();
+        Assert.Empty(f.Fires()); Assert.Empty(WindowsCountdownScheduler.History);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingDatesOnlyKeepActiveRemindersForTheSameExamSelection(bool selectedClass)
+    {
+        await using var f = new CountdownFixture();
+        var reservations = new CountdownReservations(new WindowsCountdownScheduler(false), f.Clock);
+        var card = new CountdownCard(CountdownAutomatic.Identity, "架空試験", Personal().Dates, Noticed,
+            CountdownAvailability.Available, Expiry: selectedClass ? f.Clock.Now.AddMonths(3) : null, ClassScope: selectedClass ? "a" : null);
+        reservations.Reconcile([card]); Assert.Equal(2, f.Fires().Length);
+        var unknown = card with { Dates = null, Availability = selectedClass ? CountdownAvailability.AnalysisFailed : CountdownAvailability.MissingYear,
+            Preferences = Noticed with { Reminders = [Noticed.Reminders[0]] } };
+        Assert.Equal("前に予約した通知を残しています。", Assert.Single(reservations.Reconcile([unknown])).Value);
+        Assert.Single(f.Fires());
+        reservations.Reconcile([unknown with { ClassScope = "b" }]); Assert.Empty(f.Fires());
+        reservations.Reconcile([card]); Assert.Equal(2, f.Fires().Length);
+        var legacy = new CountdownReservation("legacy", selectedClass, !selectedClass);
+        WindowsCountdownScheduler.History.Add(legacy);
+        WindowsCountdownScheduler.History.Add(new("deleted", false));
+        reservations.Reconcile([unknown with { Preferences = Noticed }]);
+        Assert.Equal(legacy, Assert.Single(WindowsCountdownScheduler.History));
+        reservations.Reconcile([unknown with { Availability = CountdownAvailability.NoExam }]); Assert.Empty(f.Fires());
+        Assert.Empty(WindowsCountdownScheduler.History);
+    }
+
+    [Fact]
+    public async Task SchoolEventNoticesSurviveAnExpiredMatchAndFollowPublishedDates()
     {
         await using var f = new CountdownFixture(); await f.App.Preferences(); await f.Start(); await f.Fetch();
         var exam = f.Model.CountdownEvents.Single(e => e.Tag == "テスト");
@@ -110,7 +150,7 @@ public sealed partial class AppLifecycleTests
         var calls = f.Handler.MetadataCalls; f.Handler.MetadataFails = true; await f.Start();
         Assert.Equal(calls, f.Handler.MetadataCalls); Assert.Equal(2, f.Fires().Length);
         f.Clock.Now = f.Clock.Now.AddHours(24); f.App.Dispatcher.Timers[^1].Fire(); await f.Settle();
-        Assert.Empty(f.Fires()); Assert.Equal("通知は保留中です。", Assert.Single(f.Model.CountdownNoticeStatuses).Value);
+        Assert.Equal(["2032-04-13 20:00", "2032-04-19 20:00"], f.Fires()); Assert.Equal("2件予約済み", Assert.Single(f.Model.CountdownNoticeStatuses).Value);
 
         f.Handler.MetadataFails = false; f.Handler.Identified = CountdownFixture.Exam("2032-04-22", "2032-04-24"); await f.Fetch();
         Assert.Equal(new DateOnly(2032, 4, 22), Assert.Single(f.Model.Countdown.Registrations).Dates.Start);
@@ -202,7 +242,29 @@ public sealed partial class AppLifecycleTests
     }
 
     [Fact]
-    public async Task ParserUpgradeKeepsReservationsUntilTheLocalExamCopyIsTried()
+    public async Task ReplacedExamWithUnreadableDatesWarnsOnceAndKeepsEarlierDates()
+    {
+        await using var f = new CountdownFixture(); await f.SeedClassExam(); await f.Start();
+        Assert.True(await f.Model.SaveCountdownAutomaticAsync(new() { Enabled = true, Mode = CountdownExamMode.SelectedClass, Preferences = Noticed }));
+        await f.Settle();
+        var earlier = f.Fires(true);
+        var before = f.Model.Materials[MaterialKind.Exam].Source!;
+        await f.App.Close(f.Model); f.Model = null!;
+        var bytes = "%PDF-fictional-replaced"u8.ToArray();
+        var next = before with { Id = Guid.NewGuid().ToString("N"), Digest = NotificationDiff.Digest(bytes), ByteCount = bytes.Length };
+        await using (var store = new SchoolDataStore(f.App.Root, f.App.Protector, f.Clock))
+            await store.SaveFailureAsync(await store.BeginAsync(), next, bytes, new(f.Clock.Now, "P04", true, next.Digest, 2032,
+                ParserVersion: MaterialCoordinator.ParserVersion(MaterialKind.Exam)), default);
+        await f.Start();
+        Assert.Equal(2, earlier.Length); Assert.Equal(earlier, f.Fires(true));
+        Assert.All(WindowsCountdownScheduler.Reserved.Values, n => Assert.Equal(CountdownCaveat.DateMayHaveChanged, n.Caveat));
+        Assert.Equal("unreadable.exam", Assert.Single(WindowsNotifications.Delivered).Kind);
+        WindowsNotifications.Delivered.Clear();
+        await f.Start(); Assert.Empty(WindowsNotifications.Delivered); Assert.Equal(earlier, f.Fires(true));
+    }
+
+    [Fact]
+    public async Task ParserUpgradeKeepsReservationsAndUsesThePreviousResultAfterFailure()
     {
         await using var f = new CountdownFixture(); await f.SeedClassExam(); await f.Start();
         Assert.True(await f.Model.SaveCountdownAutomaticAsync(new() { Enabled = true, Mode = CountdownExamMode.SelectedClass, Preferences = Noticed }));
@@ -214,11 +276,13 @@ public sealed partial class AppLifecycleTests
             await store.SaveAnalysisAsync(await store.BeginAsync(), saved with { ParserVersion = 1 });
         await f.Start();
         Assert.Equal(reservations, f.Fires(true));
-        Assert.Equal(CountdownAvailability.PreviousResult, Assert.Single(f.Model.CountdownResult.Cards).Availability);
+        Assert.Equal(CountdownAvailability.Loading, Assert.Single(f.Model.CountdownResult.Cards).Availability);
         await f.Model.RefreshAsync(); await f.Settle();
         var attempt = f.Model.Materials[MaterialKind.Exam].ParseAttempt!;
         Assert.Equal(MaterialCoordinator.ParserVersion(MaterialKind.Exam), attempt.ParserVersion);
-        Assert.NotNull(attempt.Failure); Assert.Empty(f.Fires(true));
+        Assert.NotNull(attempt.Failure); Assert.Equal(reservations, f.Fires(true));
+        Assert.Equal(CountdownAvailability.PreviousResult, Assert.Single(f.Model.CountdownResult.Cards).Availability);
+        Assert.All(WindowsCountdownScheduler.Reserved.Values, notice => Assert.Null(notice.Caveat));
         await f.Start(); await f.Model.RefreshAsync();
         Assert.Equal(attempt, f.Model.Materials[MaterialKind.Exam].ParseAttempt);
     }

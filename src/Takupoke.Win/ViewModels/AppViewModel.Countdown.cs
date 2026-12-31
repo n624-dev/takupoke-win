@@ -191,7 +191,7 @@ public sealed partial class AppViewModel
     {
         var card = CountdownStorage != CountdownStorageState.Ready || !draft.Enabled ? null
             : CountdownEvaluator.Preview(Countdown, draft with { CustomOrigins = Countdown.Automatic.CustomOrigins }, CountdownInputs(), Today);
-        return card?.Availability.AllowsNotification() == false ? card with { ExamProgress = null } : card;
+        return card?.Availability.UsesSavedDates() == false ? card with { ExamProgress = null } : card;
     }
     /// <summary>False when the saved origins of class exams could not be read.</summary>
     public bool CountdownClassOriginsReadable => _classOrigins is not null;
@@ -213,26 +213,26 @@ public sealed partial class AppViewModel
     private CountdownExamSource CountdownExams()
     {
         var expiry = (_displayPeriod ?? SchoolDataPeriod.FromInstant(_clock.GetUtcNow())).EndsAt;
-        if (_displayPeriod is null) return new(CountdownAvailability.Loading, expiry);
+        if (_displayPeriod is null || AwaitingMigration(MaterialKind.Exam) || AwaitingMigration(MaterialKind.Changes))
+            return new(CountdownAvailability.Loading, expiry);
         var changes = Materials.GetValueOrDefault(MaterialKind.Changes);
         var changesConfirmed = changes is not { Damaged: true } && changes?.Source is null || HasCurrentAnalysis(MaterialKind.Changes);
-        if (changes?.Source is null && changes?.AcquisitionAttempt?.Failure is not null) return new(CountdownAvailability.ChangesUnavailable, expiry);
+        var unavailable = changes?.Damaged == true || changes?.Source is null && changes?.AcquisitionAttempt?.Failure is not null;
         var exam = Materials.GetValueOrDefault(MaterialKind.Exam);
         var failed = exam?.Damaged == true || exam?.AcquisitionAttempt?.Failure is not null || exam?.ParseAttempt?.Failure is not null;
         if (exam?.Analysis?.Special is not { } special) return new(exam?.Source is null && !failed ? CountdownAvailability.NoDocument
             : failed ? CountdownAvailability.AnalysisFailed : CountdownAvailability.NotAnalysed, expiry);
-        if (!AwaitingMigration(MaterialKind.Exam) && exam.Analysis.ParserVersion != Takupoke.Infrastructure.Materials.MaterialCoordinator.ParserVersion(MaterialKind.Exam))
-            return new(CountdownAvailability.AnalysisFailed, expiry);
-        return new(!changesConfirmed ? CountdownAvailability.ChangesUnconfirmed
+        return new(unavailable ? CountdownAvailability.ChangesUnavailable : !changesConfirmed ? CountdownAvailability.ChangesUnconfirmed
             : HasCurrentAnalysis(MaterialKind.Exam) && !failed ? CountdownAvailability.Available : CountdownAvailability.PreviousResult,
-            expiry, special.CoveredDates, HomeEngine, exam.Analysis.SourceDigest, changes?.Analysis?.SourceDigest ?? "", _namesRevision);
+            expiry, special.CoveredDates, HomeEngine, exam.Analysis.SourceDigest, changes?.Analysis?.SourceDigest ?? "", _namesRevision,
+            exam.Source is { } source && source.Digest != exam.Analysis.SourceDigest);
     }
 
     private async Task LoadCountdownEventsAsync(IReadOnlyDictionary<int, SavedEvents> records, CancellationToken token)
     {
         _countdownEvents = new(records.Values.SelectMany(saved => saved.Payload.CountdownEvents()),
             records.Where(item => item.Value.Payload.IdentifiedEvents is not null).Select(item => item.Key));
-        // The last confirmed match keeps reservations valid until this start has checked again.
+        // Restore any known difference before scheduling reminders.
         foreach (var year in records.Keys)
             if (!_savedSourceStatuses.ContainsKey(year) && !_sourceObservations.ContainsKey(year))
                 try { if (await _events.LoadSourceStatusAsync(year, token) is { } status) _savedSourceStatuses[year] = status; }
@@ -271,8 +271,8 @@ public sealed partial class AppViewModel
             {
                 revision = _countdownRevision;
                 var cards = CountdownResult.NotificationCards;
-                var hold = (_displayPeriod is null || !PreferencesReady || AwaitingMigration(MaterialKind.Exam) || AwaitingMigration(MaterialKind.Changes)) && Countdown.Automatic is { Enabled: true, Mode: CountdownExamMode.SelectedClass, Preferences.Notifications: true };
-                statuses = await Task.Run(() => _countdownReservations.Reconcile(cards, hold));
+                var unknownClass = !PreferencesReady && Countdown.Automatic is { Enabled: true, Mode: CountdownExamMode.SelectedClass, Preferences.Notifications: true };
+                statuses = await Task.Run(() => _countdownReservations.Reconcile(cards, unknownClass));
             }
             finally { _countdownNotices.Release(); }
         } while (revision != _countdownRevision);
@@ -290,7 +290,7 @@ public sealed partial class AppViewModel
         _nextCountdownCheck = now.AddMinutes(15);
         foreach (var year in CountdownNoticeYears().ToArray()) _ = CheckEventSourceAsync(year);
     }
-    /// <summary>The window check stops while the app is in the tray, but reserved notices still need a recent match.</summary>
+    /// <summary>The window check stops while the app is in the tray, so check for changed dates here too.</summary>
     private async Task CheckCountdownSourcesAsync(CancellationToken token)
     {
         if (_eventSourceChecksActive) return;

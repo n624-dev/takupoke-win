@@ -69,11 +69,17 @@ public sealed class WindowsNotificationsTests : IDisposable
     [InlineData("changes", "時間割変更があります", "2件の時間割変更を確認してください。")]
     [InlineData("exam", "試験時間割が更新されました", "時間割で更新内容を確認してください。")]
     [InlineData("examReturn", "試験返却時間割が更新されました", "時間割で更新内容を確認してください。")]
+    [InlineData("unreadable.changes", "時間割変更が更新されました", "読み取れない部分があります。元のファイルを確認してください。")]
+    [InlineData("unreadable.exam", "試験時間割が更新されました", "読み取れない部分があります。元のファイルを確認してください。")]
+    [InlineData("unreadable.examReturn", "試験返却時間割が更新されました", "読み取れない部分があります。元のファイルを確認してください。")]
     public async Task NotificationTitleAndBodyIdentifyTheUpdate(string kind, string title, string body)
     {
         using var sink = new WindowsNotifications(); sink.Initialize();
         Assert.True(await sink.ShowAsync(kind, "fictional-fingerprint", 2, Target, default));
         Assert.Equal(new[] { title, body }, Assert.Single(AppNotificationManager.Default.Delivered).Lines);
+        Assert.True(await sink.ContainsAsync(kind, "fictional-fingerprint", default));
+        await sink.ClearKindAsync(kind, default);
+        Assert.Empty(AppNotificationManager.Default.Delivered);
     }
     public void Dispose() => AppNotificationManager.Reset();
     [Fact]
@@ -123,7 +129,10 @@ public sealed class WindowsNotificationsTests : IDisposable
     {
         using var sink = new WindowsNotifications(); sink.Initialize();
         AppNotificationManager.Default.SettingFails = true;
-        Assert.Contains("設定を確認できません", sink.Status); Assert.False(await sink.IsAllowedAsync(default));
+        Assert.Contains("設定を確認できません", sink.Status);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sink.IsAllowedAsync(default));
+        AppNotificationManager.Default.SettingFails = false;
+        Assert.True(await sink.IsAllowedAsync(default));
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sink.ShowAsync("exam", "x", 1, Target, cancellation.Token));
         Assert.Empty(AppNotificationManager.Default.Delivered);

@@ -75,13 +75,12 @@ public sealed class CountdownTests
                 {
                     ShowsOnHome = card["home"]!.GetValue<bool>(), Lookahead = (CountdownLookahead)card["lookahead"]!.GetValue<int>(), Notifications = card["notifications"]!.GetValue<bool>(),
                     Reminders = card["reminders"]!.AsArray().Select(r => new CountdownReminder(r![0]!.GetValue<int>(), r[1]!.GetValue<int>(), r[2]!.GetValue<int>())).ToArray()
-                }, Enum.Parse<CountdownAvailability>(card["state"]!.GetValue<string>()), card["event"]?.GetValue<string>() is { } id ? new(2032, id) : null,
-                FreshUntil: card["freshSeconds"]?.GetValue<int>() is { } seconds ? now.AddSeconds(seconds) : null)).ToArray();
+                }, Enum.Parse<CountdownAvailability>(card["state"]!.GetValue<string>()), card["event"]?.GetValue<string>() is { } id ? new(2032, id) : null)).ToArray();
             string[] Expected(string key) => row[key]!.AsArray().Select(v => v!.GetValue<string>()).ToArray();
             string[] Ids(IEnumerable<CountdownCard> items) => items.Select(card => card.Id.ToString("D").ToUpperInvariant()).ToArray();
             Assert.Equal(Expected("sorted"), Ids(CountdownCard.Sorted(cards, today))); Assert.Equal(Expected("home"), Ids(CountdownCard.Home(cards, today)));
             Assert.Equal(Expected("finished"), Ids(cards.Where(card => card.IsFinished(today))));
-            Assert.Equal(Expected("notices"), CountdownNotice.Planned(cards, now).Select(n => n.Id.ToString("D").ToUpperInvariant() + " " + n.FireAt.ToUnixTimeSeconds()).Order(StringComparer.Ordinal));
+            Assert.Equal(Expected("notices"), CountdownNotice.Planned(cards, now).Select(n => n.Id.ToString("D").ToUpperInvariant() + " " + n.FireAt.ToUnixTimeSeconds() + " " + (n.Caveat is { } caveat ? System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(caveat.ToString()) : "-")).Order(StringComparer.Ordinal));
         }
     }
 
@@ -95,7 +94,7 @@ public sealed class CountdownTests
     private static CountdownPreferences Noticed => new() { Notifications = true, ShowsProgress = true };
 
     [Fact]
-    public void RegisteredEventsFollowPublishedDatesAndStateWhyTheyCannotNotify()
+    public void RegisteredEventsFollowPublishedDatesAndReportTheirSourceState()
     {
         var item = new CountdownRegistration(Guid.NewGuid(), Exam.Dates, Noticed, Exam.Reference, "架空の自分用名称");
         var library = new CountdownLibrary { Registrations = [item] }; Assert.True(library.Valid);
@@ -103,7 +102,21 @@ public sealed class CountdownTests
         Assert.Equal(("架空の自分用名称", CountdownAvailability.Available), (Card(Inputs()).Title, Card(Inputs()).Availability));
         Assert.Equal(CountdownAvailability.MissingEvent, Card(Inputs([Later])).Availability);
         Assert.Equal(CountdownAvailability.MissingYear, Card(Inputs() with { Events = CountdownEventIndex.Empty }).Availability);
-        Assert.Equal(CountdownAvailability.SourceDifference, Card(Inputs(evidence: CountdownAvailability.SourceDifference)).Availability);
+        var different = Card(Inputs(evidence: CountdownAvailability.SourceDifference));
+        Assert.Equal(CountdownAvailability.SourceDifference, different.Availability);
+        var now = Day("2032-05-30").AtJapanTime();
+        var warnings = CountdownNotice.Planned([different], now);
+        Assert.Equal(2, warnings.Count);
+        Assert.All(warnings, n => Assert.Equal(CountdownCaveat.DateMayHaveChanged, n.Caveat));
+        foreach (var state in new[] { CountdownAvailability.SourceChecking, CountdownAvailability.SourcePending,
+            CountdownAvailability.SourceCheckFailed, CountdownAvailability.MissingYear })
+        {
+            var planned = CountdownNotice.Planned([Card(Inputs(evidence: state))], now);
+            Assert.Equal(warnings.Select(n => n.FireAt), planned.Select(n => n.FireAt));
+            Assert.All(planned, n => Assert.Null(n.Caveat));
+            Assert.NotEqual(warnings[0].Tag, planned[0].Tag);
+        }
+        Assert.Empty(CountdownNotice.Planned([Card(Inputs([Later]))], now));
 
         var moved = Exam with { Dates = CountdownDates.Single("架空中間試験（変更）", Day("2032-06-08"), Day("2032-06-11")) };
         Assert.Equal(CountdownAvailability.SourcePending, Card(Inputs([moved])).Availability);
@@ -160,8 +173,18 @@ public sealed class CountdownTests
         Assert.Equal(CountdownAvailability.NoExam, Card(Inputs(exams: Source("架空科目A"), classes: ["3_IT"]), "2032-06-09").Availability);
         Assert.Equal(CountdownAvailability.NoDocument, Card(Inputs(classes: ["3_IT"])).Availability);
         var unconfirmed = Card(Inputs(exams: Source("架空科目A", CountdownAvailability.ChangesUnconfirmed), classes: ["3_IT"]));
-        Assert.NotNull(unconfirmed.Dates); Assert.Empty(CountdownNotice.All(unconfirmed, Day("2032-06-01").AtJapanTime()));
-        Assert.Null(Card(Inputs(exams: Source("架空科目A", CountdownAvailability.ChangesUnavailable), classes: ["3_IT"])).Dates);
+        var unavailable = Card(Inputs(exams: Source("架空科目A", CountdownAvailability.ChangesUnavailable), classes: ["3_IT"]));
+        var now = Day("2032-06-01").AtJapanTime();
+        foreach (var saved in new[] { unconfirmed, unavailable })
+        {
+            Assert.Equal(card.Dates, saved.Dates);
+            var reminders = CountdownNotice.All(saved, now);
+            Assert.Equal(2, reminders.Count);
+            Assert.All(reminders, notice => Assert.Equal(CountdownCaveat.ChangesUnconfirmed, notice.Caveat));
+            var replaced = CountdownNotice.All(saved with { SourceReplaced = true }, now);
+            Assert.All(replaced, notice => Assert.Equal(CountdownCaveat.DateMayHaveChanged, notice.Caveat));
+            Assert.NotEqual(reminders[0].Tag, replaced[0].Tag);
+        }
         // A date saved before the period was published still applies to that day.
         var single = new CountdownCustomOrigin(new(null, card.ClassScope, Day("2032-06-08")), Day("2032-06-01"));
         Assert.Equal(CountdownOrigin.Custom(Day("2032-06-01")), Card(Inputs(exams: Source("架空科目A"), classes: ["3_IT"], origins: [single])).ExamProgress!.Origin);

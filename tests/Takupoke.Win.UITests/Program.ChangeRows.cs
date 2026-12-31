@@ -14,6 +14,13 @@ internal static partial class Program
     {
         Stop();
         var workbook = PrepareChangeRowsAsync(root).GetAwaiter().GetResult();
+        // Offline UI runs suppress automatic refresh. Run the same file check in the installed app.
+        Start(executable);
+        OpenSetting("materials");
+        InvokeVisible("refresh-materials");
+        WaitElement("file-check-result");
+        Stop();
+        VerifyUpgradedChangesAsync(root, workbook).GetAwaiter().GetResult();
         Start(executable);
         Wait(() => Find("home-material-warning-Changes")?.Current.Name.Contains("前回結果を表示") == true,
             "The retained result is stated without expanding file warnings");
@@ -100,10 +107,25 @@ internal static partial class Program
         var coordinator = new MaterialCoordinator(store, new(new WindowsFileIdentity()));
         Require((await coordinator.SelectAsync(MaterialKind.Changes, path, 2032)).Parsed,
             "The actual file reader and parser accept the independent valid fixture.");
+        var lease = await store.BeginAsync();
+        var saved = (await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes"))!;
+        await store.SaveAnalysisAsync(lease, saved with { ParserVersion = saved.ParserVersion - 1 });
+        File.Delete(path);
+        return path;
+    }
+
+    private static async Task VerifyUpgradedChangesAsync(string root, string path)
+    {
+        await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
+        var lease = await store.BeginAsync();
+        var saved = (await store.ReadAsync<MaterialAnalysis>(lease, "analysis.Changes"))!;
+        Require(saved.ParserVersion == MaterialCoordinator.ParserVersion(MaterialKind.Changes) && !File.Exists(path)
+            && saved.Changes!.Select(row => row.AfterSubject).SequenceEqual(new[] { "架空科目A", "架空科目C" }),
+            "The installed app reads the previous version's saved workbook without the provider.");
+        var coordinator = new MaterialCoordinator(store, new(new WindowsFileIdentity()));
         await File.WriteAllBytesAsync(path, FictionalChangeWorkbook.WithWeekdayTail());
         Require(!(await coordinator.RefreshAsync(MaterialKind.Changes, 2032)).Parsed,
             "The updated invalid file retains the previous valid result.");
-        return path;
     }
 
     private static async Task<bool> ReadChangeStateAsync(string root)

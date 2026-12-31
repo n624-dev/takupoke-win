@@ -219,7 +219,8 @@ public sealed partial class RecoveryDocumentBuilder
     {
         var (page, grid, headerY) = (sheet.Page, sheet.Grid, sheet.HeaderY);
         var labels = Headings(sheet.Where(g => g.Cy < headerY - 3 && g.Cy > headerY - page.Height / 8))
-            .Where(h => Regex.IsMatch(h.Key, @"\A(?:[1-5][_-](?:[1-3]|CN|ES|IT)|[12]年)\z")).OrderBy(h => h.Box.X).ToArray();
+            .Where(h => Regex.IsMatch(h.Key, @"\A[12]年\z")
+                || h.Key.Length >= 3 && h.Key[0] is >= '1' and <= '5' && h.Key[1] is '_' or '-' && ClassCatalog.IsPrintedLabel(h.Key[2..])).OrderBy(h => h.Box.X).ToArray();
         if (labels.Length != sheet.Periods.Count / _count) throw Unsupported("P14");
         foreach (var heading in labels)
         {
@@ -282,7 +283,7 @@ public sealed partial class RecoveryDocumentBuilder
             var last = grid.Box(rows[count - 1][0].Cx, Middle(rows[count - 1]));
             var next = grid.Box(rows[count][0].Cx, Middle(rows[count]));
             if (next.Top < last.Bottom - 0.5 || rows.Skip(count).Any(row =>
-                Regex.IsMatch(RecoveryText.Key(RecoveryText.Joined(row)), "^(?:[1-3]|CN|ES|IT)$"))) throw Ambiguous("P14");
+                ClassCatalog.IsPrintedLabel(RecoveryText.Key(RecoveryText.Joined(row))))) throw Ambiguous("P14");
             bottom = last.Bottom;
             rows = [.. rows.Take(count)];
         }

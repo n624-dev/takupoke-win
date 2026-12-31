@@ -1,7 +1,7 @@
 # 原本取得・更新・保存・監視
 
 対応関係・宣言名・実行方法のSHA-256：
-`ce4f0e7676c80afee2b6fc024c896809c77d41eb49cb10bf48ff6f047113a9fc`
+`c74f6987136fd0fe56d93b04a7c58b5c362beb05ee5ec223998919e3e89ec6cf`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -28,6 +28,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 ## [tests/Takupoke.Integration.Tests/MaterialCoordinatorTests.cs](../../tests/Takupoke.Integration.Tests/MaterialCoordinatorTests.cs)
 
 - `ReturningToAcceptedYearClearsAnObsoleteParseAttemptWhenReusingTheCache`
+- `OldUnknownAllFailureIsReparsedFromTheSavedWorkbookWithoutItsProvider`
 - `UnconfirmedAllKeepsTheEarlierRowsOfItsPlaceUntilTheFileConfirmsThem`
 - `DeletedOriginalReportsUnavailableAndKeepsAcceptedDataAndSavedCopy`
 - `ChangedButInvalidXlsxRetainsPreviousAcceptedAnalysisAndBothOriginals`
@@ -107,6 +108,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ClosingWithRegistrationPendingStopsRetries`
 - `AcceptedNoticeWithFailedPendingSaveIsAcknowledgedOnRestartWithoutResending`
 - `ActualRetentionChangeClearsOsHistoryAndOldPending`
+- `UnansweredNotificationRemovalDoesNotBlockTheNewTerm`
 - `RetentionClearStillRunsWhenTheOldOperationIsCancelledBeforeReload`
 - `ActualSelectionHandlerPreservesRoundTripsDuringNotificationWaitAndRestart`
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`
