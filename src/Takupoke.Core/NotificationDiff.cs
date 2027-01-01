@@ -24,10 +24,21 @@ public sealed record ChangeNoticeTarget(string Date, string ClassName, string Pe
 /// <param name="Rules">Identifies the name rules that decided which rows are for international students.</param>
 public sealed record ChangeNoticeScope(bool ShowsChanges, bool International, string Rules, string ArtRevision = "");
 /// <summary>Fingerprint identifies one delivery across retries. Older notices used the revision itself as the tag.</summary>
-public sealed record PendingNotice(string Fingerprint, int Count, IReadOnlyList<ChangeNoticeTarget>? ChangeTargets = null, string? Revision = null);
+public sealed record PendingNotice(string Fingerprint, int Count, IReadOnlyList<ChangeNoticeTarget>? ChangeTargets = null, string? Revision = null,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(OptionalNoticeCollection<string[]>))] string[]? WaitingRows = null);
 public sealed record NotificationBaseline(IReadOnlyList<ChangeFingerprint>? Changes = null,
     IReadOnlyDictionary<string, string>? SpecialDigests = null, IReadOnlyDictionary<string, PendingNotice>? Pending = null,
-    ChangeRevisionSource? Source = null, string? Rules = null, string ArtRevision = "");
+    ChangeRevisionSource? Source = null, string? Rules = null, string ArtRevision = "",
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(OptionalNoticeCollection<Dictionary<string, string>>))] Dictionary<string, string>? SeenFiles = null,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(OptionalNoticeCollection<string[]>))] string[]? SeenRows = null);
+
+public sealed class OptionalNoticeCollection<T> : System.Text.Json.Serialization.JsonConverter<T> where T : class
+{
+    public override T? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String && reader.ValueTextEquals("") ? null : JsonSerializer.Deserialize<T>(ref reader, options);
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, options);
+}
+
 /// <summary>Identifies which file and parser version produced the compared rows.</summary>
 public sealed record ChangeRevisionSource(string Digest, int ParserVersion);
 
@@ -213,10 +224,59 @@ public static class NotificationDiff
         }
         if (!notifyChanges) pending.Remove("changes");
         if (!notifySpecials) { pending.Remove("exam"); pending.Remove("examReturn"); }
-        return new(State("changes") == NotificationSourceState.Absent ? null : changes ?? previous.Changes, specials, pending,
-            State("changes") == NotificationSourceState.Absent ? null : changes is null ? previous.Source : source ?? previous.Source,
-            State("changes") == NotificationSourceState.Absent ? null : changes is null ? previous.Rules : scope?.Rules ?? previous.Rules,
-            State("changes") == NotificationSourceState.Absent ? "" : changes is null ? previous.ArtRevision : scope?.ArtRevision ?? previous.ArtRevision);
+        return previous with { Changes = State("changes") == NotificationSourceState.Absent ? null : changes ?? previous.Changes, SpecialDigests = specials, Pending = pending,
+            Source = State("changes") == NotificationSourceState.Absent ? null : changes is null ? previous.Source : source ?? previous.Source,
+            Rules = State("changes") == NotificationSourceState.Absent ? null : changes is null ? previous.Rules : scope?.Rules ?? previous.Rules,
+            ArtRevision = State("changes") == NotificationSourceState.Absent ? "" : changes is null ? previous.ArtRevision : scope?.ArtRevision ?? previous.ArtRevision };
+    }
+
+    // A parse failure advances the file comparison only. The last readable rows still anchor ordinary updates.
+    public static NotificationBaseline NoteUnreadable(NotificationBaseline previous, NotificationBaseline next,
+        string kind, NotificationSourceState state, string? digest, IReadOnlyList<ChangeUnresolvedTargets>? rows,
+        IReadOnlySet<string> classes, DateOnly today, bool enabled)
+    {
+        var seen = new Dictionary<string, string>(next.SeenFiles ?? []);
+        var pending = next.Pending?.ToDictionary(p => p.Key, p => p.Value) ?? [];
+        var key = "unreadable." + kind;
+        if (!enabled) pending.Remove(key);
+        if (state == NotificationSourceState.Absent)
+        {
+            pending.Remove(key);
+            seen.Remove(kind);
+            if (kind == "changes") next = next with { SeenRows = null };
+        }
+        else if (!string.IsNullOrEmpty(digest))
+        {
+            var known = previous.SeenFiles?.GetValueOrDefault(kind)
+                ?? (kind == "changes" ? previous.Source?.Digest : previous.SpecialDigests?.GetValueOrDefault(kind));
+            var updated = !string.IsNullOrEmpty(known) && known != digest;
+            var waiting = pending.GetValueOrDefault(key);
+            seen[kind] = digest;
+            if (state == NotificationSourceState.Available)
+            {
+                pending.Remove(key);
+                if (kind == "changes")
+                {
+                    var old = (previous.SeenRows ?? []).ToHashSet();
+                    var unsent = (waiting?.WaitingRows ?? []).ToHashSet();
+                    var current = new HashSet<string>();
+                    var relevant = new HashSet<string>();
+                    foreach (var row in rows ?? [])
+                    {
+                        var id = Digest(string.Join('\0', row.Date, row.Period, row.Original));
+                        current.Add(id);
+                        if (enabled && (unsent.Contains(id) || updated && !old.Contains(id))
+                            && SchoolDate.TryParse(row.Date, out var date) && date >= today && classes.Any(row.Scope.Includes))
+                            relevant.Add(id);
+                    }
+                    next = next with { SeenRows = current.ToArray() };
+                    if (relevant.Count > 0) pending[key] = new(digest, 1, WaitingRows: relevant.ToArray());
+                }
+            }
+            else if (updated && enabled) pending[key] = new(digest, 1);
+            else if (waiting?.Fingerprint != digest) pending.Remove(key);
+        }
+        return next with { SeenFiles = seen, Pending = pending };
     }
     public static string ChangeRevision(IReadOnlyList<ChangeFingerprint> changes) =>
         Digest(JsonSerializer.SerializeToUtf8Bytes(changes.Select(c => c.Fingerprint).Order(StringComparer.Ordinal)));

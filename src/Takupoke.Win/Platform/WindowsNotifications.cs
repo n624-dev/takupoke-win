@@ -71,13 +71,21 @@ public sealed class WindowsNotifications(TimeProvider? clock = null) : INotifica
     public Task<bool> IsAllowedAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        try { return Task.FromResult(WindowsNotice.Allowed(_registered, AppNotificationManager.Default.Setting == AppNotificationSetting.Enabled)); }
-        catch { return Task.FromResult(false); }
+        // A failed read aborts the comparison before its baseline or Windows history changes.
+        return Task.FromResult(WindowsNotice.Allowed(_registered, AppNotificationManager.Default.Setting == AppNotificationSetting.Enabled));
     }
+    // Group names are limited to 16 characters on Windows.
+    private static string Group(string kind) => kind switch
+    {
+        "unreadable.changes" => "read.changes",
+        "unreadable.exam" => "read.exam",
+        "unreadable.examReturn" => "read.examReturn",
+        _ => kind
+    };
     public async Task<bool> ContainsAsync(string kind, string fingerprint, CancellationToken token)
     {
         token.ThrowIfCancellationRequested(); if (!_registered) return false;
-        try { return (await AppNotificationManager.Default.GetAllAsync()).Any(n => n.Group == kind && n.Tag == WindowsNotice.Tag(fingerprint)); }
+        try { return (await AppNotificationManager.Default.GetAllAsync()).Any(n => n.Group == Group(kind) && n.Tag == WindowsNotice.Tag(fingerprint)); }
         catch { return false; }
     }
     public Task<bool> ShowAsync(string kind, string fingerprint, int count, ScheduleNotice target, CancellationToken token)
@@ -88,14 +96,16 @@ public sealed class WindowsNotifications(TimeProvider? clock = null) : INotifica
             var title = kind switch
             {
                 "changes" => Tr("時間割変更があります"),
-                "exam" => Tr("試験時間割が更新されました"),
+                "unreadable.changes" => Tr("時間割変更が更新されました"),
+                "exam" or "unreadable.exam" => Tr("試験時間割が更新されました"),
                 _ => Tr("試験返却時間割が更新されました")
             };
-            var body = kind == "changes" ? Trf($"{count}件の時間割変更を確認してください。") : Tr("時間割で更新内容を確認してください。");
+            var body = kind.StartsWith("unreadable.", StringComparison.Ordinal) ? Tr("読み取れない部分があります。元のファイルを確認してください。")
+                : kind == "changes" ? Trf($"{count}件の時間割変更を確認してください。") : Tr("時間割で更新内容を確認してください。");
             var builder = new AppNotificationBuilder().AddText(title).AddText(body);
             foreach (var argument in target.Arguments()) builder.AddArgument(argument.Key, argument.Value);
             var notice = builder.BuildNotification();
-            notice.Tag = WindowsNotice.Tag(fingerprint); notice.Group = kind;
+            notice.Tag = WindowsNotice.Tag(fingerprint); notice.Group = Group(kind);
             AppNotificationManager.Default.Show(notice);
             _delivery = notice.Id != 0 ? DeliveryState.Sent : DeliveryState.Failed;
             return Task.FromResult(notice.Id != 0);
@@ -105,7 +115,7 @@ public sealed class WindowsNotifications(TimeProvider? clock = null) : INotifica
     public async Task ClearAsync(CancellationToken token)
     { token.ThrowIfCancellationRequested(); if (_registered) await AppNotificationManager.Default.RemoveAllAsync(); }
     public async Task ClearKindAsync(string kind, CancellationToken token)
-    { token.ThrowIfCancellationRequested(); if (_registered) await AppNotificationManager.Default.RemoveByGroupAsync(kind); }
+    { token.ThrowIfCancellationRequested(); if (_registered) await AppNotificationManager.Default.RemoveByGroupAsync(Group(kind)); }
     public void Dispose()
     {
         lock (_gate)

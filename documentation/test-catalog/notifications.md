@@ -1,7 +1,7 @@
 # 通知の件名と本文・差分・実配信
 
 対応関係・宣言名・実行方法のSHA-256：
-`4da927822716d0e59da876d2ce5c260dda0b8c084c490b1fabd1e3c3142e9a4f`
+`90f6fbbf2042b729ef234affbf046eb89b03bca17491f1f2ab325c47dc9cf361`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -49,6 +49,11 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 
 - `UpdatesWhileUnregisteredAreAnnouncedOnlyForKindsThatStayedEnabled`
 - `DisablingNotificationsDuringRegistrationFailureDropsOnlyDisabledPendingKinds`
+- `UnreadablePermissionPreservesHistoryAndPendingUntilTheNextCheck`
+- `FailedUpdatesRetryOncePerFileAcrossRestartAndSkipMutedFiles`
+- `EarlierNotificationRecordsDoNotAnnounceTheSameFile`
+- `UpgradeDoesNotAnnounceAFailedSelectionAlreadyOnDisk`
+- `PendingRowsFollowTheDayAndClassAndSurviveOtherReadableFiles`
 - `DifferentWithdrawalsAndReissuedPdfsGetFreshWindowsTags`
 - `NewDeliveryTagsSurviveAnInterruptionBeforeAcknowledgement`
 - `UnrelatedUpdatesRetainPendingTargetsAndTheSameOsTagAcrossRestart`
@@ -97,6 +102,7 @@ dotnet test tests/Takupoke.Platform.Tests --configuration Release
 - `ClosingWithRegistrationPendingStopsRetries`
 - `AcceptedNoticeWithFailedPendingSaveIsAcknowledgedOnRestartWithoutResending`
 - `ActualRetentionChangeClearsOsHistoryAndOldPending`
+- `UnansweredNotificationRemovalDoesNotBlockTheNewTerm`
 - `RetentionClearStillRunsWhenTheOldOperationIsCancelledBeforeReload`
 - `ActualSelectionHandlerPreservesRoundTripsDuringNotificationWaitAndRestart`
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`

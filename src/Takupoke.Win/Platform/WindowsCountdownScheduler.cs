@@ -39,20 +39,34 @@ public sealed class WindowsCountdownScheduler(bool offline = false) : ICountdown
     {
         if (offline) return false;
         try { return Notifier.Setting == NotificationSetting.Enabled; }
-        // Windows has no setting for a registered name until its first notice.
-        catch (Exception error) when (error.HResult == unchecked((int)0x80070490)) { return true; }
+        // A new unpackaged name has no setting until its first notice. A failed read must
+        // never authorize replacing an existing schedule or clearing its history.
+        catch (Exception error) when (!DesktopIntegration.HasPackageIdentity && error.HResult == unchecked((int)0x80070490))
+        {
+            if (Scheduled().Count != 0 || Delivered().Count != 0) throw;
+            return true;
+        }
+    }
+    private static CountdownReservation Reservation(string tag, string group, XmlDocument content)
+    {
+        // Older public tags were opaque. Their launch link still distinguishes school exams
+        // from fixed reminders, which must be withdrawn when their item is deleted.
+        var school = group == PublicGroup && !tag.StartsWith('r')
+            && Uri.TryCreate(content.DocumentElement.GetAttribute("launch"), UriKind.Absolute, out var link)
+            && CountdownLink.TryRead(link, out var id, out _) && id == CountdownAutomatic.Identity;
+        return new(tag, group == PrivateGroup, school);
     }
     public IReadOnlyList<CountdownReservation> Scheduled() => offline ? [] : Notifier.GetScheduledToastNotifications()
-        .Where(toast => Owned(toast.Group)).Select(toast => new CountdownReservation(toast.Tag, toast.Group == PrivateGroup)).ToArray();
+        .Where(toast => Owned(toast.Group)).Select(toast => Reservation(toast.Tag, toast.Group, toast.Content)).ToArray();
     public IReadOnlyList<CountdownReservation> Delivered() => offline ? [] : (DesktopIntegration.HasPackageIdentity
             ? ToastNotificationManager.History.GetHistory() : ToastNotificationManager.History.GetHistory(AppId))
-        .Where(toast => Owned(toast.Group)).Select(toast => new CountdownReservation(toast.Tag, toast.Group == PrivateGroup)).ToArray();
+        .Where(toast => Owned(toast.Group)).Select(toast => Reservation(toast.Tag, toast.Group, toast.Content)).ToArray();
     public void Add(CountdownNotice notice)
     {
         var document = new XmlDocument();
         document.LoadXml("<toast activationType=\"protocol\" launch=\"" + SecurityElement.Escape(CountdownLink.For(notice.Id, notice.TargetKey).AbsoluteUri)
             + "\"><visual><binding template=\"ToastGeneric\"><text>" + SecurityElement.Escape(Printable(notice.Title))
-            + "</text><text>" + CountdownNotice.Body + "</text></binding></visual></toast>");
+            + "</text><text>" + SecurityElement.Escape(notice.Body) + "</text></binding></visual></toast>");
         Notifier.AddToSchedule(new ScheduledToastNotification(document, notice.FireAt) { Tag = notice.Tag, Group = Group(notice.IsPrivate) });
     }
     // A name typed by the user can hold characters that XML does not allow.

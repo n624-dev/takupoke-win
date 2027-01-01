@@ -1,7 +1,7 @@
 # Strict PDF・文字・罫線・試験・返却
 
 対応関係・宣言名・実行方法のSHA-256：
-`7c5ed9fd1bc5326d216bd354b3c8b4b36f628da5fd337779bac9daf1e99eb5d2`
+`6df652b2c5c6229c82396f1086e4f76eb73378f20146747f82e08c51d8c66c5f`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -59,6 +59,9 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 
 ## [tests/Takupoke.Integration.Tests/RoomLegendTests.cs](../../tests/Takupoke.Integration.Tests/RoomLegendTests.cs)
 
+- `ExamLegendRequiresEveryUnmarkedEntryToHaveAnAliasAndBuildingOrFloor`
+- `ExamRemarksNeedOneRoomForTheSameDayAndSubjectAndNeverReplaceCellText`
+- `OptionalExamRoomRoundTripsWithoutChangingTheLesson`
 - `OnlyStarredRowsAreReadAndSavedWithTheirOwnTable`
 - `AbsentEmptyOrInvalidNotesDoNotLoseLessons`
 - `OlderPreferencesRoundTripBeforeAndAfterChoosingArt`

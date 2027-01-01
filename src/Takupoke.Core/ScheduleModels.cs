@@ -27,7 +27,7 @@ public static class ClassAssignment
     private static string Destination(string source, string subject)
     {
         if (!source.StartsWith("1_", StringComparison.Ordinal)) return source;
-        var departments = new[] { "CN", "ES", "IT" }.Where(name =>
+        var departments = ClassCatalog.Departments.Where(name =>
             System.Text.RegularExpressions.Regex.IsMatch(subject, $"(?<![A-Za-z]){name}(?![A-Za-z])")).ToArray();
         return departments.Length == 1 ? "1_" + departments[0] : source;
     }
@@ -168,7 +168,10 @@ public sealed record ScheduleChange(string ChangeDate, string ClassName, string 
 public sealed record SpecialLesson(string Date, string ClassName, int Period, int SpanStart, int SpanEnd,
     TimeRange? RecordedTime, IReadOnlyList<string> Lines, int Page, string? SourceClassName = null)
 {
-    public LessonNames Names => new(Lines.ElementAtOrDefault(0) ?? "", Lines.ElementAtOrDefault(1) ?? "", Lines.ElementAtOrDefault(2) ?? "");
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? NoteRoom { get; init; }
+    [JsonIgnore] public string CellRoom => Lines.ElementAtOrDefault(2) ?? "";
+    public LessonNames Names => new(Lines.ElementAtOrDefault(0) ?? "", Lines.ElementAtOrDefault(1) ?? "",
+        CellRoom.Length > 0 ? CellRoom : NoteRoom ?? "");
 }
 
 public sealed record SpecialScope(int Page, IReadOnlyList<string> Classes, IReadOnlyList<string> Dates);
@@ -193,13 +196,14 @@ public sealed record SpecialAnalysis(MaterialKind Kind, int SchoolYear, IReadOnl
         }
         return Scopes.SelectMany(s=>s.Classes).ToHashSet().SetEquals(CoveredClasses)
             && Scopes.SelectMany(s=>s.Dates).ToHashSet().SetEquals(CoveredDates)
+            && Lessons.All(l => string.IsNullOrEmpty(l.NoteRoom) || Kind == MaterialKind.Exam && l.CellRoom.Length == 0 && l.NoteRoom.Length <= 80)
             && Lessons.All(l=>Scopes.Any(s=>s.Page==l.Page && s.Classes.Contains(l.SourceClassName ?? l.ClassName) && s.Dates.Contains(l.Date)));
     }
     public bool Applies(DateOnly day, string className) => Scopes is null ? CoveredDates.Contains(day.Iso()) && Covers(CoveredClasses, className)
         : Scopes.Any(scope => scope.Dates.Contains(day.Iso()) && Covers(scope.Classes, className));
     // A first-year table also decides the department classes its lessons can be assigned to.
     private static bool Covers(IReadOnlyList<string> classes, string className) => classes.Contains(className)
-        || className is "1_CN" or "1_ES" or "1_IT" && classes.Any(name => name.StartsWith("1_", StringComparison.Ordinal));
+        || ClassCatalog.FirstYearDepartments.Contains(className) && classes.Any(name => name.StartsWith("1_", StringComparison.Ordinal));
 
     /// <summary>
     /// The printed 「a・b時限連続」 clock for lessons drawn as separate cells. Only one lesson that fills exactly
@@ -216,7 +220,7 @@ public sealed record SpecialAnalysis(MaterialKind Kind, int SchoolYear, IReadOnl
             || covered.Select(l => l.Period).Distinct().Count() != covered.Length) return null;
         bool Same(SpecialLesson lesson) => lesson.Page == anchor.Page
             && (lesson.SourceClassName ?? lesson.ClassName) == (anchor.SourceClassName ?? anchor.ClassName)
-            && lesson.Names.Subject == anchor.Names.Subject && lesson.Names.Teacher == anchor.Names.Teacher && lesson.Names.Room == anchor.Names.Room;
+            && lesson.Names.Subject == anchor.Names.Subject && lesson.Names.Teacher == anchor.Names.Teacher && lesson.CellRoom == anchor.CellRoom;
         return covered.All(l => l.SpanStart == l.Period && l.SpanEnd == l.Period && Same(l))
             && !sameDay.Any(l => (l.Period == start - 1 || l.Period == end + 1) && Same(l)) ? clock : null;
     }

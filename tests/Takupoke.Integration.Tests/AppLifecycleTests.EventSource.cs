@@ -47,9 +47,9 @@ public sealed partial class AppLifecycleTests
         public readonly PublicEventsStore Events;
         public AppViewModel Model = null!;
         private SourceFollowFixture() { Network = new(Handler); Events = new(App.Root); Handler.MetadataClock = Clock; }
-        public static async Task<SourceFollowFixture> Create()
+        public static async Task<SourceFollowFixture> Create(bool stale = false)
         {
-            var f = new SourceFollowFixture();
+            var f = new SourceFollowFixture(); f.Handler.Stale = stale;
             try
             {
                 await f.App.Preferences();
@@ -82,13 +82,17 @@ public sealed partial class AppLifecycleTests
         { await App.DisposeAsync(); Network.Dispose(); Gate.Dispose(); }
     }
 
-    [Fact]
-    public async Task CheckingAutomaticallyBecomesMatchedWithoutReplacingOrFetchingEvents()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CheckingAutomaticallyBecomesMatchedWithoutReplacingOrFetchingEvents(bool stale)
     {
-        await using var f = await SourceFollowFixture.Create();
+        await using var f = await SourceFollowFixture.Create(stale);
         var data = f.Model.Data; var saved = DataCodec.Encode(await f.Events.LoadAsync(2032));
         Assert.False(f.Model.Busy); Assert.Contains("確認中", f.Model.EventSourceMessage);
-        f.Handler.Checking = false; await f.Step();
+        var before = f.Clock.Now;
+        f.Handler.Checking = false; f.Handler.Stale = false; await f.Step();
+        Assert.Equal(TimeSpan.FromMinutes(1), f.Clock.Now - before);
         Assert.Equal(2, f.Handler.MetadataCalls); Assert.Equal(0, f.Handler.EventCalls);
         Assert.Null(f.Model.EventSourceMessage); Assert.Contains("登録元と一致", f.Model.EventSourceDescription(2032));
         Assert.Same(data, f.Model.Data); Assert.Equal(saved, DataCodec.Encode(await f.Events.LoadAsync(2032)));

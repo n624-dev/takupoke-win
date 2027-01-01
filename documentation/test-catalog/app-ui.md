@@ -1,7 +1,7 @@
 # WinUIの表示と操作・リンクの列とTab順・設定とステータス・使い方とアプリ情報・ファイルとPDFの復旧・時間割の右ペインと変更のプレビュー・行選択・再起動
 
 対応関係・宣言名・実行方法のSHA-256：
-`f3abe531f50b384ce405aa500990d5a5b86729beed9e7b43a052b953360f5398`
+`7a6ae7a869afcd785585892fd5888ac1071f3d64e1e1e692585f2fd48fcee0ab`
 
 環境：Windows WinUI x64。Linuxクロスビルドは操作成功に数えない
 
@@ -119,6 +119,7 @@
 - `ClosingWithRegistrationPendingStopsRetries`
 - `AcceptedNoticeWithFailedPendingSaveIsAcknowledgedOnRestartWithoutResending`
 - `ActualRetentionChangeClearsOsHistoryAndOldPending`
+- `UnansweredNotificationRemovalDoesNotBlockTheNewTerm`
 - `RetentionClearStillRunsWhenTheOldOperationIsCancelledBeforeReload`
 - `ActualSelectionHandlerPreservesRoundTripsDuringNotificationWaitAndRestart`
 - `SelectionSaveFailureKeepsPreferencesAndCanBeRetriedAfterRebuildingTheControl`

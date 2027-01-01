@@ -1,7 +1,7 @@
 # 固定iOS参照・独立期待値
 
 対応関係・宣言名・実行方法のSHA-256：
-`d59a64be116fd1101bd028c9390a2943a9499ea13a9b9e5381177369c8c2bc34`
+`33cee14d3853d48395d75be050c458d56f20a2d54b66dc387474144b0732aa87`
 
 環境：Linux／Windows .NET（WinUI操作はWindows限定）
 
@@ -47,7 +47,7 @@ dotnet test tests/Takupoke.Integration.Tests --configuration Release
 - `ReminderDaysAndTimesMatchSwift`
 - `AnnouncementOriginsAndExamPeriodsMatchSwift`
 - `OrderHomeRowsAndNoticesMatchSwift`
-- `RegisteredEventsFollowPublishedDatesAndStateWhyTheyCannotNotify`
+- `RegisteredEventsFollowPublishedDatesAndReportTheirSourceState`
 - `AutomaticSchoolExamsPlanEveryPeriodButLeaveFixedOnesToTheirRegistration`
 - `ClassExamsUseTheAcceptedTimetableAndChangeTheirTargetWithIt`
 - `DraftsKeepUnfinishedInputAndSaveOnlyValidSettings`

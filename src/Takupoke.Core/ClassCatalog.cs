@@ -21,6 +21,16 @@ public static class ClassCatalog
         })
     };
 
+    // The picker and printed tables keep their order even for years without a confirmed 「全」 definition.
+    public static IReadOnlyList<string> Classes { get; } = Editions[2026].ClassesByGrade.Values.SelectMany(names => names).ToArray();
+    public static IReadOnlyList<string> FirstYearDepartments { get; } = Editions[2026].ClassesByGrade["1"]
+        .Where(name => !char.IsAsciiDigit(name[2])).ToArray();
+    public static IReadOnlyList<string> Departments { get; } = FirstYearDepartments.Select(cls => cls[2..]).ToArray();
+    public static IReadOnlyList<string> PrintedClasses { get; } = Classes.Except(FirstYearDepartments).ToArray();
+
+    private static readonly HashSet<string> PrintedLabels = PrintedClasses.Select(name => name.Split('_')[1]).ToHashSet();
+    public static bool IsPrintedLabel(string label) => PrintedLabels.Contains(label);
+
     public static Resolution AllTargets(IEnumerable<string> grades, int schoolYear, IReadOnlyDictionary<int, Edition> editions)
     {
         var edition = editions.GetValueOrDefault(schoolYear);

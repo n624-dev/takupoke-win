@@ -403,6 +403,11 @@ public sealed class TimetableEngineTests
     public void FixedClassSelectionAllowsOnlyFirstYearPairing()
     {
         Assert.Equal(20, ClassSelection.Candidates.Count);
+        Assert.Equal(["1_1", "1_2", "1_3", "1_CN", "1_ES", "1_IT", "2_CN", "2_ES", "2_IT", "3_CN", "3_ES", "3_IT",
+            "4_CN", "4_ES", "4_IT", "5_CN", "5_ES", "5_IT", "AI_1", "AI_2"], ClassSelection.Candidates);
+        Assert.All(new[] { "1", "2", "3", "CN", "ES", "IT" }, label => Assert.True(ClassCatalog.IsPrintedLabel(label)));
+        Assert.False(ClassCatalog.IsPrintedLabel("AI")); Assert.False(ClassCatalog.IsPrintedLabel("4"));
+        Assert.Equal(ClassSelection.Candidates.Take(3).Concat(ClassSelection.Candidates.Skip(6)), ClassCatalog.PrintedClasses);
         Assert.True(ClassSelection.IsValid(["1_2", "1_IT"]));
         Assert.True(ClassSelection.IsValid(["1_IT", "1_2"]));
         Assert.False(ClassSelection.IsValid(["1_CN", "1_ES"]));

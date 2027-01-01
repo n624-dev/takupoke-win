@@ -49,7 +49,7 @@ public sealed partial class AppLifecycleTests
         public int MetadataCalls { get; private set; }
         public TaskCompletionSource? MetadataStarted, MetadataRelease;
         public bool Updated;
-        public bool Checking, MetadataFails, WrongVersion;
+        public bool Checking, Stale, MetadataFails, WrongVersion;
         public int EventCalls;
         public TimeProvider? MetadataClock;
         /// <summary>Published with event IDs. Null keeps the single fictional event.</summary>
@@ -76,7 +76,7 @@ public sealed partial class AppLifecycleTests
                 if (MetadataFails) return new(System.Net.HttpStatusCode.ServiceUnavailable);
                 var status = new Takupoke.Infrastructure.Api.EventSourceStatus("v1", year,
                     "sha256-" + (WrongVersion ? new string('c',64) : NotificationDiff.Digest(System.Text.Encoding.UTF8.GetBytes(body))), new('a',64),
-                    "matched", "matched", MetadataClock?.GetUtcNow() ?? DateTimeOffset.UtcNow, null, null, Checking, false);
+                    "matched", "matched", MetadataClock?.GetUtcNow() ?? DateTimeOffset.UtcNow, null, null, Checking, Stale);
                 return new(System.Net.HttpStatusCode.OK) { Content = new StringContent(
                     System.Text.Encoding.UTF8.GetString(DataCodec.Encode(status)), System.Text.Encoding.UTF8, "application/json") };
             }
@@ -853,6 +853,28 @@ public sealed partial class AppLifecycleTests
         Assert.Equal(1, WindowsNotifications.Latest!.Clears); Assert.Equal(0, WindowsNotifications.Latest!.Shows);
         Assert.Empty(WindowsNotifications.Delivered); Assert.All(model.Materials.Values, value => Assert.Null(value.Source));
     }
+    [Fact]
+    public async Task UnansweredNotificationRemovalDoesNotBlockTheNewTerm()
+    {
+        await using var fixture = new Fixture(); await fixture.SeedExam(accepted: true);
+        var model = fixture.Create(); await model.InitializeAsync();
+        var sink = WindowsNotifications.Latest!;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sink.ClearResponse = release.Task;
+        try
+        {
+            var period = SchoolDataPeriod.FromInstant(DateTimeOffset.UtcNow);
+            await DataCodec.AtomicWriteAsync(Path.Combine(fixture.Root, "school-data-period.json"),
+                DataCodec.Encode(new RetentionMarker(1, period.SchoolYear - 1, period.Half)));
+            await model.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await model.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(model.Busy); Assert.False(model.RetentionReadFailed);
+            Assert.NotEmpty(model.Materials); Assert.Equal(1, sink.Clears);
+            Assert.All(model.Materials.Values, item => Assert.Null(item.Source));
+        }
+        finally { release.TrySetResult(); }
+    }
+
     [Fact]
     public async Task RetentionClearStillRunsWhenTheOldOperationIsCancelledBeforeReload()
     {

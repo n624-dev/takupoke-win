@@ -15,9 +15,8 @@ internal static partial class RecoveryText
         ["教室", "教室名", "授業教室", "場所", "会場"]
     ];
     public static readonly RecoveryRole[] Roles = [RecoveryRole.Subject, RecoveryRole.Teacher, RecoveryRole.Room];
-    public static readonly string[] SpecialClasses =
-        ["1_1", "1_2", "1_3", .. Enumerable.Range(2, 4).SelectMany(year => new[] { "CN", "ES", "IT" }.Select(name => year + "_" + name)), "AI_1", "AI_2"];
-    public static readonly string[] KnownClasses = [.. SpecialClasses, "1_CN", "1_ES", "1_IT"];
+    public static readonly string[] SpecialClasses = [.. ClassCatalog.PrintedClasses];
+    public static readonly string[] KnownClasses = [.. SpecialClasses, .. ClassCatalog.FirstYearDepartments];
     public static IReadOnlyList<string> LabelsOf(RecoveryRole role) => Labels[(int)role];
     public static string Key(string text) => PdfGrid.Key(text);
     public static string Joined(IEnumerable<PdfGlyph> glyphs) => string.Concat(glyphs.Select(g => g.Text));

@@ -19,13 +19,13 @@ public sealed class NotificationCoordinatorTests : IAsyncLifetime
     }
     private sealed class Sink : INotificationSink
     {
-        public bool Allowed = true, Accept = true;
+        public bool Allowed = true, Accept = true, SettingFailed;
         public int Attempts;
         public List<ScheduleNotice> Targets = [];
         public List<(string Kind, string Fingerprint, int Count)> Sends = [];
         public Action? AfterAccepted;
         public HashSet<(string Kind, string Fingerprint)> Delivered = [];
-        public Task<bool> IsAllowedAsync(CancellationToken token) => Task.FromResult(WindowsNotice.Allowed(true, Allowed));
+        public Task<bool> IsAllowedAsync(CancellationToken token) => SettingFailed ? throw new InvalidOperationException() : Task.FromResult(WindowsNotice.Allowed(true, Allowed));
         public Task<bool> ContainsAsync(string kind, string fingerprint, CancellationToken token) => Task.FromResult(Delivered.Contains((kind, WindowsNotice.Tag(fingerprint))));
         public Task<bool> ShowAsync(string kind, string fingerprint, int count, ScheduleNotice target, CancellationToken token)
         {
@@ -98,6 +98,118 @@ public sealed class NotificationCoordinatorTests : IAsyncLifetime
         await coordinator.CheckAsync(data, files, Preferences, Today);
         Assert.Equal(keepChanges ? 1 : 2, sink.Delivered.Count);
         Assert.All(sink.Delivered, item => Assert.Equal(keepChanges, item.Kind == "changes"));
+    }
+
+    [Fact]
+    public async Task UnreadablePermissionPreservesHistoryAndPendingUntilTheNextCheck()
+    {
+        await using var store = new SchoolDataStore(_root, _protector);
+        var sink = new Sink { Accept = false };
+        var coordinator = new NotificationCoordinator(store, sink);
+        var files = new Dictionary<MaterialKind, string> { [MaterialKind.Exam] = "a" };
+        await coordinator.CheckAsync(new(), files, Preferences, Today);
+        files[MaterialKind.Exam] = "b";
+        await coordinator.CheckAsync(new(), files, Preferences, Today);
+        var tag = Assert.Single(sink.Sends).Fingerprint;
+        sink.Delivered.Add(("exam", "earlier")); sink.SettingFailed = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.CheckAsync(new(), files, Preferences, Today));
+        Assert.Single(sink.Delivered);
+        Assert.Equal(tag, (await store.ReadAsync<NotificationBaseline>(await store.BeginAsync(), "notifications"))!.Pending!["exam"].Fingerprint);
+        sink.SettingFailed = false; sink.Accept = true;
+        await coordinator.CheckAsync(new(), files, Preferences, Today);
+        Assert.Equal([tag, tag], sink.Sends.Select(item => item.Fingerprint));
+        Assert.Equal(2, sink.Delivered.Count);
+    }
+
+    [Theory]
+    [InlineData(MaterialKind.Changes, "changes")]
+    [InlineData(MaterialKind.Exam, "exam")]
+    [InlineData(MaterialKind.ExamReturn, "examReturn")]
+    public async Task FailedUpdatesRetryOncePerFileAcrossRestartAndSkipMutedFiles(MaterialKind material, string kind)
+    {
+        await using var store = new SchoolDataStore(_root, _protector);
+        var sink = new Sink { Accept = false };
+        Task Check(string digest, bool enabled = true) => new NotificationCoordinator(store, sink).CheckAsync(new(),
+            new Dictionary<MaterialKind, string>(), Preferences with { NotifyChanges = enabled, NotifySpecials = enabled }, Today,
+            failedDigests: new Dictionary<MaterialKind, string> { [material] = digest });
+        await Check("first"); Assert.Empty(sink.Sends);
+        await Check("second");
+        Assert.Equal(("unreadable." + kind, "second", 1), Assert.Single(sink.Sends));
+        sink.Accept = true;
+        await Check("second"); await Check("second");
+        Assert.Equal(2, sink.Attempts); Assert.Single(sink.Delivered);
+        Assert.All(sink.Targets, target => Assert.Equal(kind, target.Kind));
+        await Check("third", false); await Check("third"); Assert.Empty(sink.Delivered);
+        await Check("fourth"); Assert.Equal(3, sink.Attempts);
+        await new NotificationCoordinator(store, sink).CheckAsync(new(), new Dictionary<MaterialKind, string>(), Preferences, Today,
+            availability: new Dictionary<string, NotificationSourceState> { [kind] = NotificationSourceState.Absent });
+        await Check("new-selection"); Assert.Equal(3, sink.Attempts);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"seenFiles\":\"\",\"seenRows\":\"\"")]
+    public void EarlierNotificationRecordsDoNotAnnounceTheSameFile(string fields)
+    {
+        var json = """{"source":{"digest":"old","parserVersion":1},"specialDigests":{"exam":"old","examReturn":"old"}""";
+        var original = DataCodec.Decode<NotificationBaseline>(System.Text.Encoding.UTF8.GetBytes(json + fields + "}"));
+        var saved = DataCodec.Decode<NotificationBaseline>(DataCodec.Encode(original));
+        var pending = """{"fingerprint":"waiting","count":1""" + (fields.Length == 0 ? "" : ",\"waitingRows\":\"\"") + "}";
+        var notice = DataCodec.Decode<PendingNotice>(System.Text.Encoding.UTF8.GetBytes(pending));
+        Assert.Equal(new PendingNotice("waiting", 1), DataCodec.Decode<PendingNotice>(DataCodec.Encode(notice)));
+        foreach (var kind in new[] { "changes", "exam", "examReturn" })
+        {
+            NotificationBaseline Compare(string digest) => NotificationDiff.NoteUnreadable(saved, saved, kind,
+                NotificationSourceState.Unavailable, digest, null, Preferences.SelectedClasses.ToHashSet(), Today, true);
+            Assert.Empty(Compare("old").Pending!);
+            Assert.Equal("new", Compare("new").Pending!["unreadable." + kind].Fingerprint);
+        }
+    }
+
+    [Fact]
+    public async Task UpgradeDoesNotAnnounceAFailedSelectionAlreadyOnDisk()
+    {
+        await using var store = new SchoolDataStore(_root, _protector);
+        await store.WriteAsync(await store.BeginAsync(), "notifications",
+            new NotificationBaseline(SpecialDigests: new Dictionary<string, string> { ["exam"] = "last-good" }));
+        var sink = new Sink(); var coordinator = new NotificationCoordinator(store, sink);
+        coordinator.RememberLocalFiles(new Dictionary<MaterialKind, string> { [MaterialKind.Exam] = "already-failed" });
+        Task Compare(string file) => coordinator.CheckAsync(new(), new Dictionary<MaterialKind, string>(), Preferences, Today,
+            failedDigests: new Dictionary<MaterialKind, string> { [MaterialKind.Exam] = file });
+        await Compare("already-failed"); Assert.Empty(sink.Sends);
+        await Compare("next"); Assert.Equal("unreadable.exam", Assert.Single(sink.Sends).Kind);
+    }
+
+    [Fact]
+    public async Task PendingRowsFollowTheDayAndClassAndSurviveOtherReadableFiles()
+    {
+        await using var store = new SchoolDataStore(_root, _protector);
+        var sink = new Sink { Accept = false };
+        var files = new Dictionary<MaterialKind, string> { [MaterialKind.Exam] = "exam", [MaterialKind.ExamReturn] = "return" };
+        ChangeUnresolvedTargets Row(string original, string grade = "3", int offset = 0) =>
+            new(2, Today.AddDays(offset).Iso(), "1", new(Today.SchoolYear(), [grade], PendingScopeReason.UndefinedSchoolYear),
+                [], null, original, original);
+        async Task Check(string file, ChangeUnresolvedTargets[] rows, string cls = "3_IT", bool personal = false)
+        {
+            files[MaterialKind.Changes] = file;
+            await new NotificationCoordinator(store, sink).CheckAsync(new(Changes: [], PendingChanges: rows, PersonalChanges: new(personal)),
+                files, Preferences with { SelectedClasses = [cls] }, Today);
+        }
+        await Check("a", [Row("架空A")]);
+        await Check("b", [Row("架空A"), Row("架空B", "2"), Row("架空C", offset: -1)]);
+        await Check("b", [Row("架空B", "2")], "2_IT");
+        await Check("b", [Row("架空D")], personal: true);
+        Assert.Empty(sink.Sends);
+        await Check("c", [Row("架空E")]);
+        sink.Accept = true;
+        await Check("d", [Row("架空E")]); await Check("e", [Row("架空E")]);
+        Assert.Equal(["c", "d"], sink.Sends.Select(item => item.Fingerprint));
+        Assert.Equal("unreadable.changes", Assert.Single(sink.Delivered).Kind);
+        sink.Accept = false;
+        await Check("f", [Row("架空F")]); await Check("f", [Row("架空F")], "2_IT");
+        await Check("f", [Row("架空F")]);
+        Assert.Equal(3, sink.Attempts);
+        Assert.Empty((await store.ReadAsync<NotificationBaseline>(await store.BeginAsync(), "notifications"))!.Pending!);
     }
 
     [Fact]

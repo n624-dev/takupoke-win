@@ -38,7 +38,7 @@ public static partial class PdfScheduleParser
                 foreach (var date in dates)
                     if (!pairs.Add((cls, date))) throw new PdfParseException("P16", index + 1);
             scopes.Add(new(index + 1, parsed.Classes, dates));
-            classes.UnionWith(parsed.Classes); lessons.AddRange(parsed.Lessons);
+            classes.UnionWith(parsed.Classes); lessons.AddRange(kind == MaterialKind.Exam ? ApplyExamRooms(page, parsed.Lessons) : parsed.Lessons);
             if (lessons.Count > MaximumRecords) throw new PdfParseException("limit", index + 1);
         }
         if (year is null || expectedDates is null || expectedTimes is null || classes.Count == 0 || kind == MaterialKind.ExamReturn && classes.Count != 17 || lessons.Count == 0) throw new PdfParseException("P04");
@@ -46,7 +46,7 @@ public static partial class PdfScheduleParser
             lessons.OrderBy(l => l.Date, StringComparer.Ordinal).ThenBy(l => l.ClassName, StringComparer.Ordinal).ThenBy(l => l.Period).ThenBy(l => l.Page)
                 .Select(ClassAssignment.Assign).ToArray(), dedicatedTimeDate, scopes, expectedTimes.Consecutive);
         if (!analysis.ValidScopes()) throw new PdfParseException("P16");
-        return analysis with { Legend = ReadLegend(pages, token) };
+        return analysis with { Legend = ReadLegend(pages, token, unmarked: kind == MaterialKind.Exam) };
     }
     internal static double[] CheckExamRows(PdfPageLayout page, PdfGrid grid, IReadOnlyList<PdfGlyph> periods, IReadOnlyList<PdfBox> rows, int number)
     {
@@ -381,7 +381,7 @@ public static partial class PdfScheduleParser
         var gradeMax = grid.Vertical.Where(l => l.X1 < classRight - 0.8 && l.Y2 > headerY && l.Y1 < headerY + step)
             .Select(l => l.X1).DefaultIfEmpty(periods[0].Cx - step * 0.8).Max();
         var grades = left.Where(run => run.Cx < gradeMax && Regex.IsMatch(run.Text, "^(?:[1-5]|AI)$")).ToArray();
-        var classRuns = left.Where(run => run.Cx >= gradeMax && Regex.IsMatch(run.Text, "^(?:[1-3]|CN|ES|IT)$")).OrderBy(run => run.Cy).ToArray();
+        var classRuns = left.Where(run => run.Cx >= gradeMax && ClassCatalog.IsPrintedLabel(run.Text)).OrderBy(run => run.Cy).ToArray();
         if (grades.Length != 6 || classRuns.Length != 17) throw new PdfParseException("P14", 1);
         var classes = new HashSet<string>(); var lessons = new List<SpecialLesson>();
         var owners = ReturnGrades(grades, classRuns, grid) ?? throw new PdfParseException("P15", 1);
