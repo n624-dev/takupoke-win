@@ -102,7 +102,7 @@ public sealed partial class MainWindow
         KeepPage(() => { LabelSearch(search, Label()); Fill(); });
     }
 
-    /// <summary>One large button each, side by side as far as the text and the window leave room.</summary>
+    /// <summary>One large button each, side by side as far as the text and the window leave room, together as wide as the search box.</summary>
     private Grid LearningEntries()
     {
         var buttons = new List<Button>();
@@ -119,8 +119,6 @@ public sealed partial class MainWindow
             return ShowPage("links", "back-learning");
         }, "learning-links"));
         var grid = new Grid { ColumnSpacing = 12, RowSpacing = 12 };
-        // Two do not spread over the whole page; 「リンク」 alone fills it.
-        if (buttons.Count > 1) grid.MaxWidth = 640;
         foreach (var button in buttons) grid.Children.Add(button);
         void Arrange(int columns)
         {
@@ -135,7 +133,8 @@ public sealed partial class MainWindow
         }
         var scale = Math.Max(1, _uiSettings.TextScaleFactor);
         int Columns(double width) => scale >= LargeTextScale || width < 320 * scale ? 1 : buttons.Count;
-        Arrange(Columns(PageHost.ActualWidth > 0 ? PageHost.ActualWidth : 640));
+        // The first guess for the width inside the page; SizeChanged brings the real one.
+        Arrange(Columns(PageHost.ActualWidth > 0 ? PageHost.ActualWidth - PageContent.Padding.Left - PageContent.Padding.Right : double.PositiveInfinity));
         grid.SizeChanged += (_, args) => Arrange(Columns(args.NewSize.Width));
         return grid;
     }

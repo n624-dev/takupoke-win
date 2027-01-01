@@ -48,6 +48,13 @@ internal static partial class Program
         var a = upper.Current.BoundingRectangle; var b = lower.Current.BoundingRectangle;
         return !a.IsEmpty && !b.IsEmpty && a.Bottom < b.Top && Math.Abs(a.Left - b.Left) < 2;
     }
+    /// <summary>Whether the first and the last button of the Learning tab end where its search box does.</summary>
+    private static bool AlignedWithSearch(string left, string right)
+    {
+        if (Find("learning-search") is not { } search || Find(left) is not { } first || Find(right) is not { } last) return false;
+        var (bounds, a, b) = (search.Current.BoundingRectangle, first.Current.BoundingRectangle, last.Current.BoundingRectangle);
+        return !bounds.IsEmpty && !a.IsEmpty && !b.IsEmpty && Math.Abs(a.Left - bounds.Left) < 2 && Math.Abs(b.Right - bounds.Right) < 2;
+    }
     private static void Back(string id, string page) { Invoke(id); Wait(() => Find(page) is not null, "going back shows " + page); }
 
     /// <summary>Without a syllabus the tab is the links alone, and neither it nor a lesson mentions one.</summary>
@@ -83,6 +90,7 @@ internal static partial class Program
         Wait(() => AdjacentButtons("learning-syllabus", "learning-links")
             && Math.Abs(WaitElement("learning-syllabus").Current.BoundingRectangle.Height - WaitElement("learning-links").Current.BoundingRectangle.Height) < 2,
             "the syllabus and the links are side by side and equally high");
+        Wait(() => AlignedWithSearch("learning-syllabus", "learning-links"), "the two buttons are together as wide as the search box");
         RequireOrder("Learning", "page-learning", "learning-search", "learning-syllabus", "learning-links");
         Require(WaitElement("learning-search").Current.Name == "科目・リンクを検索", "The search covers subjects and links."); Capture("New-learning");
         SetSearch("架空", "learning-search");

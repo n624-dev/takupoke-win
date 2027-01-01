@@ -81,7 +81,7 @@ public sealed class DepartmentSyllabusTests
     public void TheAdvancedCourseCountsItsOwnYears()
     {
         Assert.Equal(["専1", "専2", "1年"], new[] { SyllabusLookup.GradeName(1, "38"), SyllabusLookup.GradeName(2, "38"), SyllabusLookup.GradeName(1, "51") });
-        using (Localization.Use(AppLanguage.English)) Assert.Equal(["Adv. 1st", "Adv. 2nd"], new[] { SyllabusLookup.GradeName(1, "38"), SyllabusLookup.GradeName(2, "38") });
+        using (Localization.Use(AppLanguage.English)) Assert.Equal(["Adv. 1st", "Adv. 2nd", "Year 3"], new[] { SyllabusLookup.GradeName(1, "38"), SyllabusLookup.GradeName(2, "38"), SyllabusLookup.GradeName(3, "37") });
         Assert.Equal(2, SyllabusLookup.GradeInDepartment("AI_2", "38")); Assert.Null(SyllabusLookup.GradeInDepartment("2_IT", "38"));
         Assert.Equal(2, SyllabusLookup.GradeInDepartment("2_IT", "51")); Assert.Null(SyllabusLookup.GradeInDepartment("AI_2", "51"));
         Assert.Equal("専1・専2", Library("38", Subject("架空科目A", [1, 2])).Entries[0].GradesText);

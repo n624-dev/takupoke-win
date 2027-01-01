@@ -130,7 +130,7 @@
     "{0}件予約済み・{1}件を予約できません。": "{0} scheduled. Unable to schedule {1}.",
     "{0}件（繰り返しは1件と数えます）": "{0} {0|event|events} (a repeating event counts as one)",
     "{0}年 学科": "Year {0} Department",
-    "{0}年": "Grade {0}",
+    "{0}年": "Year {0}",
     "専1": "Adv. 1st",
     "専2": "Adv. 2nd",
     "{0}単位": "Credits: {0}",

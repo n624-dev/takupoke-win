@@ -497,7 +497,8 @@ internal static partial class Program
                 Capture(theme + "-" + percent + "-link-search");
                 CaptureSyllabus(theme + "-" + percent);
                 Navigate("learning");
-                Wait(() => StackedButtons("learning-syllabus", "learning-links"), "Large texts put the buttons below each other");
+                Wait(() => StackedButtons("learning-syllabus", "learning-links") && AlignedWithSearch("learning-syllabus", "learning-links"),
+                    "Large texts put the buttons below each other, as wide as the search box");
                 Navigate("settings"); Capture(theme + "-" + percent + "-settings");
                 Invoke(WaitElement("settings-materials")); Capture(theme + "-" + percent + "-materials");
                 var window = _window!.Current.BoundingRectangle;
