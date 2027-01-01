@@ -22,6 +22,7 @@ public sealed partial class AppLifecycleTests
         public bool StatusFails, MonitoringFails, RevisionsFail;
         public string MonitorState = "operational";
         public TaskCompletionSource? StatusRelease;
+        public DepartmentSyllabusServer? Departments;
         public void Publish(string revision) => File.WriteAllText(Path.Combine(root, "offline-auth-revision.txt"), revision);
         public string EventVersion => "sha256-" + NotificationDiff.Digest(Encoding.UTF8.GetBytes(Events.EventBody(2032, identified: true)));
         private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK)
@@ -59,6 +60,7 @@ public sealed partial class AppLifecycleTests
             Assert.Equal("example.invalid", uri.Host);
             if (uri.AbsolutePath.StartsWith("/events", StringComparison.Ordinal)) return await EventClient.SendAsync(request, token);
             if (RevisionsFail) return new(HttpStatusCode.ServiceUnavailable);
+            if (Departments is { } departments && uri.AbsolutePath.StartsWith("/v3/", StringComparison.Ordinal)) return await departments.AnswerAsync(request, token);
             request.RequestUri = new("https://takupoke-api.n624.jp" + uri.PathAndQuery);
             return await _shared.SendAsync(request, token);
         }

@@ -28,7 +28,8 @@ public static class SchoolNames
         return parts.Select(p => p.Trim()).Where(p => p.Length > 0).ToArray();
     }
     private static readonly string[] Departments = ["CN", "ES", "IT"];
-    private static string[] DepartmentIds(string cls, int grade, int year)
+    /// <summary>The departments a class can belong to. The first year gets every department of its entry year, in the order CN, ES, IT.</summary>
+    internal static string[] DepartmentIds(string cls, int grade, int year)
     {
         var entry = year - grade + 1;
         if (cls.StartsWith("AI_", StringComparison.Ordinal)) return [entry >= 2024 ? "38" : "27"];

@@ -181,9 +181,16 @@
       ],
       "sources": [
         "src/Takupoke.Core/Syllabus.cs",
+        "src/Takupoke.Core/SyllabusScope.cs",
+        "src/Takupoke.Core/DepartmentSyllabus.cs",
+        "src/Takupoke.Infrastructure/Api/DepartmentSyllabusUpdater.cs",
+        "src/Takupoke.Win/ViewModels/AppViewModel.Syllabus.cs",
         "src/Takupoke.Win/MainWindow.Syllabus.cs"
       ],
       "checks": [
+        "tests/Takupoke.Core.Tests/DepartmentSyllabusTests.cs",
+        "tests/Takupoke.Integration.Tests/DepartmentSyllabusUpdaterTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.Syllabus.cs",
         "tests/Takupoke.Integration.Tests/SyllabusTests.cs"
       ]
     },

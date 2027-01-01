@@ -44,6 +44,12 @@ internal sealed class OfflineTestNetwork : HttpMessageHandler
             if (request.Headers.Authorization is not null) throw new InvalidOperationException("Unexpected credentials.");
             if (Mode == "fail" && uri.AbsolutePath.StartsWith("/v2/links/", StringComparison.Ordinal)) return new(HttpStatusCode.ServiceUnavailable);
         }
+        if (uri.AbsolutePath.StartsWith("/v3/syllabus/", StringComparison.Ordinal))
+        {
+            // No syllabus for reading inside the app is distributed here.
+            if (request.Headers.Authorization is not null) throw new InvalidOperationException("Unexpected credentials.");
+            return new(HttpStatusCode.NotFound);
+        }
         if (uri.AbsolutePath.EndsWith("-revision", StringComparison.Ordinal) || uri.AbsolutePath.EndsWith("/revision", StringComparison.Ordinal))
         {
             var response = Response([]); response.Headers.ETag = new('"' + Revision + '"'); return response;

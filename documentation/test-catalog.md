@@ -20,7 +20,7 @@ python3 scripts/test_catalog.py check --base <元のコミット>  # 変更に�
 | [API・年度別行事・更新失敗](test-catalog/api.md) | 72 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [OIDC・実認証・取消](test-catalog/auth.md) | 7 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [リンク・検索・名称対応](test-catalog/links.md) | 29 | Linux／Windows .NET（WinUI操作はWindows限定） |
-| [シラバス・学科・科目の照合](test-catalog/syllabus.md) | 6 | Linux／Windows .NET（WinUI操作はWindows限定） |
+| [シラバス・学科・科目の照合](test-catalog/syllabus.md) | 31 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [個人予定・カレンダーの読み取り・重ね表示](test-catalog/personal-events.md) | 63 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [通知の件名と本文・差分・実配信](test-catalog/notifications.md) | 96 | Linux／Windows .NET（WinUI操作はWindows限定） |
 | [カウントダウン・起点日・通知予約](test-catalog/countdown.md) | 29 | Linux／Windows .NET（WinUI操作はWindows限定） |

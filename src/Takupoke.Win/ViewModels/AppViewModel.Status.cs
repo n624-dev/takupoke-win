@@ -204,7 +204,7 @@ public sealed partial class AppViewModel
     public bool SharedCheckFailed => DistributedKinds.Any(SharedFailed);
     private bool SharedFailed(DataSet kind) => RevisionFailures.ContainsKey(kind) || SharedUpdateResults.Any(result => result.Kind == kind && result.Failure is not null);
     private bool Checking(DataSet kind) => _sharedBusy || kind == DataSet.Times && _timesBusy
-        || (kind is DataSet.Links or DataSet.Campus) && FetchingLinks || kind == DataSet.Syllabus && _fetchingSyllabus;
+        || (kind is DataSet.Links or DataSet.Campus) && FetchingLinks || kind == DataSet.Syllabus && (_fetchingSyllabus || _departmentRequests > 0);
     private DataUpdateState SharedState(DataSet kind) => DamagedData.Contains(kind) && !Checking(kind) ? DataUpdateState.Unavailable : StatusPresentation.Distributed(HasData(kind), Revisions.GetValueOrDefault(kind)?.Changed == true,
         SharedFailed(kind), Checking(kind), Revisions.ContainsKey(kind) ? true : null);
     public StatusPresentation LinksStatus
@@ -218,11 +218,13 @@ public sealed partial class AppViewModel
         }
     }
     public StatusPresentation SharedStatus(DataSet kind) => DamagedData.Contains(kind) && !Checking(kind)
-        ? new(Tr("保存データを読み込めません"), StatusTone.Attention, Tr("保存済みのデータを読み込めませんでした。更新を試してください。")) : StatusPresentation.Downloaded(SharedState(kind), HasData(kind), _adopted.Contains(kind));
+        ? new(Tr("保存データを読み込めません"), StatusTone.Attention, Tr("保存済みのデータを読み込めませんでした。更新を試してください。"))
+        : kind == DataSet.Syllabus && DepartmentSyllabusFailure is not null && !_revisionChecks.Failures.ContainsKey(kind) ? DepartmentSyllabusStatus
+        : StatusPresentation.Downloaded(SharedState(kind), HasData(kind), _adopted.Contains(kind));
     private async Task CheckRevisionsAsync(CancellationToken token, bool force)
     {
         _sharedBusy = true; StatusChanged?.Invoke();
-        try { ApplyRevisionCheck(await _shared.RefreshAsync(DistributedKinds, force, token)); }
+        try { await RefreshSharedAsync(DistributedKinds, force, token); }
         finally { _sharedBusy = false; }
     }
 
