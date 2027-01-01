@@ -85,6 +85,7 @@ internal static partial class Program
     private static void Navigate(string page)
     {
         if (Find("page-" + page) is not null) return;
+        if (page == "links") { Navigate("learning"); Invoke("learning-links"); WaitElement("page-links"); return; }
         var item = WaitElement("nav-" + page);
         if (item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var pattern))
         {
@@ -96,10 +97,10 @@ internal static partial class Program
         else Invoke(item);
         Wait(() => Find("page-" + page) is not null, page + " page");
     }
-    private static void SetSearch(string query)
+    private static void SetSearch(string query, string id = "link-search")
     {
         // The minute refresh can rebuild controls between consecutive inputs.
-        var search = WaitElement("link-search");
+        var search = WaitElement(id);
         var edit = search.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)) ?? search;
         ((ValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern)).SetValue(query);
     }

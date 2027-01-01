@@ -46,9 +46,17 @@ internal sealed class OfflineTestNetwork : HttpMessageHandler
         }
         if (uri.AbsolutePath.StartsWith("/v3/syllabus/", StringComparison.Ordinal))
         {
-            // No syllabus for reading inside the app is distributed here.
             if (request.Headers.Authorization is not null) throw new InvalidOperationException("Unexpected credentials.");
-            return new(HttpStatusCode.NotFound);
+            // A syllabus for reading inside the app is distributed only when the test names its school year.
+            var yearFile = Path.Combine(_root, "offline-syllabus-year.txt");
+            if (!File.Exists(yearFile)) return new(HttpStatusCode.NotFound);
+            var year = ReadProbe(yearFile).Trim(); var metadata = uri.AbsolutePath.EndsWith("/revision", StringComparison.Ordinal);
+            var table = new SyllabusTable([], []);
+            var response = metadata ? Response([]) : Response(DataCodec.Encode(new DepartmentSyllabus(3, 39, uri.AbsolutePath.Split('/')[3], int.Parse(year, System.Globalization.CultureInfo.InvariantCulture),
+                [new("fake-1", "subject_code", 2030, "架空科目A", "専門", "必修", [1], ["Fictional Instructor A"], "", "", "", "", "", "", "", "", "", [], table, table)])), "application/json");
+            if (metadata) response.Headers.ETag = new('"' + Revision + '"'); else response.Headers.Add("X-Syllabus-Revision", Revision);
+            response.Headers.Add("X-Syllabus-Year", year);
+            return response;
         }
         if (uri.AbsolutePath.EndsWith("-revision", StringComparison.Ordinal) || uri.AbsolutePath.EndsWith("/revision", StringComparison.Ordinal))
         {

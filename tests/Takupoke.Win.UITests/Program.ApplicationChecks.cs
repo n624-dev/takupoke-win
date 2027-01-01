@@ -230,5 +230,6 @@ internal static partial class Program
         CheckSinglePeriodCancellationClock(args[0], args[1]);
         CheckRetentionRecovery(args[0], args[1]);
         CheckNewScreens(args[0], args[1]);
+        CheckClassEntrance(args[0], args[1]);
     }
 }

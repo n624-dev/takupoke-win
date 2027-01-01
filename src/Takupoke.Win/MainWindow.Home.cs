@@ -27,8 +27,8 @@ public sealed partial class MainWindow
         };
         var id = $"lesson-{(home ? "home" : "week")}-{day.Iso()}-{Uri.EscapeDataString(cls)}-{block.StartPeriod}-{block.EndPeriod}-{contentKind}-{lane}-{index}";
         var title = change is null ? Tr("授業詳細") : Tr("時間割変更");
-        var button = home ? Button(names.Subject, () => Dialog(title, LessonDetails(day, card)), id)
-            : WeekDetailButton(names.Subject, new(id, ClassNames(card.Classes) + (change?.CanonicalText ?? block.SourceText), title, () => LessonDetails(day, card)));
+        var button = home ? Button(names.Subject, () => Dialog(title, LessonDetails(day, card, id)), id)
+            : WeekDetailButton(names.Subject, new(id, ClassNames(card.Classes) + (change?.CanonicalText ?? block.SourceText), title, () => LessonDetails(day, card, id)));
         var content = new StackPanel { Spacing = home ? 6 : 4 };
         var badges = new List<TextBlock>();
         if (change is { KindLabel.Length: > 0 })
@@ -290,7 +290,7 @@ public sealed partial class MainWindow
         var recommended = _model.Links?.Recommendations(_model.Preferences.HiddenIds).ToArray() ?? [];
         if (recommended.Length > 0) { Add(ScheduleHeading(Tr("おすすめ"), "link")); foreach (var item in recommended) Add(LinkButton(item)); }
     }
-    private StackPanel LessonDetails(DateOnly day, DayCard card)
+    private StackPanel LessonDetails(DateOnly day, DayCard card, string id)
     {
         var (cls, block) = (card.Classes[0], card.Block);
         if (block.Content is ChangeContent change)
@@ -306,7 +306,7 @@ public sealed partial class MainWindow
         panel.Children.Add(ScheduleDetailRow(Tr("教室"), ScheduleValue(names.DetailRoom)));
         if (block.Content is SpecialContent || card.Classes.Count > 1)
             panel.Children.Add(new Expander { HorizontalContentAlignment = HorizontalAlignment.Stretch, Header = Tr("元のセルの記載"), Content = Text(DisplayText.FullWidthKana(block.SourceText)) });
-        if (block.Content is NormalContent normal) AddSyllabus(panel, names.DetailSubject, normal.Lesson.ClassName, day);
+        if (block.Content is NormalContent normal) AddSyllabus(panel, names.DetailSubject, normal.Lesson.ClassName, day, id);
         return panel;
     }
 }

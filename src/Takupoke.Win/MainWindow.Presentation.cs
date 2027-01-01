@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         }
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "takupoke.ico"));
         foreach (var item in Navigation.MenuItems.OfType<NavigationViewItem>())
-            item.Icon = FluentIcon((string)item.Tag switch { "links" => "list", "timetable" => "calendar", _ => (string)item.Tag });
+            item.Icon = FluentIcon((string)item.Tag switch { "learning" => "books", "timetable" => "calendar", _ => (string)item.Tag });
         if (Environment.GetEnvironmentVariable("TAKUPOKE_OFFLINE_TEST_MODE") == "1")
             RootGrid.RequestedTheme = Environment.GetEnvironmentVariable("TAKUPOKE_TEST_THEME") switch
             { "Light" => ElementTheme.Light, "Dark" => ElementTheme.Dark, _ => ElementTheme.Default };
