@@ -76,7 +76,7 @@ public sealed partial class AppLifecycleTests
         Assert.Equal(0, f.Server.Authorized);
         Assert.NotNull(f.Model.LinksRecord); Assert.NotNull(f.Model.CampusRecord);
         Assert.NotNull(f.Model.SyllabusRecord); Assert.Null(f.Model.TimesRecord);
-        Assert.Equal(["/v2/links/campus", "/v2/links/public", "/v2/syllabus"], f.Server.Requests.Select(path => path["example.invalid".Length..]).Order());
+        Assert.Equal(["/v2/links/campus", "/v2/links/public", "/v2/syllabus", "/v3/syllabus/51/revision"], f.Server.Requests.Select(path => path["example.invalid".Length..]).Order());
         await f.Model.CheckLinkRevisionAsync(force: true); Assert.Equal(0, f.Server.Authorized);
         BrowserAuthenticator.SignIn = () => "fake-offline-access";
         await f.Model.UpdateTimesAsync(); Assert.Equal(1, f.Server.Authorized);

@@ -350,10 +350,12 @@ internal static partial class Program
             Environment.SetEnvironmentVariable("TAKUPOKE_TEST_THEME", theme);
             SeedAsync(root).GetAwaiter().GetResult();
             SeedReviewDetails(root, monday).GetAwaiter().GetResult();
+            SeedDepartmentSyllabusAsync(root, "架空科目甲（正式名称）").GetAwaiter().GetResult();
             Start(executable);
             try
             {
                 Capture(theme + "-home");
+                CaptureSyllabus(theme);
                 Navigate("links"); Capture(theme + "-links"); CheckLinkGlyph(); CheckLinkColumns(theme);
                 Invoke(WaitElement("link-menu-fake-study")); Capture(theme + "-link-menu");
                 // Invoke an action that safely closes the menu without visiting a URL.
@@ -493,6 +495,10 @@ internal static partial class Program
                     "Timetable clocks retain padding at enlarged Windows text sizes");
                 Navigate("links"); SetSearch("リンク"); Wait(() => Shows("検索結果"), "Search at enlarged text size");
                 Capture(theme + "-" + percent + "-link-search");
+                CaptureSyllabus(theme + "-" + percent);
+                Navigate("learning");
+                Wait(() => StackedButtons("learning-syllabus", "learning-links") && AlignedWithSearch("learning-syllabus", "learning-links"),
+                    "Large texts put the buttons below each other, as wide as the search box");
                 Navigate("settings"); Capture(theme + "-" + percent + "-settings");
                 Invoke(WaitElement("settings-materials")); Capture(theme + "-" + percent + "-materials");
                 var window = _window!.Current.BoundingRectangle;

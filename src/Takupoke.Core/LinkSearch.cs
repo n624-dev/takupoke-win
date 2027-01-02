@@ -50,7 +50,8 @@ public static class LinkSearch
     /// <summary>The score for a query already passed through <see cref="Normalize"/>. The link's terms are prepared once.</summary>
     public static int Score(LinkItem item, string normalizedQuery) => normalizedQuery.Length == 0 ? -1
         : Score(Prepared.GetValue(item, static link => Prepare(link.SearchTerms)), normalizedQuery);
-    private static string[] Prepare(string terms)
+    /// <summary>The comparable forms of a text. A caller that searches it repeatedly keeps them.</summary>
+    internal static string[] Prepare(string terms)
     {
         var expanded = new List<string>();
         foreach (var term in terms.Split('|').Where(t => t.Length > 0))
@@ -65,7 +66,7 @@ public static class LinkSearch
         }
         return expanded.Select(Normalize).ToArray();
     }
-    private static int Score(string[] terms, string query)
+    internal static int Score(string[] terms, string query)
     {
         if (query.Length == 0) return -1;
         var best = -1;

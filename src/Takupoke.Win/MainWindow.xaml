@@ -30,7 +30,7 @@
             </NavigationView.Resources>
             <NavigationView.MenuItems>
                 <NavigationViewItem Tag="home" AutomationProperties.AutomationId="nav-home" />
-                <NavigationViewItem Tag="links" AutomationProperties.AutomationId="nav-links" />
+                <NavigationViewItem Tag="learning" AutomationProperties.AutomationId="nav-learning" />
                 <NavigationViewItem Tag="timetable" AutomationProperties.AutomationId="nav-timetable" />
                 <NavigationViewItem Tag="settings" AutomationProperties.AutomationId="nav-settings" />
             </NavigationView.MenuItems>

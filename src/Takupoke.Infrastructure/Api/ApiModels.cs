@@ -18,6 +18,8 @@ public sealed class ApiException(ApiFailure failure) : Exception(failure switch
     _ => "データを取得できませんでした。通信状態を確認して再試行してください。"
 }) { public ApiFailure Failure { get; } = failure; }
 public sealed record RevisionResult(string Revision, bool Changed, bool Downloaded = false);
+/// <param name="OpeningYear">The school year the distributed syllabus is for; null when the answer does not say.</param>
+public sealed record DepartmentRevision(RevisionResult Result, int? OpeningYear);
 public sealed record SavedLinks(LinksPayload Payload, string ApiETag, DateTimeOffset CheckedAt, string Revision = "");
 public sealed record SavedTimes(string Revision, DateTimeOffset FetchedAt, ScheduleTimes Data);
 public sealed record SavedSyllabus(string Revision, DateTimeOffset FetchedAt, SyllabusData Data);

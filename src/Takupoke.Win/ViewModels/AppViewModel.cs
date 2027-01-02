@@ -69,6 +69,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private readonly EventSourceChecker _eventSourceChecker;
     private readonly TimeProvider _clock;
     private readonly SharedDataUpdater _shared;
+    private readonly DepartmentSyllabusUpdater _departmentSyllabus;
     private readonly MaterialCoordinator _materials;
     private readonly SourceWatcher _watcher = new();
     private readonly BrowserAuthenticator _authentication;
@@ -133,7 +134,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public IReadOnlyDictionary<MaterialKind, MaterialSnapshot> Materials { get; private set; } = new Dictionary<MaterialKind, MaterialSnapshot>();
     private RevisionCheckResult _revisionChecks = RevisionCheckResult.Empty;
     public IReadOnlyDictionary<DataSet, RevisionResult> Revisions => _revisionChecks.Revisions;
-    public IReadOnlyDictionary<DataSet, ApiFailure> RevisionFailures => _revisionChecks.Failures;
+    /// <summary>Both kinds of syllabus data are one item here.</summary>
+    public IReadOnlyDictionary<DataSet, ApiFailure> RevisionFailures => DepartmentSyllabusFailure is { } failure && !_revisionChecks.Failures.ContainsKey(DataSet.Syllabus)
+        ? _revisionChecks.Failures.Append(new(DataSet.Syllabus, failure)).ToDictionary() : _revisionChecks.Failures;
     public IReadOnlyList<int> SavedEventYears { get; private set; } = [];
     public IReadOnlyDictionary<int, SavedEvents> EventRecords { get; private set; } = new Dictionary<int, SavedEvents>();
     public bool HasCurrentAnalysis(MaterialKind kind) => Materials.TryGetValue(kind, out var item)
@@ -198,7 +201,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         var offline = OfflineTest ? new OfflineTestNetwork(Root) : null;
         _http = network ?? (offline is not null ? new(offline) : ApiClient.CreateHttpClient());
         _school = new(Root, protector, _clock); _preferences = new(Root); _events = events ?? new(Root);
-        _api = new(_http, apiBaseUri, _clock); _eventSourceChecker = new(_api, _events, _clock); _shared = new(_api, _school, _clock); _materials = new(_school, new(identity ?? new WindowsFileIdentity()), _clock);
+        _api = new(_http, apiBaseUri, _clock); _eventSourceChecker = new(_api, _events, _clock); _shared = new(_api, _school, _clock); _departmentSyllabus = new(_api, _school, _clock); _materials = new(_school, new(identity ?? new WindowsFileIdentity()), _clock);
         _materials.ReadStateChanged += kind => _dispatcher.TryEnqueue(() => StatusChanged?.Invoke());
         _statusClient = new(_http, _clock); _statusNetwork = !OfflineTest || network is not null;
         _authentication = new(new OidcClient(_http), offline is null ? null : offline.OpenBrowser);
@@ -269,7 +272,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _lastFileRuns.Clear();
         _homeClock.Clear(); _visibility = null; _projectionPreferences = null; _projectionData = null; _projectionMappings = null; _presentation = null; _engines.Clear();
         Data = Data with { Timetable = null, Changes = null, PendingChanges = null, PersonalChanges = null, Specials = null, Times = null };
-        LinksRecord = CampusRecord = null; MappingRevision = "no-mapping"; _namesRevision = ""; TimesRecord = null; SyllabusRecord = null; DamagedData = new HashSet<DataSet>(); Links = null; Mappings = null; Materials = new Dictionary<MaterialKind, MaterialSnapshot>(); _revisionChecks = RevisionCheckResult.Empty;
+        LinksRecord = CampusRecord = null; MappingRevision = "no-mapping"; _namesRevision = ""; TimesRecord = null; SyllabusRecord = null; _departmentSyllabus.Clear(); DamagedData = new HashSet<DataSet>(); Links = null; Mappings = null; Materials = new Dictionary<MaterialKind, MaterialSnapshot>(); _revisionChecks = RevisionCheckResult.Empty;
         _revisionTimes = []; SharedUpdateResults = []; SharedUpdateMessage = null; _adopted.Clear(); DismissStatus();
         _displayPeriod = null; NoticeDay = null; NoticeMessage = null; _watcher.Replace([], background: true);
         ClearPrivateCountdown(); ClearPdfRecovery();
@@ -566,10 +569,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private void RestoreRevisionChecks(IReadOnlyList<SavedRevisionCheck> saved)
     {
         _revisionTimes = saved.Where(check => check.CheckedAt is not null).ToDictionary(check => check.Kind, check => check.CheckedAt!.Value);
-        var missing = saved.Where(check => !Revisions.ContainsKey(check.Kind) && !RevisionFailures.ContainsKey(check.Kind) && !(OutsideSchool && check.Kind == DataSet.Campus)).ToArray();
+        var missing = saved.Where(check => !Revisions.ContainsKey(check.Kind) && !_revisionChecks.Failures.ContainsKey(check.Kind) && !(OutsideSchool && check.Kind == DataSet.Campus)).ToArray();
         if (missing.Length > 0) _revisionChecks = new(
             Revisions.Concat(missing.Where(check => check.Latest is not null).Select(check => KeyValuePair.Create(check.Kind, new RevisionResult(check.Latest!, check.Latest != check.Installed)))).ToDictionary(),
-            RevisionFailures.Concat(missing.Where(check => check.Failure is not null).Select(check => KeyValuePair.Create(check.Kind, check.Failure!.Value))).ToDictionary(), _revisionChecks.OutsideSchool);
+            _revisionChecks.Failures.Concat(missing.Where(check => check.Failure is not null).Select(check => KeyValuePair.Create(check.Kind, check.Failure!.Value))).ToDictionary(), _revisionChecks.OutsideSchool);
     }
     public IReadOnlyList<UpdateResult> SharedUpdateResults { get; private set; } = [];
     public string? SharedUpdateMessage { get => Shown(field); private set; }
@@ -591,7 +594,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private long _linksRevisionEpoch, _linksRevisionGeneration;
     public Task CheckLinkRevisionAsync(bool force = false, bool includeSyllabus = false)
     {
-        if (!_statusNetwork && !File.Exists(Path.Combine(Root, "offline-auth-mode.txt"))) return Task.CompletedTask;
+        if (!ChecksPublicData) return Task.CompletedTask;
         if (_linksRevisionTask is not null && _linksRevisionEpoch == PrivateEpoch && _linksRevisionGeneration == _operationGeneration)
             return includeSyllabus && !_checkingSyllabusWithLinks
                 ? Task.WhenAll(_linksRevisionTask, RefreshFeedsAsync([DataSet.Syllabus], force)) : _linksRevisionTask;
@@ -624,12 +627,12 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         try
         {
             StatusChanged?.Invoke();
-            ApplyRevisionCheck(await _shared.RefreshAsync(kinds, force, token));
+            await RefreshSharedAsync(kinds, force, token);
             await ReloadAsync(token);
         }
         finally { FetchingLinks = _fetchingSyllabus = false; }
     }, Tr("更新情報を確認しています。"), automatic: true,
-        skipIf: force ? null : token => _shared.FreshAsync(kinds, token));
+        skipIf: force ? null : async token => await _shared.FreshAsync(kinds, token) && (!kinds.Contains(DataSet.Syllabus) || _departmentSyllabus.Fresh(CurrentSyllabusScope)));
 
     public Task FetchEventsAsync(int year) => RunAsync(async token =>
     {
@@ -690,6 +693,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
                 try { await CheckNotificationsAsync(recovered ? OperationToken() : _session.Token); }
                 catch (OperationCanceledException) { }
                 catch { Status = Tr("設定は保存しましたが、通知の確認を完了できませんでした。"); }
+            FollowSyllabusScope(previous);
             return true;
         }
         catch { Status = Tr("個人設定を保存できませんでした。もう一度お試しください。"); return false; }
@@ -767,6 +771,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         var links = LinksPayload.Merge(linksRecord?.Payload, campusRecord?.Payload);
         var timesRecord = await _shared.LoadTimesAsync(lease, token); var times = timesRecord?.Data;
         var syllabusRecord = await _shared.LoadSyllabusAsync(lease, token);
+        await _departmentSyllabus.LoadAsync(lease, token);
         var damaged = new HashSet<DataSet>();
         foreach (var (kind, missing) in new[] { (DataSet.Links, linksRecord is null), (DataSet.Campus, campusRecord is null), (DataSet.Times, timesRecord is null), (DataSet.Syllabus, syllabusRecord is null) })
             if (missing && await _shared.IsDamagedAsync(kind, lease, token)) damaged.Add(kind);
@@ -964,7 +969,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public void Cancel()
     {
         if (_refreshPause == RefreshPause.None) _refreshPause = RefreshPause.Temporary;
-        _shared.InvalidateChecks(); CancelEventSourceChecks(); _sourceBudgets.Clear();
+        _shared.InvalidateChecks(); _departmentSyllabus.InvalidateChecks(); CancelEventSourceChecks(); _sourceBudgets.Clear();
         _operationGeneration++; DiscardPendingRefresh(); _watcher.Replace([], background: true); _session.Cancel(); _authentication.Cancel();
     }
     public void SuspendAutomaticRefresh()
@@ -990,7 +995,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         var sourceTasks = _sourceChecks.Values.Concat(_sourceFollowUps.Values).Select(v => v.Task).ToArray();
         _statusLifetime.Cancel(); Cancel(); _personalSession.Cancel(); _timer.Stop(); _watcher.Dispose(); _authentication.Dispose();
-        await Task.WhenAll(sourceTasks); await _servicesRefresh; await NotificationRecovery;
+        await Task.WhenAll(sourceTasks); await _servicesRefresh; await NotificationRecovery; await _departmentRefresh;
         if (_idle is { } idle) await idle.Task;
         await _operations.WaitAsync(); await _preferenceOperations.WaitAsync(); await _countdownEdits.WaitAsync();
         await Task.WhenAny(Task.WhenAll(_countdownWork, _resetWork), Task.Delay(TimeSpan.FromSeconds(1)));

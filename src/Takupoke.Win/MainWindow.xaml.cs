@@ -94,7 +94,7 @@ public sealed partial class MainWindow : Window
         };
         AppWindow.Closing += (_, args) =>
         { if (!_exitRequested && _model.Preferences.KeepInTray && _desktop?.TrayAvailable == true) { args.Cancel = true; AppWindow.Hide(); } };
-        Closed += async (_, _) => { _linkSearch = null; _windowActive = false; UpdateStatusVisibility(); _themeTimer?.Stop(); CloseBrowser(); _installerClose?.Dispose(); _desktop?.Dispose(); Program.OpenRequested = null; await _model.DisposeAsync(); };
+        Closed += async (_, _) => { _pageSearch = null; _windowActive = false; UpdateStatusVisibility(); _themeTimer?.Stop(); CloseBrowser(); _installerClose?.Dispose(); _desktop?.Dispose(); Program.OpenRequested = null; await _model.DisposeAsync(); };
         Program.OpenRequested = () => DispatcherQueue.TryEnqueue(ShowWindow);
         // Without this the installer still ends the app, only later and by force.
         try { _installerClose = new(WinRT.Interop.WindowNative.GetWindowHandle(this), () => DispatcherQueue.TryEnqueue(() => { _exitRequested = true; Close(); })); }
@@ -106,7 +106,7 @@ public sealed partial class MainWindow : Window
     {
         _shownLanguage = Localization.Language;
         Title = Tr("たくポケ");
-        string[] pages = [Tr("ホーム"), Tr("一覧"), Tr("時間割"), Tr("設定")];
+        string[] pages = [Tr("ホーム"), Tr("学習"), Tr("時間割"), Tr("設定")];
         for (var index = 0; index < pages.Length; index++) ((NavigationViewItem)Navigation.MenuItems[index]).Content = pages[index];
         CancelButton.Content = Tr("処理を中止"); DismissStatusButton.Content = Tr("閉じる");
         AutomationProperties.SetName(DismissStatusButton, Tr("結果を閉じる"));
@@ -161,16 +161,15 @@ public sealed partial class MainWindow : Window
         if (args.SelectedItem is NavigationViewItem item) _page = (string)item.Tag;
         if (_model is not null)
         {
-            Render();
-            if (_ready && _page == "links") _ = _model.CheckLinkRevisionAsync();
+            Render(); CheckLearningData();
         }
     }
     private void Navigation_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
         if (args.InvokedItemContainer is not NavigationViewItem { Tag: string page } || _page == page) return;
-        _page = page; Render();
-        if (_ready && _page == "links") _ = _model.CheckLinkRevisionAsync();
+        _page = page; Render(); CheckLearningData();
     }
+    private void CheckLearningData() { if (_ready && _page == "learning") _ = _model.CheckLinkRevisionAsync(includeSyllabus: true); }
     private void Cancel_Click(object sender, RoutedEventArgs args) => _model.Cancel();
     private void DismissStatus_Click(object sender, RoutedEventArgs args) => _model.DismissStatus();
     private TextBlock? _inlineStatus;
@@ -226,6 +225,7 @@ public sealed partial class MainWindow : Window
     {
         if (_dialogOpen || DeferRenderForPopups()) { UpdateStatus(); return; }
         _popupRenderPending = false;
+        LeaveClearedSubject();
         var recoveryState = (_model.PeriodChangedNotice, _model.RetentionReadFailed, _model.RetentionRecoveryNeeded, _model.Locked);
         if (_renderedRecovery != recoveryState) { _formPage = null; _renderedRecovery = recoveryState; }
         var setupIndex = _page == "setup" ? _model.Preferences.SetupIndex() : -1;
@@ -238,8 +238,8 @@ public sealed partial class MainWindow : Window
             _timetableScrollPosition = (_timetableScrollKey, previousScroller.HorizontalOffset, _pageScrollTarget ?? PageScroller.VerticalOffset);
         else if (pageChanged) _timetableScrollPosition = null;
         _timetableScroller = null; _renderedPage = _page;
-        var focused = RootGrid.XamlRoot is null ? null : FocusManager.GetFocusedElement(RootGrid.XamlRoot) as FrameworkElement;
-        var focusId = stepChanged || focused is null ? "" : AutomationProperties.GetAutomationId(focused);
+        var focusId = stepChanged ? "" : FocusedId();
+        var arrival = _arrival?.Page == _page ? _arrival : null; _arrival = null;
         // Keep body text on theme brushes; tint only standard controls and explicit actions.
         RootGrid.Resources.ThemeDictionaries.Clear();
         if (_model.Preferences.MainColor != "default")
@@ -266,7 +266,7 @@ public sealed partial class MainWindow : Window
             ((SolidColorBrush)((ResourceDictionary)Navigation.Resources.ThemeDictionaries[theme])["NavigationViewSelectionIndicatorForeground"]).Color = MainAccentColor(theme == "Dark");
         _inlineStatus = null; _statusInView = false;
         ResetWeekPane(pageChanged);
-        _linkSearch = null;
+        _pageSearch = null;
         PageContent.Children.Clear(); _operationControls.Clear(); _preferenceControls.Clear();
         UpdatePageLayout();
         PageContent.Spacing = 24;
@@ -288,11 +288,16 @@ public sealed partial class MainWindow : Window
         else if (_page == "personal") BuildPersonalEvents();
         else if (_page == "personal.add") BuildPersonalAdd();
         else if (_page == "personal.item") BuildPersonalItem();
+        else if (_page == "syllabus") BuildSyllabus();
+        else if (_page == SubjectPage && _syllabusEntry is { } entry) BuildSubject(entry);
+        else if (_page == "syllabus.plan" && _syllabusEntry is { } planned) BuildPlan(planned.Subject);
+        else if (_page == "syllabus.evaluation" && _syllabusEntry is { } evaluated) BuildEvaluation(evaluated.Subject);
+        else if (_page == "syllabus.method" && _syllabusEntry is { } taught) BuildMethod(taught.Subject);
         else if (_page == "countdown") BuildCountdownList();
         else if (_page == "countdown.item") BuildCountdownItem();
         else if (_page == "countdown.pick") BuildCountdownPicker();
         else if (_page == "countdown.edit") BuildCountdownEditor();
-        else switch (_page) { case "links": BuildLinks(); break; case "timetable": BuildTimetable(); break; case "settings": BuildSettings(); break; default: BuildHome(); break; }
+        else switch (_page) { case "learning": BuildLearning(); break; case "links": BuildLinks(); break; case "timetable": BuildTimetable(); break; case "settings": BuildSettings(); break; default: BuildHome(); break; }
         if (_model.PeriodChangedNotice && !_model.Locked)
         {
             PageContent.Children.Insert(0, Card(Panel(SettingsSectionTitle(Tr("保存データを削除しました")),
@@ -319,21 +324,19 @@ public sealed partial class MainWindow : Window
         UpdateStatus();
         if (pageChanged)
         {
-            var page = _page;
-            DispatcherQueue.TryEnqueue(() => { if (_page == page) PageScroller.ChangeView(0, 0, null, true); });
-        }
-        if (_weekFocus is { } requestedFocus) { focusId = requestedFocus; _weekFocus = null; }
-        if (focusId.Length > 0)
-        {
-            var focusPage = _page;
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            var page = _page; var offset = arrival?.Offset ?? 0;
+            DispatcherQueue.TryEnqueue(() =>
             {
-                if (_page != focusPage || _dialogOpen || _activePopups.Count > 0 || _model.Locked) return;
-                // New controls need to enter the visual tree before accepting focus.
-                PageContent.UpdateLayout();
-                (FindById(PageContent, focusId) ?? FindById(WeekPane, focusId))?.Focus(FocusState.Programmatic);
+                if (_page != page) return;
+                if (offset > 0) PageScroller.UpdateLayout();
+                PageScroller.ChangeView(0, offset, null, true);
             });
         }
+        // The timetable keeps its own scroll position, and its side pane asks for the focus.
+        var quiet = !pageChanged && _page != "timetable";
+        if (_weekFocus is { } requestedFocus) { focusId = requestedFocus; _weekFocus = null; }
+        if (arrival is not null) focusId = arrival.Focus;
+        if (focusId.Length > 0) QueueFocus(focusId, quiet, arrival?.Open == true);
         UpdateStatusVisibility();
     }
     private Windows.UI.Color MainAccentColor(bool? dark = null) => _model.Preferences.MainColor == "default"

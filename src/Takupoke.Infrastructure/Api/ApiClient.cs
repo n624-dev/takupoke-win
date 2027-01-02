@@ -78,13 +78,17 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
         if (installed is not null) request.Headers.IfNoneMatch.Add(new('"' + installed + '"'));
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken);
         CheckAccess(kind, response);
-        if ((await ReadBoundedAsync(response, 0, requestToken)).Length != 0) throw new ApiException(ApiFailure.InvalidResponse);
+        return await ReadRevisionAsync(response, installed, requestToken);
+    }, token);
+    private static async Task<RevisionResult> ReadRevisionAsync(HttpResponseMessage response, string? installed, CancellationToken token)
+    {
+        if ((await ReadBoundedAsync(response, 0, token)).Length != 0) throw new ApiException(ApiFailure.InvalidResponse);
         if (response.StatusCode == HttpStatusCode.NotModified && installed is not null) return new RevisionResult(installed, false);
         if (response.StatusCode != HttpStatusCode.OK) throw new ApiException(ApiFailure.Unavailable);
         var etag = Header(response, "ETag");
         if (etag.Length != 45 || etag[0] != '"' || etag[^1] != '"' || !ApiPayloads.ValidRevision(etag[1..^1])) throw new ApiException(ApiFailure.InvalidResponse);
         return new RevisionResult(etag[1..^1], etag[1..^1] != installed);
-    }, token);
+    }
     private static void CheckAccess(DataSet kind, HttpResponseMessage response)
     {
         if (kind == DataSet.Campus && response.StatusCode == HttpStatusCode.Forbidden)
@@ -125,6 +129,37 @@ public sealed class ApiClient(HttpClient http, Uri? baseUri = null, TimeProvider
         var revision = Header(response, "X-Syllabus-Revision");
         if (!ApiPayloads.ValidRevision(revision)) throw new ApiException(ApiFailure.InvalidResponse);
         return new SavedSyllabus(revision, _clock.GetUtcNow(), ApiPayloads.Syllabus(await ReadBoundedAsync(response, SyllabusData.MaximumBytes, requestToken)));
+    }, token);
+
+    /// <summary>The distributed syllabus of one department. Null when none is distributed, which is not a failure.</summary>
+    public Task<DepartmentRevision?> CheckDepartmentSyllabusAsync(string departmentId, string? installed, CancellationToken token = default) => Guard<DepartmentRevision?>(async requestToken =>
+    {
+        if (installed is not null && !ApiPayloads.ValidRevision(installed)) throw new ApiException(ApiFailure.InvalidResponse);
+        using var request = Request($"v3/syllabus/{departmentId}/revision");
+        if (installed is not null) request.Headers.IfNoneMatch.Add(new('"' + installed + '"'));
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        CheckAccess(DataSet.Syllabus, response);
+        return new DepartmentRevision(await ReadRevisionAsync(response, installed, requestToken), OpeningYear(response));
+    }, token);
+    /// <summary>Null when the answer does not name one school year in the agreed form.</summary>
+    private static int? OpeningYear(HttpResponseMessage response) => response.Headers.TryGetValues("X-Syllabus-Year", out var values)
+        && values.ToArray() is [{ Length: 4 } text] && text.All(char.IsAsciiDigit) ? int.Parse(text, System.Globalization.CultureInfo.InvariantCulture) : null;
+    /// <summary>Null when none is distributed any more. The data must be for the department and school year that were asked for.</summary>
+    public Task<SavedDepartmentSyllabus?> DownloadDepartmentSyllabusAsync(string departmentId, int openingYear, CancellationToken token = default) => Guard<SavedDepartmentSyllabus?>(async requestToken =>
+    {
+        using var request = Request("v3/syllabus/" + departmentId, accept: "application/json");
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        CheckAccess(DataSet.Syllabus, response);
+        Success(response, "application/json");
+        var revision = Header(response, "X-Syllabus-Revision");
+        if (!ApiPayloads.ValidRevision(revision)) throw new ApiException(ApiFailure.InvalidResponse);
+        var bytes = await ReadBoundedAsync(response, DepartmentSyllabus.MaximumBytes, requestToken);
+        // About 1 MB of text is not read on the caller's thread.
+        var data = await Task.Run(() => DataCodec.Decode<DepartmentSyllabus>(bytes).Validated(), requestToken);
+        if (data.DepartmentId != departmentId || data.OpeningYear != openingYear) throw new ApiException(ApiFailure.InvalidResponse);
+        return new SavedDepartmentSyllabus(revision, _clock.GetUtcNow(), data);
     }, token);
     private static string ValidETag(HttpResponseMessage response)
     { var tag = Header(response, "ETag"); return ApiPayloads.ValidETag(tag) ? tag : throw new ApiException(ApiFailure.InvalidResponse); }

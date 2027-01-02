@@ -10,28 +10,16 @@ namespace Takupoke.Win;
 
 public sealed partial class MainWindow
 {
-    private AutoSuggestBox? _linkSearch;
     private string _linkQuery = "";
     private void BuildLinks()
     {
-        TitleText(Tr("一覧"), "page-links");
-        var search = new AutoSuggestBox { PlaceholderText = Tr("リンクを検索"), Text = _linkQuery };
-        AutomationProperties.SetAutomationId(search, "link-search");
-        AutomationProperties.SetName(search, Tr("リンクを検索"));
+        TitleText(Tr("リンク"), "page-links");
+        BackButton("back-learning", () => ReturnToPage("learning", "learning-links"));
         var panel = new StackPanel { Spacing = 24 };
-        var epoch = _model.PrivateEpoch;
-        _linkSearch = search;
-        search.TextChanged += (sender, _) =>
-        {
-            // TextChanged can arrive after navigation or replacement of the search box.
-            if (!ReferenceEquals(_linkSearch, search) || epoch != _model.PrivateEpoch) return;
-            var query = sender.Text;
-            if (_linkQuery == query) return;
-            _linkQuery = query; PopulateLinks(panel);
-        };
-        Add(search);
+        AddSearch("link-search", Tr("リンクを検索"), _linkQuery, query => { _linkQuery = query; PopulateLinks(panel); });
         Add(WrappingIconButton(Tr("非表示のリンクを管理"), "settings", RestoreHiddenLinks));
         Add(panel); PopulateLinks(panel);
+        KeepPage(() => PopulateLinks(panel));
     }
     private void PopulateLinks(StackPanel panel)
     {
@@ -66,7 +54,7 @@ public sealed partial class MainWindow
             panel.Children.Add(SettingsSectionTitle(Tr("検索結果")));
             var results = links.Search(_linkQuery, _model.Preferences.HiddenIds).ToArray();
             panel.Children.Add(results.Length == 0 ? SettingsDescription(Tr("該当するリンクがありません。"))
-                : Card(LinkColumns(results.Select(link => LinkButton(link, links.Categories.FirstOrDefault(category => category.Id == link.CategoryId)?.Label)))));
+                : Card(LinkResults(results)));
             return;
         }
         var empty = true;
@@ -81,6 +69,9 @@ public sealed partial class MainWindow
         if (_model.OutsideSchool && _model.CampusRecord is null)
             panel.Children.Add(SettingsDescription(Tr("学内ネットワークに接続すると、学内限定のリンクも表示されます。")));
     }
+
+    private Grid LinkResults(IEnumerable<LinkItem> found) =>
+        LinkColumns(found.Select(link => LinkButton(link, _model.Links?.Categories.FirstOrDefault(category => category.Id == link.CategoryId)?.Label)));
 
     // Keep children in reading and tab order across resizes, including the partial last row.
     private Grid LinkColumns(IEnumerable<FrameworkElement> items)

@@ -21,7 +21,11 @@ public sealed partial class AppViewModel
     public bool StorageRecoveryNeeded => _school.Damaged && !Locked;
     private bool SchoolDataUnavailable => RetentionRecoveryNeeded || _schoolReadFailed;
     /// <summary>Distributed data that is saved but cannot be read. It is not the same as data never downloaded.</summary>
-    public IReadOnlySet<DataSet> DamagedData { get; private set; } = new HashSet<DataSet>();
+    public IReadOnlySet<DataSet> DamagedData
+    {
+        get => _departmentSyllabus.Damaged ? field.Append(DataSet.Syllabus).ToHashSet() : field;
+        private set;
+    } = new HashSet<DataSet>();
     /// <summary>The settings file was read, but its content cannot be used.</summary>
     public bool PreferencesDamaged { get; private set; }
     /// <summary>Why the settings are not available; null while they are.</summary>

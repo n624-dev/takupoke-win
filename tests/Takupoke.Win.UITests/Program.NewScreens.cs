@@ -9,7 +9,7 @@ using Takupoke.Win.Platform;
 
 namespace Takupoke.Win.UITests;
 
-/// <summary>Countdowns, personal calendars, syllabus links, automatic downloads, the English display and PDF recovery, with their pictures.</summary>
+/// <summary>Countdowns, personal calendars, the syllabus of a lesson, automatic downloads, the English display and PDF recovery, with their pictures.</summary>
 internal static partial class Program
 {
     private static void CheckNewScreens(string executable, string originalRoot)
@@ -41,6 +41,7 @@ internal static partial class Program
             CheckPersonalCalendar(executable, root);
             CheckSyllabusAndAutomaticData();
             CheckSyllabusChoices(executable, root);
+            CheckSyllabusPages();
             CheckStatusDetails();
             var monday = EventWeekStart(today);
             CheckWeekEvents(executable, root, today, monday);
@@ -308,15 +309,8 @@ internal static partial class Program
 
     private static void CheckSyllabusAndAutomaticData()
     {
-        OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
-        Wait(() => Find("syllabus-needs-department")?.Current.Name.Contains("時間割・学習", StringComparison.Ordinal) == true, "the lesson's details ask for the syllabus department"); Capture("New-syllabus-department");
-        Invoke("syllabus-settings"); Wait(() => Find("page-settings") is not null, "the details lead to the settings");
-        Choose("syllabus-department", SyllabusLookup.DepartmentName("37"));
-        Navigate("timetable"); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson of the week");
-        Wait(() => Find("syllabus-needs-data") is not null && Find("syllabus-open") is not null, "without data the details offer the download and the subject list");
-        Capture("New-syllabus-data"); Invoke("syllabus-account");
-        Wait(() => Find("page-account") is not null, "the details lead to the data page");
-
+        CheckLearningWithoutSyllabus();
+        OpenSetting("account");
         Wait(() => Find("update-account")?.Current.IsEnabled == true, "the data page is ready");
         Wait(() => Shows("自動で取得するデータ") && Shows("学校アカウントで取得するデータ"), "Automatic downloads and lesson times are separate.");
         Invoke("shared-details-Links");
@@ -328,20 +322,43 @@ internal static partial class Program
         Capture("New-data-selection");
     }
 
+    private static void FocusSyllabusButton()
+    {
+        // Initial dialog focus or focus restoration after Closed can still move the focus.
+        var focused = false;
+        Wait(() =>
+        {
+            var wasFocused = focused;
+            focused = false;
+            var button = Find("syllabus-open");
+            if (button is null || !button.Current.IsEnabled || !button.Current.IsKeyboardFocusable) return false;
+            if (button.Current.IsOffscreen && button.TryGetCurrentPattern(ScrollItemPattern.Pattern, out var scroll))
+            {
+                ((ScrollItemPattern)scroll).ScrollIntoView();
+                return false;
+            }
+            if (!button.Current.HasKeyboardFocus) { button.SetFocus(); return false; }
+            focused = !button.Current.IsOffscreen;
+            return wasFocused && focused;
+        }, "The visible syllabus button has keyboard focus");
+    }
+
     private static void CheckSyllabusChoices(string executable, string root)
     {
         Stop();
         var year = LessonWeekStart(SchoolDate.InJapan(DateTimeOffset.UtcNow)).SchoolYear();
         const string name = "架空科目甲（正式名称）";
         var first = new SyllabusSubject("F1", "subject_code", name, "架空区分", "架空条件", [3], [], year, ["架空教員A"]);
-        var data = new SyllabusData(2, 1, [new("37", year, [first, first with { LinkParameter = "subject_id" }])]);
+        var department = SyllabusDepartmentOf(year);
+        var data = new SyllabusData(2, 1, [new(department, year, [first, first with { LinkParameter = "subject_id" }])]);
         async Task SeedChoices()
         {
             await using var store = new SchoolDataStore(root, new WindowsDpapiProtector());
             await store.WriteAsync(await store.BeginAsync(), "api.syllabus", new SavedSyllabus(new string('A', 43), DateTimeOffset.UtcNow, data.Validated()));
         }
         SeedChoices().GetAwaiter().GetResult();
-        Start(executable); OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson with two syllabus destinations");
+        SeedDepartmentSyllabusAsync(root, name).GetAwaiter().GetResult();
+        Start(executable); OpenLessonWeek(); InvokeFirst(() => FindLessons("架空科目甲"), "a lesson with two subjects in the syllabus");
         var path = Path.Combine(root, $"offline-syllabus-{_process!.Id}.txt");
         string[] TraceLines() => File.Exists(path) && new FileInfo(path).Length <= 4096
             ? ReadProbe(path).Split('\n').Where(line => System.Text.RegularExpressions.Regex.IsMatch(line,
@@ -361,23 +378,7 @@ internal static partial class Program
             foreach (var (parameter, ordinal) in new[] { ("subject_code", 1), ("subject_id", 2) })
             {
                 Console.WriteLine($"Synthetic syllabus choice {ordinal}: waiting for focus");
-                // Initial dialog focus or focus restoration after Closed can still move the focus.
-                var focused = false;
-                Wait(() =>
-                {
-                    var wasFocused = focused;
-                    focused = false;
-                    var button = Find("syllabus-open");
-                    if (button is null || !button.Current.IsEnabled || !button.Current.IsKeyboardFocusable) return false;
-                    if (button.Current.IsOffscreen && button.TryGetCurrentPattern(ScrollItemPattern.Pattern, out var scroll))
-                    {
-                        ((ScrollItemPattern)scroll).ScrollIntoView();
-                        return false;
-                    }
-                    if (!button.Current.HasKeyboardFocus) { button.SetFocus(); return false; }
-                    focused = !button.Current.IsOffscreen;
-                    return wasFocused && focused;
-                }, "The visible syllabus button has keyboard focus");
+                FocusSyllabusButton();
                 Console.WriteLine($"Synthetic syllabus choice {ordinal}: invoking focused button");
                 Invoke("syllabus-open");
                 Wait(() => Events() == (ordinal, ordinal - 1), "The syllabus flyout opens once");
@@ -385,10 +386,14 @@ internal static partial class Program
                 Require(Shows("開く科目を選択"), "The subject chooser has a short heading");
                 if (parameter == "subject_code") Capture("New-syllabus-choices");
                 Invoke(ByName($"（{ordinal}）{name}（3年、{year}年度、F1）", ControlType.MenuItem));
-                Wait(() => Find("syllabus-open")?.Current.HelpText == $"?school_id=1&department_id=37&{parameter}=F1&year={year}&lang=ja",
-                    "The selected syllabus label opens its own destination in offline mode");
+                Wait(() => Find("page-syllabus-subject") is not null && Find("syllabus-subject-name")?.Current.Name == name, "The selected subject opens inside the app");
                 Wait(() => Events() == (ordinal, ordinal), "The syllabus flyout raises Closed after selection");
                 Wait(() => !Visible("syllabus-choices"), "The syllabus heading disappears after selection");
+                Invoke("syllabus-web");
+                Wait(() => Find("syllabus-web")?.Current.HelpText == $"?school_id=1&department_id={department}&{parameter}=F1&year={year}&lang=ja",
+                    "The selected syllabus label opens its own destination in offline mode");
+                Invoke("back-subject");
+                Wait(() => Find("page-timetable") is not null && Find("syllabus-open") is not null, "Going back opens the details of the same lesson again");
             }
             Invoke(ByName("閉じる"));
         }
@@ -530,6 +535,11 @@ internal static partial class Program
         Wait(() => WaitElement("page-settings").Current.Name == "Settings" && WaitElement("nav-timetable").Current.Name == "Timetable", "the page and the navigation change to English at once");
         Stop(); Start(executable);
         Wait(() => WaitElement("page-home").Current.Name == "Takupoke" && WaitElement("nav-home").Current.Name == "Home", "English stays after a restart"); Capture("English-home");
+        Navigate("learning"); Wait(() => WaitElement("page-learning").Current.Name == "Learning" && Find("learning-syllabus") is not null, "The Learning tab is in English"); Capture("English-learning");
+        Invoke("learning-syllabus"); WaitElement("syllabus-entry-0"); Capture("English-syllabus");
+        Invoke("syllabus-entry-0"); WaitElement("page-syllabus-subject");
+        Require(Shows("Course Code") && Shows("Compulsory or Elective") && Shows("Instructor"), "The items of a subject are named as on the public site."); Capture("English-syllabus-subject");
+        Invoke("syllabus-evaluation"); WaitElement("page-syllabus-evaluation"); Capture("English-syllabus-evaluation");
         Navigate("links"); Capture("English-links");
         SetSearch("リンク"); Wait(() => Shows("Search Results") && Find("link-fake-second") is not null, "The results heading is in English");
         Capture("English-link-search"); SetSearch("");

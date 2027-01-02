@@ -181,10 +181,19 @@
       ],
       "sources": [
         "src/Takupoke.Core/Syllabus.cs",
+        "src/Takupoke.Core/SyllabusScope.cs",
+        "src/Takupoke.Core/DepartmentSyllabus.cs",
+        "src/Takupoke.Infrastructure/Api/DepartmentSyllabusUpdater.cs",
+        "src/Takupoke.Win/ViewModels/AppViewModel.Syllabus.cs",
+        "src/Takupoke.Win/MainWindow.Learning.cs",
         "src/Takupoke.Win/MainWindow.Syllabus.cs"
       ],
       "checks": [
-        "tests/Takupoke.Integration.Tests/SyllabusTests.cs"
+        "tests/Takupoke.Core.Tests/DepartmentSyllabusTests.cs",
+        "tests/Takupoke.Integration.Tests/DepartmentSyllabusUpdaterTests.cs",
+        "tests/Takupoke.Integration.Tests/AppLifecycleTests.Syllabus.cs",
+        "tests/Takupoke.Integration.Tests/SyllabusTests.cs",
+        "tests/Takupoke.Win.UITests/Program.Syllabus.cs"
       ]
     },
     {
@@ -518,7 +527,8 @@
         "tests/Takupoke.Integration.Tests/BrowserLifecycleTests.cs",
         "tests/Takupoke.Integration.Tests/PdfDialogLifecycleTests.cs",
         "tests/Takupoke.Integration.Tests/AppLifecycleTests.EventSource.cs",
-        "tests/Takupoke.Win.UITests/Program.NewScreens.cs"
+        "tests/Takupoke.Win.UITests/Program.NewScreens.cs",
+        "tests/Takupoke.Win.UITests/Program.Syllabus.cs"
       ]
     },
     {
